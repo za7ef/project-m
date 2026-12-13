@@ -35,7 +35,8 @@ fun ContactsScreen(core: Core, openChat: (String) -> Unit) {
     LaunchedEffect(Unit) { core.reloadContacts() }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 96.dp, bottom = 12.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
+            item { LargeTitle(Tab.contacts.title) }
             if (state.incoming.isNotEmpty()) {
                 item { SectionTitle("طلبات الإضافة") }
                 items(state.incoming, key = { "in-$it" }) { u ->
@@ -72,7 +73,7 @@ fun ContactsScreen(core: Core, openChat: (String) -> Unit) {
                 }
             }
         }
-        SoftTopBar(Tab.contacts.title, actions = { IconButton({ adding = true }) { Icon(Icons.Filled.Add, "إضافة") } })
+        SoftTopBar("", actions = { GlassCircleButton(PMIcon.plus, "إضافة", tint = PM.accent) { adding = true } })
     }
 
     if (adding) {

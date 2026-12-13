@@ -15,9 +15,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.animation.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import java.util.Calendar
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,59 +74,64 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         if (!last.outgoing) core.open(peer)
     }
 
-    Column(Modifier.fillMaxSize().background(PM.bg).imePadding()) {
-        SoftTopBar(core.displayName(peer),
-            navigation = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") } },
-            actions = {
-                IconButton({ showSafety = true }) { Icon(Icons.Filled.Lock, "رقم الأمان") }
-                Box(Modifier.padding(end = 4.dp)) { Avatar(core, peer, 36.dp) }
-            })
-        if (conv?.keyChanged == true) KeyChangedBanner { core.acceptNewKey(peer) }
-        if (!connected) Text("غير متصل، ستُرسل الرسائل عند عودة الاتصال.", color = PM.secondary, fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth().padding(4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (messages.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    Row(Modifier.padding(top = 16.dp).clip(RoundedCornerShape(50)).background(PM.surface).padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Lock, null, Modifier.size(14.dp), tint = PM.secondary)
-                        Text(" الرسائل مشفّرة من طرف لطرف", color = PM.secondary, fontSize = 13.sp)
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    GlassScaffold(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))).imePadding(), content = {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (messages.isEmpty()) {
+                    // the encryption capsule shows only in an empty chat (like iOS)
+                    Box(Modifier.fillMaxSize().padding(top = topInset + 76.dp), contentAlignment = Alignment.TopCenter) {
+                        Row(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(PMIcon.lock, PM.secondary, Modifier.size(12.dp))
+                            Text(" الرسائل مشفّرة من طرف لطرف", color = PM.secondary, fontSize = 13.sp)
+                        }
                     }
-                }
-            } else {
-                LazyColumn(
-                    state = listState, reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(reversed, key = { it.id }) { m ->
-                        Bubble(core, peer, m, onEdit = { editing = m; draft = m.text }, onCopy = {
-                            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("text", m.text))
-                        })
+                } else {
+                    val rows = remember(messages) { buildRows(messages) }
+                    LazyColumn(
+                        state = listState, reverseLayout = true,
+                        verticalArrangement = Arrangement.Top,
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 72.dp, bottom = 6.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(rows, key = { it.key }) { r ->
+                            when (r) {
+                                is Row_.Day -> DayCapsule(r.label)
+                                is Row_.Receipt -> Text(r.text, color = if (r.failed) PM.danger else PM.secondary, fontSize = 12.sp,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp, start = 8.dp, end = 8.dp, bottom = 2.dp),
+                                    textAlign = TextAlign.End)
+                                is Row_.Msg -> Bubble(core, peer, r.m, r.tail, r.gapAbove, onEdit = { editing = r.m; draft = r.m.text }, onCopy = {
+                                    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("text", r.m.text))
+                                })
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        editing?.let { e ->
-            Row(Modifier.fillMaxWidth().background(PM.surface).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("تعديل الرسالة", color = PM.accent, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                IconButton({ editing = null; draft = "" }, Modifier.size(28.dp)) { Icon(Icons.Filled.Close, "إلغاء", Modifier.size(18.dp)) }
+            if (conv?.keyChanged == true) KeyChangedBanner { core.acceptNewKey(peer) }
+            editing?.let { e ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("تعديل الرسالة", color = PM.outBubble, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("إلغاء", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.clickable { editing = null; draft = "" })
+                }
+                if (!core.canEdit(e)) LaunchedEffect(e.id) { editing = null }
             }
-            if (!core.canEdit(e)) LaunchedEffect(e.id) { editing = null }
+            Composer(draft, { draft = it },
+                onPlus = { Toast.makeText(ctx, "المرفقات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() },
+                onMic = { Toast.makeText(ctx, "الرسائل الصوتية قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() },
+                onSend = {
+                    val e = editing
+                    if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, "انتهت مدة التعديل (30 ثانية).", Toast.LENGTH_SHORT).show(); editing = null }
+                    else core.send(draft, peer)
+                    draft = ""
+                })
         }
-        Composer(draft, { draft = it },
-            onPlus = { Toast.makeText(ctx, "المرفقات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() },
-            onSend = {
-                val e = editing
-                if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, "انتهت مدة التعديل (30 ثانية).", Toast.LENGTH_SHORT).show(); editing = null }
-                else core.send(draft, peer)
-                draft = ""
-            })
-    }
+    }, overlay = {
+        ChatHeader(core, peer, connected, back, onInfo = { showSafety = true },
+            onCall = { Toast.makeText(ctx, "المكالمات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() })
+    })
 
     if (showSafety) {
         val n = core.safetyNumber(peer)
@@ -132,6 +148,115 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     }
 }
 
+/** iOS chat header: glass back circle (leading), centered avatar + name + @handle, glass call circle (trailing), soft fade. */
+@Composable
+private fun ChatHeader(core: Core, peer: String, connected: Boolean, back: () -> Unit, onInfo: () -> Unit, onCall: () -> Unit) {
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+        0f to PM.chatTop, 0.55f to PM.chatTop.copy(alpha = 0.8f), 1f to PM.chatTop.copy(alpha = 0f)))) {
+        Box(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp)) {
+            Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.chevronBack, "رجوع", size = 48.dp, onClick = back) }
+            Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(50))
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onInfo).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Avatar(core, peer, 34.dp)
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(core.displayName(peer), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.outBubble, maxLines = 1)
+                    Text(if (connected) "@$peer" else "جارٍ الاتصال…", fontSize = 13.sp, color = PM.secondary, maxLines = 1,
+                        style = TextStyle(textDirection = TextDirection.Content))
+                }
+            }
+            Box(Modifier.align(Alignment.CenterEnd)) { GlassCircleButton(PMIcon.phone, "اتصال", tint = PM.outBubble, size = 48.dp, onClick = onCall) }
+        }
+    }
+}
+
+@Composable
+private fun DayCapsule(label: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PM.secondary,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 12.dp, vertical = 4.dp))
+    }
+}
+
+/** Rows of the reversed list: messages, day capsules, and the receipt under the last outgoing message. */
+private sealed class Row_(val key: String) {
+    class Msg(val m: ChatMessage, val tail: Boolean, val gapAbove: Boolean) : Row_(m.id)
+    class Day(val label: String, k: String) : Row_("d-$k")
+    class Receipt(val text: String, val failed: Boolean) : Row_("receipt")
+}
+
+private fun dayKey(ms: Long): Int { val c = Calendar.getInstance().apply { timeInMillis = ms }; return c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR) }
+
+private fun dayLabel(ms: Long): String {
+    val today = dayKey(System.currentTimeMillis())
+    val yesterday = dayKey(System.currentTimeMillis() - 86_400_000L)
+    val time = SimpleDateFormat("h:mm a", Locale("ar")).format(Date(ms))
+    return when (dayKey(ms)) {
+        today -> "اليوم $time"
+        yesterday -> "أمس $time"
+        else -> SimpleDateFormat("EEEE d MMMM", Locale("ar")).format(Date(ms)) + " " + time
+    }
+}
+
+private fun buildRows(messages: List<ChatMessage>): List<Row_> {
+    val out = ArrayList<Row_>(messages.size + 8)
+    val lastOut = messages.indexOfLast { it.outgoing && it.system != true }
+    // walk newest → oldest (the list is reversed)
+    for (i in messages.indices.reversed()) {
+        val m = messages[i]
+        val next = messages.getOrNull(i + 1)
+        val prev = messages.getOrNull(i - 1)
+        if (i == lastOut) receipt(m)?.let { out.add(it) }   // iOS: status line under the last outgoing message
+        val sameAsNext = next != null && next.outgoing == m.outgoing && next.system != true && next.date - m.date < 60_000 && dayKey(next.date) == dayKey(m.date)
+        val newDay = prev == null || dayKey(prev.date) != dayKey(m.date) || m.date - prev.date > 3_600_000
+        val sameAsPrev = !newDay && prev != null && prev.outgoing == m.outgoing && prev.system != true && m.date - prev.date < 60_000
+        out.add(Row_.Msg(m, tail = !sameAsNext, gapAbove = !sameAsPrev))
+        if (newDay) out.add(Row_.Day(dayLabel(m.date), m.id))
+    }
+    return out
+}
+
+private fun receipt(m: ChatMessage): Row_.Receipt? = when (m.status) {
+    ChatStatus.sending, ChatStatus.queued -> Row_.Receipt("جارٍ الإرسال…", false)
+    ChatStatus.sent -> Row_.Receipt("تم الإرسال", false)
+    ChatStatus.read -> Row_.Receipt("تمت القراءة", false)
+    ChatStatus.failed -> Row_.Receipt("لم يتم الإرسال — اضغط مطولًا لإعادة المحاولة", true)
+    ChatStatus.received -> null
+}
+
+/** iMessage bubble with the tail on the outer bottom corner (same geometry as the iOS BubbleShape). */
+private class BubbleShape(val tail: Boolean, val tailOnRight: Boolean) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val d = density.density
+        val w = 6f * d
+        val bodyW = size.width - w
+        val r = minOf(18f * d, size.height / 2, bodyW / 2)
+        val minY = 0f; val maxY = size.height
+        // draw for a right tail in "body" coordinates, mirror for the left
+        fun x(v: Float) = if (tailOnRight) v else size.width - v
+        val minX = 0f; val maxX = bodyW
+        val p = Path()
+        p.moveTo(x(minX + r), minY)
+        p.lineTo(x(maxX - r), minY)
+        p.quadraticBezierTo(x(maxX), minY, x(maxX), minY + r)
+        if (tail) {
+            p.lineTo(x(maxX), maxY - 12 * d)
+            p.cubicTo(x(maxX), maxY - 4 * d, x(maxX + w * 0.5f), maxY - 0.5f * d, x(maxX + w), maxY)
+            p.cubicTo(x(maxX + w * 0.2f - 4 * d), maxY + 0.5f * d, x(maxX - 5 * d), maxY - 1 * d, x(maxX - 10 * d), maxY - 3 * d)
+            p.quadraticBezierTo(x(maxX - 14 * d), maxY, x(maxX - r - 4 * d), maxY)
+        } else {
+            p.lineTo(x(maxX), maxY - r)
+            p.quadraticBezierTo(x(maxX), maxY, x(maxX - r), maxY)
+        }
+        p.lineTo(x(minX + r), maxY)
+        p.quadraticBezierTo(x(minX), maxY, x(minX), maxY - r)
+        p.lineTo(x(minX), minY + r)
+        p.quadraticBezierTo(x(minX), minY, x(minX + r), minY)
+        p.close()
+        return Outline.Generic(p)
+    }
+}
+
 @Composable
 private fun KeyChangedBanner(accept: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2414)), modifier = Modifier.fillMaxWidth().padding(10.dp)) {
@@ -143,22 +268,27 @@ private fun KeyChangedBanner(accept: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(core: Core, peer: String, m: ChatMessage, onEdit: () -> Unit, onCopy: () -> Unit) {
+private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onEdit: () -> Unit, onCopy: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (m.system == true) {
-        Text(m.text, color = PM.secondary, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        Text(m.text, color = PM.secondary, fontSize = 12.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(6.dp))
         return
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+    // mine on the physical LEFT like iOS Arabic (RTL layout: Alignment.End is the left edge)
+    Column(Modifier.fillMaxWidth().padding(top = if (gapAbove) 8.dp else 2.dp), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
         Box {
+            val shape = BubbleShape(tail, tailOnRight = !m.outgoing)   // iOS: tailOnRight = (RTL) != outgoing
+            val tailPad = 6.dp
             Column(
-                Modifier.widthIn(max = 300.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                Modifier.widthIn(max = 290.dp)
+                    .clip(shape)
                     .background(if (m.outgoing) PM.outBubble else PM.inBubble)
                     .combinedClickable(onClick = {}, onLongClick = { if (m.deleted != true) menu = true })
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    // the tail lives in the extra 6 dp on the outer side (RTL: end = left for mine, start = right for theirs)
+                    .padding(start = if (m.outgoing) 14.dp else 14.dp + tailPad, end = if (m.outgoing) 14.dp + tailPad else 14.dp, top = 8.dp, bottom = 8.dp)
+
             ) {
                 val body = when {
                     m.deleted == true -> "🚫 تم حذف هذه الرسالة"
@@ -167,14 +297,9 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, onEdit: () -> Unit,
                         "📎 مرفق (يُعرض في إصدار أندرويد قادم)" + if (m.text.isNotEmpty()) "\n${m.text}" else ""
                     else -> m.text
                 }
-                Text(body, fontSize = 16.sp, color = if (m.deleted == true) PM.secondary else PM.text,
+                Text(body, fontSize = 17.sp, lineHeight = 22.sp, color = if (m.deleted == true) PM.secondary else Color.White,
                     style = TextStyle(textDirection = TextDirection.Content))
-                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                    if (m.edited == true) Text("معدّلة · ", fontSize = 11.sp, color = PM.secondary)
-                    Text(SimpleDateFormat("h:mm a", Locale("ar")).format(Date(m.date)), fontSize = 11.sp, color = PM.text.copy(alpha = 0.6f))
-                    if (m.outgoing) Text(" " + statusMark(m.status), fontSize = 11.sp,
-                        color = if (m.status == ChatStatus.read) Color(0xFF7FD7FF) else if (m.status == ChatStatus.failed) PM.danger else PM.text.copy(alpha = 0.6f))
-                }
+                if (m.edited == true) Text("مُعدّلة", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
             }
             DropdownMenu(menu, { menu = false }) {
                 Row(Modifier.padding(horizontal = 8.dp)) {
@@ -183,6 +308,8 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, onEdit: () -> Unit,
                             .combinedClickable(onClick = { core.react(if (m.reaction == e) null else e, m.id, peer); menu = false }).padding(6.dp))
                     }
                 }
+                Text(SimpleDateFormat("h:mm a · d/M/yyyy", Locale("ar")).format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 if (m.text.isNotEmpty()) DropdownMenuItem({ Text("نسخ") }, { onCopy(); menu = false })
                 if (core.canEdit(m)) DropdownMenuItem({ Text("تعديل") }, { onEdit(); menu = false })
                 if (m.outgoing && m.status == ChatStatus.failed) DropdownMenuItem({ Text("إعادة الإرسال") }, { core.retry(m.id, peer); menu = false })
@@ -207,35 +334,33 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, onEdit: () -> Unit,
     }
 }
 
-private fun statusMark(s: ChatStatus) = when (s) {
-    ChatStatus.sending, ChatStatus.queued -> "🕓"
-    ChatStatus.sent -> "✓"
-    ChatStatus.read -> "✓✓"
-    ChatStatus.failed -> "!"
-    ChatStatus.received -> ""
-}
-
-/** Physical left-to-right like iOS: «+» on the left, the field, send on the right. */
+/** Physical left-to-right like iOS: glass «+» circle on the left, glass field, glass mic/send circle on the right. */
 @Composable
-private fun Composer(text: String, onText: (String) -> Unit, onPlus: () -> Unit, onSend: () -> Unit) {
+private fun Composer(text: String, onText: (String) -> Unit, onPlus: () -> Unit, onMic: () -> Unit, onSend: () -> Unit) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom) {
-            IconButton(onPlus) { Icon(Icons.Filled.Add, "المزيد") }
-            Box(Modifier.weight(1f)) { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                TextField(
-                    value = text, onValueChange = onText, placeholder = { Text("رسالة") },
-                    maxLines = 6, shape = RoundedCornerShape(22.dp),
-                    textStyle = TextStyle(fontSize = 16.sp, textDirection = TextDirection.Content),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = PM.surface, unfocusedContainerColor = PM.surface,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } }
+            GlassCircleButton(PMIcon.plus, "المزيد", tint = PM.outBubble, size = 48.dp, onClick = onPlus)
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.CenterStart) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    BasicTextField(
+                        value = text, onValueChange = onText, maxLines = 6,
+                        textStyle = TextStyle(fontSize = 17.sp, color = Color.White, textDirection = TextDirection.Content),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.outBubble),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        decorationBox = { inner ->
+                            Box { if (text.isEmpty()) Text("رسالة مشفّرة", color = PM.secondary, fontSize = 17.sp); inner() }
+                        },
+                    )
+                }
+            }
             val can = text.isNotBlank()
-            IconButton(onSend, enabled = can, modifier = Modifier.padding(start = 4.dp).clip(CircleShape).background(if (can) PM.accent else PM.surface)) {
-                Icon(Icons.Filled.Send, "إرسال", tint = Color.White)
+            AnimatedContent(can, label = "send", transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) }) { c ->
+                if (c) Box(Modifier.size(48.dp).clip(CircleShape).background(PM.outBubble).clickable(onClick = onSend)
+                    .semantics { contentDescription = "إرسال" }, contentAlignment = Alignment.Center) {
+                    Glyph(PMIcon.send, Color.White, Modifier.size(24.dp))
+                } else GlassCircleButton(PMIcon.mic, "رسالة صوتية", tint = PM.outBubble, size = 48.dp, onClick = onMic)
             }
         }
     }

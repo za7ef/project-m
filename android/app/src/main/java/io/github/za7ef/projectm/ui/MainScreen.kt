@@ -5,6 +5,17 @@ package io.github.za7ef.projectm.ui
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,8 +23,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,7 +44,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-enum class Tab(val title: String) { chats("الرسائل"), contacts("جهات الاتصال"), calls("المكالمات"), updates("التحديثات"), settings("الإعدادات") }
+enum class Tab(val title: String) { chats("الدردشات"), contacts("جهات الاتصال"), calls("المكالمات"), updates("التحديثات"), settings("الإعدادات") }
 
 @Composable
 fun MainScreen(core: Core, pendingChat: MutableState<String?>) {
@@ -45,46 +54,76 @@ fun MainScreen(core: Core, pendingChat: MutableState<String?>) {
     LaunchedEffect(Unit) { update = UpdateChecker.check() }
     LaunchedEffect(pendingChat.value) { pendingChat.value?.let { openChat = it; pendingChat.value = null } }
 
-    openChat?.let { peer ->
-        BackHandler { openChat = null }
-        ChatScreen(core, peer) { openChat = null }
-        return
+    // iOS-style push: the chat slides in from the leading edge over the tabs
+    AnimatedContent(openChat, label = "push", transitionSpec = {
+        if (targetState != null) (slideInHorizontally { -it } togetherWith slideOutHorizontally { it / 4 } + fadeOut())
+        else (slideInHorizontally { it / 4 } + fadeIn() togetherWith slideOutHorizontally { -it })
+    }) { chat ->
+        if (chat != null) {
+            BackHandler { openChat = null }
+            ChatScreen(core, chat) { openChat = null }
+        } else {
+            Tabs(core, tab, { tab = it }, update) { openChat = it }
+        }
     }
+}
 
-    Scaffold(
-        containerColor = PM.bg,
-        contentWindowInsets = WindowInsets(0),
-        bottomBar = {
-            NavigationBar(containerColor = PM.surface) {
-                val chats by core.chats.collectAsStateWithLifecycle()
-                val contacts by core.contacts.collectAsStateWithLifecycle()
-                val unread = chats.values.sumOf { it.unread }
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t, onClick = { tab = t },
-                        label = { Text(t.title, fontSize = 11.sp, maxLines = 1) },
-                        icon = {
-                            val badge = when (t) { Tab.chats -> unread; Tab.contacts -> contacts.incoming.size; else -> 0 }
-                            BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 99) "99+" else "$badge") } }) {
-                                Icon(when (t) {
-                                    Tab.chats -> Icons.Filled.Email; Tab.contacts -> Icons.Filled.Person; Tab.calls -> Icons.Filled.Call
-                                    Tab.updates -> Icons.Filled.Refresh; Tab.settings -> Icons.Filled.Settings
-                                }, null)
-                            }
-                        },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = PM.accentSoft),
-                    )
-                }
-            }
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) {
-                Tab.chats -> ChatListScreen(core, update) { openChat = it }
-                Tab.contacts -> ContactsScreen(core) { openChat = it }
+@Composable
+private fun Tabs(core: Core, tab: Tab, select: (Tab) -> Unit, update: UpdateInfo?, open: (String) -> Unit) {
+    val chats by core.chats.collectAsStateWithLifecycle()
+    val contacts by core.contacts.collectAsStateWithLifecycle()
+    GlassScaffold(Modifier.fillMaxSize().background(PM.bg), content = {
+        Crossfade(tab, label = "tab") { t ->
+            when (t) {
+                Tab.chats -> ChatListScreen(core, update, compose = { select(Tab.contacts) }, open = open)
+                Tab.contacts -> ContactsScreen(core, open)
                 Tab.calls -> ComingSoon(Tab.calls.title, "المكالمات الصوتية المشفّرة قادمة في إصدار أندرويد قريب.")
                 Tab.updates -> ComingSoon(Tab.updates.title, "التحديثات (الحالات) قادمة في إصدار أندرويد قريب.")
                 Tab.settings -> SettingsScreen(core, update)
+            }
+        }
+    }, overlay = {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            val badges = mapOf(Tab.chats to chats.values.sumOf { it.unread }, Tab.contacts to contacts.incoming.size)
+            GlassTabBar(tab, badges, select)
+        }
+    })
+}
+
+private fun Tab.icon() = when (this) {
+    Tab.chats -> PMIcon.chats; Tab.contacts -> PMIcon.contacts; Tab.calls -> PMIcon.calls
+    Tab.updates -> PMIcon.updates; Tab.settings -> PMIcon.settings
+}
+
+/** Floating glass capsule like the iOS 26 tab bar; the selected tab sits in an inner pill that slides. */
+@Composable
+private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> Unit) {
+    val shape = RoundedCornerShape(50)
+    BoxWithConstraints(Modifier.navigationBarsPadding().padding(start = 22.dp, end = 22.dp, bottom = 8.dp).fillMaxWidth().height(64.dp)
+        .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .glass(shape, tint = Color(0xFF1C1C1E).copy(alpha = 0.55f), blur = 22.dp)) {
+        val n = Tab.entries.size
+        val itemW = (maxWidth - 8.dp) / n
+        val x by animateDpAsState(itemW * selected.ordinal, spring(dampingRatio = 0.78f, stiffness = 420f), label = "pill")
+        // inner pill (RTL: the offset runs from the right edge, so tab 0 «الدردشات» is rightmost like iOS)
+        Box(Modifier.padding(4.dp).offset(x = x).width(itemW).fillMaxHeight().clip(shape).background(Color.White.copy(alpha = 0.11f)))
+        Row(Modifier.fillMaxSize().padding(4.dp)) {
+            Tab.entries.forEach { t ->
+                val on = t == selected
+                val color by animateColorAsState(if (on) PM.accent else PM.text, label = "tabc")
+                Column(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                    .clickable(remember { MutableInteractionSource() }, indication = null) { select(t) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Box {
+                        Glyph(t.icon(), color, Modifier.size(25.dp))
+                        val b = badges[t] ?: 0
+                        if (b > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp).clip(RoundedCornerShape(50))
+                            .background(PM.danger).padding(horizontal = 5.dp)) {
+                            Text(if (b > 99) "99+" else "$b", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Text(t.title, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                }
             }
         }
     }
@@ -92,53 +131,62 @@ fun MainScreen(core: Core, pendingChat: MutableState<String?>) {
 
 @Composable
 private fun ComingSoon(title: String, text: String) {
-    Column(Modifier.fillMaxSize()) {
-        SoftTopBar(title)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(text, color = PM.secondary, modifier = Modifier.padding(32.dp))
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(tabListPadding())) {
+            LargeTitle(title)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(text, color = PM.secondary, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(32.dp))
+            }
         }
+        SoftTopBar("")
     }
 }
 
 @Composable
-fun ChatListScreen(core: Core, update: UpdateInfo?, open: (String) -> Unit) {
+fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (String) -> Unit) {
     val chats by core.chats.collectAsStateWithLifecycle()
     val profiles by core.profiles.collectAsStateWithLifecycle()
     val connected by core.connected.collectAsStateWithLifecycle()
     // groups and broadcast lists restored from an iPhone backup are kept but shown from phase A4
     val list = remember(chats) { chats.values.filter { !it.isGroup && !it.isList && it.messages.isNotEmpty() }.sortedByDescending { it.lastDate } }
+    val state = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 96.dp, bottom = 12.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = tabListPadding()) {
+            item { LargeTitle(Tab.chats.title, if (connected) null else "جارٍ الاتصال…") }
             if (update != null) item { UpdateBanner(update) }
             if (list.isEmpty()) item {
                 Text("لا توجد محادثات بعد. أضف جهة اتصال بمعرّفها من «جهات الاتصال».", color = PM.secondary,
                     modifier = Modifier.padding(32.dp))
             }
-            items(list, key = { it.peer }) { c -> ChatRow(core, c, profiles.hashCode()) { open(c.peer) } }
+            itemsIndexed(list, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode(), separator = i > 0) { open(c.peer) } }
         }
-        SoftTopBar(if (connected) "الرسائل" else "جارٍ الاتصال…")
+        SoftTopBar(if (scrolled) Tab.chats.title else "", actions = { GlassCircleButton(PMIcon.compose, "محادثة جديدة", tint = PM.accent, onClick = compose) })
     }
 }
 
+/** iOS chat row: unread dot, 50 avatar, bold name + 2-line preview; time + chevron on the far side; hairline between rows only. */
 @Composable
-private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, onClick: () -> Unit) {
+private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean, onClick: () -> Unit) {
     val last = c.messages.last()
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Avatar(core, c.peer, 52.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(core.displayName(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(shortTime(last.date), color = PM.secondary, fontSize = 12.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                Text(preview(last), color = PM.secondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f))
-                if (c.unread > 0) Box(Modifier.clip(CircleShape).background(PM.accent).padding(horizontal = 7.dp, vertical = 2.dp)) {
-                    Text("${c.unread}", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (c.unread > 0) PM.accent else Color.Transparent))
+        Box(Modifier.padding(start = 12.dp)) { Avatar(core, c.peer, 50.dp) }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            if (separator) Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
+            Row(Modifier.padding(top = 10.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(core.displayName(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(preview(last), color = PM.secondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp))
+                }
+                Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(shortTime(last.date), color = PM.secondary, fontSize = 14.sp)
+                    Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.padding(start = 6.dp).size(13.dp))
                 }
             }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -150,11 +198,17 @@ fun preview(m: io.github.za7ef.projectm.data.ChatMessage): String = when {
     else -> (if (m.outgoing) "أنت: " else "") + m.text
 }
 
+/** iOS style: today → time, yesterday → «أمس», this week → weekday, older → date. */
 fun shortTime(ms: Long): String {
-    val now = Calendar.getInstance(); val c = Calendar.getInstance().apply { timeInMillis = ms }
     val ar = Locale("ar")
-    return if (now.get(Calendar.YEAR) == c.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == c.get(Calendar.DAY_OF_YEAR))
-        SimpleDateFormat("h:mm a", ar).format(Date(ms)) else SimpleDateFormat("d/M/yyyy", ar).format(Date(ms))
+    fun day(t: Long): Long { val c = Calendar.getInstance().apply { timeInMillis = t; set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }; return c.timeInMillis / 86_400_000L }
+    val days = day(System.currentTimeMillis()) - day(ms)
+    return when {
+        days <= 0L -> SimpleDateFormat("h:mm a", ar).format(Date(ms))
+        days == 1L -> "أمس"
+        days < 7L -> SimpleDateFormat("EEEE", ar).format(Date(ms))
+        else -> SimpleDateFormat("dd/MM/yyyy", ar).format(Date(ms))
+    }
 }
 
 @Composable
@@ -163,16 +217,18 @@ fun Avatar(core: Core, peer: String, size: Dp) {
     val photo = remember(profiles[peer]?.photo) {
         core.profile(peer)?.photo?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
     }
-    Box(Modifier.size(size).clip(CircleShape).background(PM.accentSoft), contentAlignment = Alignment.Center) {
+    val name = core.displayName(peer)
+    val g = PM.avatarGradients[Math.floorMod(name.sumOf { it.code }, PM.avatarGradients.size)]
+    Box(Modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(g)), contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Text(core.displayName(peer).take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
+        else Text(name.take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 
 @Composable
 fun UpdateBanner(u: UpdateInfo) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    Card(colors = CardDefaults.cardColors(containerColor = PM.accentSoft),
+    Card(colors = CardDefaults.cardColors(containerColor = PM.surface), shape = RoundedCornerShape(26.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { uri.openUri(u.url) }) {
         Column(Modifier.padding(14.dp)) {
             Text("يتوفر تحديث جديد: ${u.version} (${u.build})", fontWeight = FontWeight.SemiBold)

@@ -72,9 +72,11 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
     var confirm by remember { mutableStateOf<String?>(null) }
     val user = me ?: return
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 96.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
+            item { LargeTitle(Tab.settings.title) }
             item {
-                Row(Modifier.fillMaxWidth().clickable { go(Page.profile) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(26.dp)).background(PM.surface)
+                    .clickable { go(Page.profile) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(core, user, 64.dp)
                     Column(Modifier.padding(horizontal = 14.dp)) {
                         Text(profiles[user]?.name?.takeIf { it.isNotBlank() } ?: user, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -112,7 +114,7 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                 }
             }
         }
-        SoftTopBar(Tab.settings.title)
+        SoftTopBar("")
     }
     confirm?.let { c ->
         AlertDialog(onDismissRequest = { confirm = null },
@@ -133,12 +135,21 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
 
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(PM.surface), content = content)
+    // iOS inset grouped card; each row draws a hairline above it, the first one is hidden under the top edge
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(26.dp)).background(PM.surface)) {
+        Column(Modifier.offset(y = (-1).dp), content = content)
+    }
 }
 
 @Composable
 private fun SRow(title: String, color: Color = PM.text, onClick: () -> Unit) {
-    Text(title, color = color, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 15.dp))
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(0.5.dp).background(PM.separator))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = color, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            if (color == PM.text) Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(15.dp))
+        }
+    }
 }
 
 // MARK: profile
