@@ -3,6 +3,7 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.data.attachment
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -194,7 +195,13 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
 fun preview(m: io.github.za7ef.projectm.data.ChatMessage): String = when {
     m.deleted == true -> "تم حذف هذه الرسالة"
     m.hasGame -> "🎮 لعبة"
-    m.hasAttachment || m.extra["attachmentPayload"] != null -> "📎 مرفق" + if (m.text.isNotEmpty()) " · ${m.text}" else ""
+    m.attachment != null -> (if (m.outgoing) "أنت: " else "") + when (m.attachment!!.kind) {
+        io.github.za7ef.projectm.data.AttachmentKind.image -> "📷 صورة"
+        io.github.za7ef.projectm.data.AttachmentKind.video -> "🎥 فيديو"
+        io.github.za7ef.projectm.data.AttachmentKind.file -> "📄 " + (m.attachment!!.name ?: "ملف")
+        io.github.za7ef.projectm.data.AttachmentKind.voice -> "🎙️ رسالة صوتية"
+        io.github.za7ef.projectm.data.AttachmentKind.location -> "📍 موقع"
+    } + if (m.text.isNotEmpty()) ": ${m.text}" else ""
     else -> (if (m.outgoing) "أنت: " else "") + m.text
 }
 

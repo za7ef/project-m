@@ -1,0 +1,334 @@
+// Copyright © 2026 za7ef
+// The chat composer, like iOS 2.7: physical order «+» · glass field · send/mic (left to right, as WhatsApp in Arabic).
+// «+» opens the attachment menu. Hold the mic to record a voice note: slide left toward the trash to delete,
+// slide up to lock (hands-free; the mic becomes a send button and a trash button appears in the strip).
+package io.github.za7ef.projectm.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import io.github.za7ef.projectm.core.VoiceRecorder
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** What the «+» menu can open. */
+enum class AttachAction { photos, camera, file, location }
+
+private val ATTACH_ITEMS = listOf(
+    Triple("الصور والفيديو", PMIcon.photo, AttachAction.photos),
+    Triple("الكاميرا", PMIcon.camera, AttachAction.camera),
+    Triple("ملف", PMIcon.doc, AttachAction.file),
+    Triple("الموقع", PMIcon.location, AttachAction.location),
+)
+
+private val TRASH_DISTANCE = 120.dp
+private val LOCK_DISTANCE = 60.dp
+
+@Composable
+fun Composer(
+    text: String, onText: (String) -> Unit, editing: Boolean, preparing: Boolean,
+    sendOriginal: Boolean, onToggleOriginal: () -> Unit,
+    recorder: VoiceRecorder,
+    onAttach: (AttachAction) -> Unit, onSend: () -> Unit, onVoice: (ByteArray, io.github.za7ef.projectm.data.Attachment) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val trashPx = with(density) { TRASH_DISTANCE.toPx() }
+    val lockPx = with(density) { LOCK_DISTANCE.toPx() }
+    val recording by recorder.recording
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragUp by remember { mutableFloatStateOf(0f) }
+    var cancelling by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    var trashing by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }   // finger on the mic: the lock hint shows at once
+    var menu by remember { mutableStateOf(false) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) recorder.prewarm() }
+    val empty = text.isBlank()
+
+    fun finish(cancel: Boolean) {
+        locked = false; cancelling = false; dragX = 0f; dragUp = 0f
+        recorder.stop(cancel)?.let { (data, meta) -> haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onVoice(data, meta) }
+    }
+    // release over the trash (or the trash button while locked): let the mic drop into the bin, then drop the recording
+    LaunchedEffect(trashing) {
+        if (trashing) { delay(650); recorder.stop(true); trashing = false; cancelling = false; locked = false; dragX = 0f; dragUp = 0f }
+    }
+    // mic permission up front and a pre-prepared recorder, so touch-down starts capture at once (target < 50 ms)
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        else recorder.prewarm()
+    }
+    LaunchedEffect(recording) { if (!recording) { delay(300); if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) recorder.prewarm() } }
+    DisposableEffect(Unit) { onDispose { if (recorder.recording.value) recorder.stop(true); recorder.release() } }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom) {
+            // «+» and its menu (the menu itself stays Arabic RTL)
+            Box(Modifier.alpha(if (recording) 0.4f else 1f)) {
+                GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, "إرفاق", tint = PM.outBubble, size = 48.dp) {
+                    if (!preparing && !recording) menu = true
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp), containerColor = PM.surface2.copy(alpha = 0.97f)) {
+                        ATTACH_ITEMS.forEach { (t, icon, a) ->
+                            DropdownMenuItem(
+                                text = { Text(t, fontSize = 17.sp) },
+                                trailingIcon = { Glyph(icon, PM.text, Modifier.size(22.dp)) },
+                                onClick = { menu = false; onAttach(a) })
+                        }
+                        HorizontalDivider(color = PM.separator)
+                        DropdownMenuItem(
+                            text = { Text("إرسال الصور والفيديو بالجودة الأصلية", fontSize = 15.sp) },
+                            leadingIcon = { if (sendOriginal) Glyph(PMIcon.check, PM.accent, Modifier.size(18.dp)) else Spacer(Modifier.size(18.dp)) },
+                            trailingIcon = { Glyph(PMIcon.original, PM.text, Modifier.size(22.dp)) },
+                            onClick = { onToggleOriginal() })
+                    }
+                }
+            }
+            // the field stays in place (and keeps focus) while recording; the strip is laid over it
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.CenterStart) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    BasicTextField(
+                        value = text, onValueChange = onText, maxLines = 6, enabled = !recording,
+                        textStyle = TextStyle(fontSize = 17.sp, color = Color.White, textDirection = TextDirection.Content),
+                        cursorBrush = SolidColor(PM.outBubble),
+                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp),
+                        decorationBox = { inner ->
+                            Box { if (text.isEmpty()) Text("رسالة مشفّرة", color = PM.secondary, fontSize = 17.sp); inner() }
+                        },
+                    )
+                }
+                if (recording) RecordingStrip(recorder, cancelling, { (-dragX / trashPx).coerceIn(0f, 1f) }, locked, trashing,
+                    onTrash = { if (!trashing) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); trashing = true } },
+                    modifier = Modifier.matchParentSize())
+            }
+            // send / mic: a round button of its own on the right
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                val sendAlpha by animateFloatAsState(if (!empty) 1f else 0f, tween(200), label = "send")
+                if (!empty) Box(Modifier.size(48.dp).scale(0.6f + 0.4f * sendAlpha).alpha(sendAlpha).clip(CircleShape).background(PM.outBubble)
+                    .clickable(onClick = onSend).semantics { contentDescription = "إرسال" }, contentAlignment = Alignment.Center) {
+                    Glyph(if (editing) PMIcon.check else PMIcon.send, Color.White, Modifier.size(24.dp))
+                }
+                if (locked && recording) Box(Modifier.size(48.dp).clip(CircleShape).background(PM.outBubble)
+                    .clickable { finish(false) }.semantics { contentDescription = "إرسال الرسالة الصوتية" }, contentAlignment = Alignment.Center) {
+                    Glyph(PMIcon.send, Color.White, Modifier.size(24.dp))
+                }
+                if (empty && !(locked && recording)) {
+                    // slide-up-to-lock pill above the finger
+                    if ((pressed || recording) && !locked && !cancelling && !trashing) LockPill({ dragUp }, lockPx)
+                    val holding = recording && !locked
+                    Box(Modifier
+                        .offset { IntOffset(if (locked) 0 else dragX.roundToInt(), if (locked) 0 else maxOf(dragUp, -lockPx).roundToInt()) }
+                        .size(48.dp).scale(if (holding) 1.25f else 1f).alpha(if (trashing) 0f else 1f)
+                        .then(if (recording) Modifier.clip(CircleShape).background(if (cancelling) PM.surface2 else PM.danger) else Modifier.glass(CircleShape))
+                        .semantics { contentDescription = "اضغط مطولًا لتسجيل رسالة صوتية" }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                pressed = true
+                                try {
+                                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                    micPermission.launch(Manifest.permission.RECORD_AUDIO); return@awaitEachGesture
+                                }
+                                if (locked || trashing) return@awaitEachGesture
+                                // capture starts on touch-down (no long-press wait); the haptic follows
+                                if (!recorder.start()) return@awaitEachGesture
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val start = down.position
+                                val downAt = down.uptimeMillis
+                                var moved = false
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!ch.pressed) {
+                                        // a quick tap (not a hold): keep recording hands-free, like the lock
+                                        if (!moved && ch.uptimeMillis - downAt < 300) {
+                                            locked = true; dragX = 0f; dragUp = 0f; cancelling = false
+                                            return@awaitEachGesture
+                                        }
+                                        break
+                                    }
+                                    if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    ch.consume()
+                                    val x = (ch.position.x - start.x).coerceIn(-trashPx * 1.3f, 0f)
+                                    val up = (ch.position.y - start.y).coerceAtMost(0f)
+                                    // whichever way the finger goes first wins: sideways to delete, up to lock
+                                    if (abs(up) > abs(x)) { dragUp = up; dragX = 0f } else { dragX = x; dragUp = 0f }
+                                    val over = -dragX >= trashPx
+                                    if (over != cancelling) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    cancelling = over
+                                    if (-dragUp >= lockPx) {
+                                        locked = true; dragX = 0f; dragUp = 0f
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        return@awaitEachGesture   // hands-free: keeps recording
+                                    }
+                                }
+                                if (cancelling) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); trashing = true }
+                                else finish(false)
+                                } finally { pressed = false }
+                            }
+                        },
+                        contentAlignment = Alignment.Center) {
+                        Glyph(PMIcon.mic, if (recording) Color.White else PM.outBubble, Modifier.size(24.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Tall glass pill above the mic: open lock on top, a bobbing chevron below; follows the finger. GPU transforms only. */
+@Composable
+private fun LockPill(dragUp: () -> Float, lockPx: Float) {
+    val bob = rememberInfiniteTransition(label = "bob")
+    val dy by bob.animateFloat(0f, -6f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "arrow")
+    val near by remember { derivedStateOf { dragUp() < -lockPx * 0.6f } }
+    Column(Modifier.graphicsLayer { translationY = -81.dp.toPx() + maxOf(dragUp(), -lockPx) * 0.4f }
+        .width(52.dp).glass(RoundedCornerShape(26.dp)).padding(top = 16.dp, bottom = 52.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Glyph(if (near) PMIcon.lock else PMIcon.lockOpen, PM.secondary, Modifier.size(22.dp))
+        Glyph(PMIcon.chevronUp, PM.secondary, Modifier.size(16.dp).graphicsLayer { translationY = dy.dp.toPx() })
+    }
+}
+
+/** Recording UI inside the field: holding → red mic, timer, «‹ اسحب للإلغاء»; locked → trash, live waveform, timer. */
+@Composable
+private fun RecordingStrip(recorder: VoiceRecorder, cancelling: Boolean, progress: () -> Float, locked: Boolean, trashing: Boolean,
+                           onTrash: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (locked) {
+            Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onTrash).semantics { contentDescription = "حذف التسجيل" },
+                contentAlignment = Alignment.Center) {
+                Glyph(PMIcon.trash, if (trashing) PM.danger else PM.secondary, Modifier.size(20.dp).scale(if (trashing) 1.3f else 1f))
+            }
+            LiveWaveform(recorder, Modifier.weight(1f).height(22.dp).padding(horizontal = 8.dp))
+            Timer(recorder)
+        } else {
+            MicOrBin(trashing)
+            Timer(recorder)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.graphicsLayer { val p = progress(); translationX = -p * 36.dp.toPx(); alpha = if (trashing) 0f else 1f - p * 0.5f },
+                verticalAlignment = Alignment.CenterVertically) {
+                Glyph(PMIcon.chevronBack, if (cancelling) PM.danger else PM.secondary, Modifier.size(13.dp).scale(-1f, 1f))
+                Text(if (cancelling) "أفلِت للإلغاء" else "اسحب للإلغاء", fontSize = 14.sp, maxLines = 1,
+                    color = if (cancelling) PM.danger else PM.secondary, modifier = Modifier.padding(start = 4.dp))
+            }
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** Reads the recorder's levels only while drawing (the 20 Hz meter redraws this canvas, nothing else). */
+@Composable
+private fun LiveWaveform(recorder: VoiceRecorder, modifier: Modifier) {
+    Canvas(modifier) {
+        val slot = 4.5.dp.toPx()
+        val bars = recorder.levels.takeLast(maxOf(1, (size.width / slot).toInt()))
+        val w = 2.5.dp.toPx()
+        val startX = size.width - bars.size * slot
+        bars.forEachIndexed { i, v ->
+            val h = maxOf(3.dp.toPx(), v.coerceIn(0f, 1f) * size.height)
+            drawRoundRect(PM.secondary, Offset(startX + i * slot + (slot - w) / 2, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2, w / 2))
+        }
+    }
+}
+
+/** Only this text recomposes, and only when the shown second changes. */
+@Composable
+private fun Timer(recorder: VoiceRecorder) {
+    val s by remember { derivedStateOf { recorder.elapsed.value.toInt() } }
+    Text("%d:%02d".format(s / 60, s % 60), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = PM.text,
+        modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+/** The mic stays still; on cancel a bin rises and the mic drops into it. */
+@Composable
+private fun MicOrBin(trashing: Boolean) {
+    var binUp by remember { mutableStateOf(false) }
+    var dropped by remember { mutableStateOf(false) }
+    LaunchedEffect(trashing) {
+        if (trashing) { binUp = true; delay(200); dropped = true } else { binUp = false; dropped = false }
+    }
+    val binY by animateFloatAsState(if (binUp) 0f else 26f, tween(250), label = "bin")
+    val micY by animateFloatAsState(if (!trashing) 0f else if (dropped) 4f else -26f, tween(300), label = "mic")
+    val micScale by animateFloatAsState(if (dropped) 0.2f else 1f, tween(300), label = "micScale")
+    Box(Modifier.size(26.dp, 40.dp), contentAlignment = Alignment.Center) {
+        if (trashing) Glyph(PMIcon.trash, PM.danger, Modifier.offset { IntOffset(0, binY.dp.roundToPx()) }.size(20.dp))
+        Glyph(PMIcon.mic, PM.danger, Modifier.offset { IntOffset(0, micY.dp.roundToPx()) }.size(if (trashing) 14.dp else 19.dp)
+            .scale(micScale).alpha(if (dropped) 0f else 1f))
+    }
+}
+
+/** Bars that always fit their frame (iOS WaveformShape): levels 0…1. */
+@Composable
+fun Waveform(levels: List<Float>, color: Color, modifier: Modifier = Modifier, alignTrailing: Boolean = false,
+             progress: Float = -1f, playedColor: Color = color) {
+    Canvas(modifier) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        val slot = 4.5.dp.toPx()
+        val maxBars = maxOf(1, (size.width / slot).toInt())
+        val bars = levels.takeLast(maxBars)
+        if (bars.isEmpty()) return@Canvas
+        val step = if (alignTrailing) slot else size.width / bars.size
+        val w = (step * 0.6f).coerceIn(1.5.dp.toPx(), 2.5.dp.toPx())
+        val startX = if (alignTrailing) size.width - bars.size * step else 0f
+        bars.forEachIndexed { i, v ->
+            val h = maxOf(3.dp.toPx(), v.coerceIn(0f, 1f) * size.height)
+            val x = startX + i * step + (step - w) / 2
+            val played = progress >= 0f && (i + 0.5f) / bars.size <= progress
+            drawRoundRect(if (played) playedColor else color, Offset(x, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2, w / 2))
+        }
+    }
+}

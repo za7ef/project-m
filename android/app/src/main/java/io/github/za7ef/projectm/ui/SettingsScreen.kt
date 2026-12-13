@@ -105,6 +105,19 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                 Text("يُبقي التطبيق اتصالًا مشفّرًا بالخادم لاستلام الرسائل بدون خدمات Google. استثناؤه من توفير البطارية يمنع النظام من قطع الاتصال.",
                     color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
+            item { SectionTitle("المحادثات") }
+            item {
+                Group {
+                    var sounds by remember { mutableStateOf(io.github.za7ef.projectm.core.Sounds.enabled(ctx)) }
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("أصوات الإرسال والاستلام", fontSize = 17.sp, modifier = Modifier.weight(1f))
+                        Switch(sounds, { sounds = it; io.github.za7ef.projectm.core.Sounds.setEnabled(ctx, it) })
+                    }
+                }
+                Text("صوت خفيف واهتزاز عند إرسال رسالة واستلامها داخل المحادثة. لا يُسمع في الوضع الصامت أو «عدم الإزعاج».",
+                    color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            }
             item { SectionTitle("عام") }
             item { Group { SRow("حول التطبيق") { go(Page.about) } } }
             item {

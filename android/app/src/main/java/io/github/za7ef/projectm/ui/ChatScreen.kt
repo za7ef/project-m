@@ -47,6 +47,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.core.Core
 import io.github.za7ef.projectm.data.ChatMessage
 import io.github.za7ef.projectm.data.ChatStatus
+import io.github.za7ef.projectm.data.Attachment
+import io.github.za7ef.projectm.data.AttachmentKind
+import io.github.za7ef.projectm.data.attachment
+import io.github.za7ef.projectm.core.MediaPrep
+import io.github.za7ef.projectm.core.VoiceRecorder
+import io.github.za7ef.projectm.core.Sounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -65,11 +80,60 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var showSafety by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val recorder = remember { VoiceRecorder(ctx.applicationContext) }
+    var preparing by remember { mutableStateOf(false) }
+    var sendOriginal by rememberSaveable { mutableStateOf(false) }
+    var showLocation by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<Triple<File, Boolean, String>?>(null) }
+    var cameraFile by remember { mutableStateOf<File?>(null) }
+
+    /** Takes the typed text as the caption, like iMessage. */
+    fun takeCaption(): String { val c = draft.trim(); draft = ""; return c }
+    fun prepareAndSend(work: suspend () -> List<Pair<ByteArray, Attachment>>) {
+        var caption = takeCaption()
+        preparing = true
+        scope.launch {
+            val items = withContext(Dispatchers.IO) { runCatching { work() }.getOrDefault(emptyList()) }
+            preparing = false
+            if (items.isEmpty()) { Toast.makeText(ctx, "تعذّر تجهيز الملف.", Toast.LENGTH_SHORT).show(); return@launch }
+            for ((data, meta) in items) { core.sendAttachment(data, meta, caption, peer); caption = "" }   // caption on the first item only
+        }
+    }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isNotEmpty()) {
+            val original = sendOriginal
+            prepareAndSend {
+                uris.mapNotNull { u ->
+                    val type = ctx.contentResolver.getType(u) ?: ""
+                    if (type.startsWith("video/")) MediaPrep.video(ctx, u)
+                    else MediaPrep.readAll(ctx, u)?.let { MediaPrep.image(it, original) }
+                }
+            }
+        }
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = cameraFile
+        if (ok && f != null) {
+            val original = sendOriginal
+            prepareAndSend { listOfNotNull(MediaPrep.image(f.readBytes(), original)).also { f.delete() } }
+        } else f?.delete()
+        cameraFile = null
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) prepareAndSend { listOfNotNull(MediaPrep.file(ctx, u)) }
+    }
 
     DisposableEffect(peer) { core.open(peer); onDispose { core.close(peer) } }
     // follow a new message only when the reader is at the bottom, or it is our own
+    // ids on screen when the chat opened: only messages that arrive after that animate in / make a sound
+    val seen = remember(peer) { messages.map { it.id }.toHashSet() }
+    val reduceMotion = remember {
+        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
     LaunchedEffect(messages.size) {
         val last = messages.lastOrNull() ?: return@LaunchedEffect
+        if (last.id !in seen && last.system != true) { if (last.outgoing) Sounds.sent(ctx) else { Sounds.received(ctx); seen.add(last.id) } }
         if (listState.firstVisibleItemIndex <= 1 || last.outgoing) listState.scrollToItem(0)
         if (!last.outgoing) core.open(peer)
     }
@@ -101,10 +165,12 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                 is Row_.Receipt -> Text(r.text, color = if (r.failed) PM.danger else PM.secondary, fontSize = 12.sp,
                                     modifier = Modifier.fillMaxWidth().padding(top = 3.dp, start = 8.dp, end = 8.dp, bottom = 2.dp),
                                     textAlign = TextAlign.End)
-                                is Row_.Msg -> Bubble(core, peer, r.m, r.tail, r.gapAbove, onEdit = { editing = r.m; draft = r.m.text }, onCopy = {
+                                is Row_.Msg -> FlyIn(r.m.id !in seen && r.m.outgoing, reduceMotion, Modifier.animateItem(), onDone = { seen.add(r.m.id) }) { Bubble(core, peer, r.m, r.tail, r.gapAbove,
+                                    onOpen = { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, r.m.attachment?.mime ?: "image/jpeg") },
+                                    onEdit = { editing = r.m; draft = r.m.text }, onCopy = {
                                     val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("text", r.m.text))
-                                })
+                                }) }
                             }
                         }
                     }
@@ -118,9 +184,23 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 }
                 if (!core.canEdit(e)) LaunchedEffect(e.id) { editing = null }
             }
-            Composer(draft, { draft = it },
-                onPlus = { Toast.makeText(ctx, "المرفقات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() },
-                onMic = { Toast.makeText(ctx, "الرسائل الصوتية قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() },
+            Composer(draft, { draft = it }, editing = editing != null, preparing = preparing,
+                sendOriginal = sendOriginal, onToggleOriginal = { sendOriginal = !sendOriginal }, recorder = recorder,
+                onAttach = { act ->
+                    when (act) {
+                        AttachAction.photos -> pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        AttachAction.camera -> {
+                            val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
+                            val f = File(dir, UUID.randomUUID().toString() + ".jpg")
+                            cameraFile = f
+                            runCatching { takePhoto.launch(contentUri(ctx, f)) }
+                                .onFailure { cameraFile = null; Toast.makeText(ctx, "لا توجد كاميرا متاحة.", Toast.LENGTH_SHORT).show() }
+                        }
+                        AttachAction.file -> pickFile.launch(arrayOf("*/*"))
+                        AttachAction.location -> showLocation = true
+                    }
+                },
+                onVoice = { data, meta -> core.sendAttachment(data, meta, "", peer) },
                 onSend = {
                     val e = editing
                     if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, "انتهت مدة التعديل (30 ثانية).", Toast.LENGTH_SHORT).show(); editing = null }
@@ -132,6 +212,10 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         ChatHeader(core, peer, connected, back, onInfo = { showSafety = true },
             onCall = { Toast.makeText(ctx, "المكالمات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() })
     })
+
+    if (showLocation) LocationSheet(core.displayName(peer), onSend = { lat, lon, place -> core.sendLocation(lat, lon, place, peer) },
+        onDismiss = { showLocation = false })
+    viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime) { viewer = null } }
 
     if (showSafety) {
         val n = core.safetyNumber(peer)
@@ -168,6 +252,33 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, back: () ->
             Box(Modifier.align(Alignment.CenterEnd)) { GlassCircleButton(PMIcon.phone, "اتصال", tint = PM.outBubble, size = 48.dp, onClick = onCall) }
         }
     }
+}
+
+/**
+ * iMessage-like send: a new outgoing bubble rises from the composer into its place and settles from a slightly
+ * smaller size (spring ≈ 0.35 s) while the list slides the other messages up (animateItem). Reduced motion → fade.
+ */
+@Composable
+private fun FlyIn(animate: Boolean, reduceMotion: Boolean, modifier: Modifier, onDone: () -> Unit, content: @Composable () -> Unit) {
+    val p = remember { androidx.compose.animation.core.Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(animate) {
+        if (animate) {
+            p.animateTo(1f, if (reduceMotion) androidx.compose.animation.core.tween(200)
+                else androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 320f))
+            onDone()
+        }
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(modifier.graphicsLayer {
+        val v = p.value
+        if (reduceMotion) alpha = v.coerceIn(0f, 1f)
+        else {
+            translationY = (1f - v) * with(density) { 64.dp.toPx() }
+            scaleX = 0.82f + 0.18f * v; scaleY = scaleX
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)   // RTL: mine sit on the left
+            alpha = (0.3f + v).coerceAtMost(1f)
+        }
+    }) { content() }
 }
 
 @Composable
@@ -268,7 +379,9 @@ private fun KeyChangedBanner(accept: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onEdit: () -> Unit, onCopy: () -> Unit) {
+private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onOpen: (File, AttachmentKind) -> Unit,
+                   onEdit: () -> Unit, onCopy: () -> Unit) {
+    val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (m.system == true) {
@@ -279,6 +392,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     // mine on the physical LEFT like iOS Arabic (RTL layout: Alignment.End is the left edge)
     Column(Modifier.fillMaxWidth().padding(top = if (gapAbove) 8.dp else 2.dp), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
         Box {
+            val att = m.deleted != true && m.attachment != null
             val shape = BubbleShape(tail, tailOnRight = !m.outgoing)   // iOS: tailOnRight = (RTL) != outgoing
             val tailPad = 6.dp
             Column(
@@ -287,19 +401,23 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     .background(if (m.outgoing) PM.outBubble else PM.inBubble)
                     .combinedClickable(onClick = {}, onLongClick = { if (m.deleted != true) menu = true })
                     // the tail lives in the extra 6 dp on the outer side (RTL: end = left for mine, start = right for theirs)
-                    .padding(start = if (m.outgoing) 14.dp else 14.dp + tailPad, end = if (m.outgoing) 14.dp + tailPad else 14.dp, top = 8.dp, bottom = 8.dp)
-
+                    .padding(start = (if (att) 4.dp else 14.dp) + (if (m.outgoing) 0.dp else tailPad),
+                        end = (if (att) 4.dp else 14.dp) + (if (m.outgoing) tailPad else 0.dp), top = if (att) 4.dp else 8.dp, bottom = if (att) 4.dp else 8.dp)
             ) {
-                val body = when {
-                    m.deleted == true -> "🚫 تم حذف هذه الرسالة"
-                    m.hasGame -> "🎮 لعبة (تُفتح في إصدار قادم)"
-                    m.hasAttachment || m.extra["attachmentPayload"] != null ->
-                        "📎 مرفق (يُعرض في إصدار أندرويد قادم)" + if (m.text.isNotEmpty()) "\n${m.text}" else ""
-                    else -> m.text
+                if (att) {
+                    AttachmentContent(core, peer, m, onOpen)
+                    if (m.text.isNotEmpty()) Text(m.text, fontSize = 17.sp, lineHeight = 22.sp, color = Color.White,
+                        style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
+                } else {
+                    val body = when {
+                        m.deleted == true -> "🚫 تم حذف هذه الرسالة"
+                        m.hasGame -> "🎮 لعبة (تُفتح في إصدار قادم)"
+                        else -> m.text
+                    }
+                    Text(body, fontSize = 17.sp, lineHeight = 22.sp, color = if (m.deleted == true) PM.secondary else Color.White,
+                        style = TextStyle(textDirection = TextDirection.Content))
+                    if (m.edited == true) Text("مُعدّلة", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
                 }
-                Text(body, fontSize = 17.sp, lineHeight = 22.sp, color = if (m.deleted == true) PM.secondary else Color.White,
-                    style = TextStyle(textDirection = TextDirection.Content))
-                if (m.edited == true) Text("مُعدّلة", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
             }
             DropdownMenu(menu, { menu = false }) {
                 Row(Modifier.padding(horizontal = 8.dp)) {
@@ -311,6 +429,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                 Text(SimpleDateFormat("h:mm a · d/M/yyyy", Locale("ar")).format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 if (m.text.isNotEmpty()) DropdownMenuItem({ Text("نسخ") }, { onCopy(); menu = false })
+                core.localFile(m)?.let { f -> DropdownMenuItem({ Text("مشاركة") }, { shareFile(ctx, f, m.attachment?.mime ?: "*/*"); menu = false }) }
                 if (core.canEdit(m)) DropdownMenuItem({ Text("تعديل") }, { onEdit(); menu = false })
                 if (m.outgoing && m.status == ChatStatus.failed) DropdownMenuItem({ Text("إعادة الإرسال") }, { core.retry(m.id, peer); menu = false })
                 DropdownMenuItem({ Text("حذف", color = PM.danger) }, { confirmDelete = true; menu = false })
@@ -331,37 +450,5 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     TextButton({ confirmDelete = false }) { Text("إلغاء") }
                 }
             })
-    }
-}
-
-/** Physical left-to-right like iOS: glass «+» circle on the left, glass field, glass mic/send circle on the right. */
-@Composable
-private fun Composer(text: String, onText: (String) -> Unit, onPlus: () -> Unit, onMic: () -> Unit, onSend: () -> Unit) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.Bottom) {
-            GlassCircleButton(PMIcon.plus, "المزيد", tint = PM.outBubble, size = 48.dp, onClick = onPlus)
-            Box(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)),
-                contentAlignment = Alignment.CenterStart) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    BasicTextField(
-                        value = text, onValueChange = onText, maxLines = 6,
-                        textStyle = TextStyle(fontSize = 17.sp, color = Color.White, textDirection = TextDirection.Content),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.outBubble),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        decorationBox = { inner ->
-                            Box { if (text.isEmpty()) Text("رسالة مشفّرة", color = PM.secondary, fontSize = 17.sp); inner() }
-                        },
-                    )
-                }
-            }
-            val can = text.isNotBlank()
-            AnimatedContent(can, label = "send", transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) }) { c ->
-                if (c) Box(Modifier.size(48.dp).clip(CircleShape).background(PM.outBubble).clickable(onClick = onSend)
-                    .semantics { contentDescription = "إرسال" }, contentAlignment = Alignment.Center) {
-                    Glyph(PMIcon.send, Color.White, Modifier.size(24.dp))
-                } else GlassCircleButton(PMIcon.mic, "رسالة صوتية", tint = PM.outBubble, size = 48.dp, onClick = onMic)
-            }
-        }
     }
 }
