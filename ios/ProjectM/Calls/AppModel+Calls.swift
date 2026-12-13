@@ -77,12 +77,16 @@ extension AppModel {
             switch kind {
             case .opus: sink.audio?.play(data)
             case .video: sink.screenRx?.fragment(data)
+            case .videoCtl where data.first == ScreenWire.bye:
+                Task { @MainActor [weak self] in self?.remoteBye(c) }
+                return
             case .videoCtl:
                 // PLI and reports are for our sender; start/stop are about the other side's stream
                 if let op = data.first, op == ScreenWire.pli || op == ScreenWire.report { sink.screenTx?.control(data) }
                 else { sink.screenRx?.control(data) }
             case .hello: sink.screenRx?.tick()
             }
+            sink.lastPacket = Date()
             if !sink.connected {
                 sink.connected = true
                 Task { @MainActor [weak self] in self?.mediaArrived(c) }
@@ -95,9 +99,20 @@ extension AppModel {
     // MARK: incoming signaling
 
     func handleCallSignal(_ p: [String: Any], from peer: String) {
-        guard let op = p["op"] as? String, let idHex = p["id"] as? String, idHex.count == 32 else { return }
-        let ts = Date(timeIntervalSince1970: Double(p["ts"] as? Int ?? 0) / 1000)
-        let current = call.flatMap { $0.peer == peer && $0.callIdHex == idHex ? $0 : nil }
+        // 2.8.2: tolerant parsing for other clients (Android): op case-insensitive with aliases, id hex in any case,
+        // ts as any JSON number or numeric string.
+        guard let rawOp = p["op"] as? String, let rawId = p["id"] as? String else { return }
+        let idHex = rawId.lowercased().replacingOccurrences(of: "-", with: "")
+        guard idHex.count == 32 else { return }
+        var op = rawOp.lowercased()
+        let endAliases: [String] = ["hangup", "hang_up", "bye", "leave", "ended"]
+        if endAliases.contains(op) { op = "end" }
+        let tsMs: Double = (p["ts"] as? NSNumber)?.doubleValue ?? Double(p["ts"] as? String ?? "") ?? 0
+        let ts = Date(timeIntervalSince1970: tsMs / 1000)
+        var current = call.flatMap { $0.peer == peer && $0.callIdHex == idHex ? $0 : nil }
+        // a hang-up from the peer we are in a call with ends it even if its id doesn't match ours (one call at a time)
+        let stopOps: [String] = ["end", "cancel", "decline", "busy"]
+        if current == nil, stopOps.contains(op), let c = call, c.peer == peer, !c.isEnded { current = c }
 
         switch op {
         case "invite":
@@ -138,11 +153,18 @@ extension AppModel {
                 self.finishCall(.failed, reason: "تعذّر الاتصال")
             }
         case "decline", "busy":
-            guard let c = current, c.outgoing else { return }
+            guard let c = current else { return }
+            if !(c.outgoing && c.isCalling) {                       // after answer: treat as a hang-up
+                callKit.reportEnded(c.uuid, .remoteEnded)
+                finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة"); return
+            }
             callKit.reportEnded(c.uuid, .remoteEnded)
             finishCall(op == "busy" ? .busy : .declined, reason: op == "busy" ? "الطرف الآخر في مكالمة" : "رُفضت المكالمة")
         case "cancel":
-            if let c = current, !c.outgoing, c.phase == .incoming {
+            if let c = current, !c.isIncoming, !(c.outgoing && c.isCalling) {
+                callKit.reportEnded(c.uuid, .remoteEnded)          // a «cancel» after answer still ends the call
+                finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة")
+            } else if let c = current, !c.outgoing, c.phase == .incoming {
                 callKit.reportEnded(c.uuid, .remoteEnded)
                 finishCall(.missed, reason: "مكالمة فائتة")
             } else if current == nil, !callLog.contains(where: { $0.id == idHex }) {
@@ -151,7 +173,8 @@ extension AppModel {
         case "end":
             guard let c = current else { return }
             callKit.reportEnded(c.uuid, .remoteEnded)
-            finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة")
+            if c.isIncoming { finishCall(.missed, reason: "مكالمة فائتة") }
+            else { finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة") }
         default: break
         }
     }
@@ -276,7 +299,34 @@ extension AppModel {
         else if c.cameraOn { screenSender?.cameraGoLive() }   // caller: the ringing preview starts sending
         callTimer?.cancel()
         if c.outgoing { callKit.reportConnected(c.uuid) }
+        startMediaWatchdog(c)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// 2.8.2: the peer sent relay «bye» (5) → end like a signaling «end».
+    private func remoteBye(_ c: ActiveCall) {
+        guard call === c, !c.isEnded else { return }
+        callKit.reportEnded(c.uuid, .remoteEnded)
+        finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة")
+    }
+
+    /// 2.8.2: no packet at all (audio, video or the 1 s relay hello) for 10 s → the other side is gone.
+    /// Sends «end» (in case signaling still reaches them) and closes with «انقطع الاتصال».
+    private func startMediaWatchdog(_ c: ActiveCall) {
+        let sink = callSink
+        sink.lastPacket = Date()
+        Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.call === c, c.isActive else { return }
+                if Date().timeIntervalSince(sink.lastPacket) > 10 {
+                    Task { await self.signal(c.peer, "end", c, extra: ["reason": "timeout"]) }
+                    self.callKit.reportEnded(c.uuid, .failed)
+                    self.finishCall(.completed, reason: "انقطع الاتصال")
+                    return
+                }
+            }
+        }
     }
 
     private func armTimer(_ seconds: Double, _ fire: @escaping @MainActor () -> Void) {
@@ -296,7 +346,9 @@ extension AppModel {
         callSink.audio = nil; callSink.connected = false
         screenSender?.close(); screenSender = nil
         callSink.screenTx = nil; callSink.screenRx = nil; screenReceiver = nil
-        callRelay?.stop(); callRelay = nil
+        // 2.8.2: every local end (button, CallKit, failure, timeout) tells the peer over the relay too
+        if c.phase == .active || c.phase == .connecting { callRelay?.byeAndStop() } else { callRelay?.stop() }
+        callRelay = nil
         callAudioActive = false
         // harmless if CallKit already ended it; needed when we fail before CallKit hears about it
         callKit.reportEnded(c.uuid, outcome == .failed ? .failed : (outcome == .missed || outcome == .noAnswer) ? .unanswered : .remoteEnded)
@@ -372,6 +424,7 @@ final class CallSink: @unchecked Sendable {
     var screenTx: ScreenSender?
     var screenRx: ScreenReceiver?
     var connected = false
+    var lastPacket = Date()     // 2.8.2 no-media watchdog (written on the relay queue)
 }
 
 extension Data {
@@ -386,4 +439,12 @@ extension Data {
         }
         self = out
     }
+}
+
+// 2.8.2 phase helpers (CallPhase has an associated value, so no == on the ended case)
+extension ActiveCall {
+    var isEnded: Bool { if case .ended = phase { return true }; return false }
+    var isIncoming: Bool { if case .incoming = phase { return true }; return false }
+    var isCalling: Bool { if case .calling = phase { return true }; return false }
+    var isActive: Bool { if case .active = phase { return true }; return false }
 }

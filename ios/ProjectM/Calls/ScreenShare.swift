@@ -20,6 +20,7 @@ enum ScreenWire {
     static let started: UInt8 = 2
     static let stopped: UInt8 = 3
     static let report: UInt8 = 4            // u16 lossPermille | u16 fps
+    static let bye: UInt8 = 5               // 2.8.2: the sender hung up (sent 3× over the relay; signaling «end» is also sent)
     // 2.8: optional second byte of `started`: what the stream is (older clients send only the op = screen)
     static let srcScreen: UInt8 = 1
     static let srcCamera: UInt8 = 2

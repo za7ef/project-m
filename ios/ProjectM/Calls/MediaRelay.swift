@@ -93,4 +93,14 @@ final class MediaRelay: @unchecked Sendable {
         timer?.cancel(); timer = nil
         conn.cancel()
     }
+
+    /// 2.8.2: tell the other side we hung up, straight over the relay (works even if the WebSocket is slow),
+    /// then close. Sends are queued on `queue` before the cancel, so they leave first.
+    func byeAndStop() {
+        for _ in 0..<3 { send(.videoCtl, Data([ScreenWire.bye])) }
+        queue.asyncAfter(deadline: .now() + 0.15) { [self] in
+            timer?.cancel(); timer = nil
+            conn.cancel()
+        }
+    }
 }
