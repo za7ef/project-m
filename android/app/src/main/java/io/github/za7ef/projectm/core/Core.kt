@@ -29,6 +29,8 @@ class Core(private val context: Context) {
         const val DELETE_WINDOW_MS = 48 * 3600_000L
         const val CLOCK_GRACE_MS = 60_000L
         const val MAX_BACKUP_BYTES = 40 * 1024 * 1024
+        const val MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024 - 64
+        const val AUTO_DOWNLOAD_BYTES = 25 * 1024 * 1024
     }
 
     private val serial = Dispatchers.Default.limitedParallelism(1)
@@ -45,6 +47,8 @@ class Core(private val context: Context) {
     val lastError = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
     val backupStatus = MutableStateFlow<String?>(null)
+    /** message ids whose attachment is downloading */
+    val downloading = MutableStateFlow<Set<String>>(emptySet())
     /** chat currently on screen: no notification, read receipts sent at once */
     @Volatile var activePeer: String? = null
 
@@ -68,7 +72,7 @@ class Core(private val context: Context) {
         if (s != null) {
             secrets = s
             api = Api(s.serverURL, s.token)
-            chats.value = Conversation.mapFrom(store.readObject("chats.json"))
+            chats.value = migrateAttachments(Conversation.mapFrom(store.readObject("chats.json")))
             contacts.value = store.readObject("contacts.json")?.let { o ->
                 fun l(k: String) = (o[k] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
                 ContactsState(l("contacts"), l("incoming"), l("outgoing"), l("blocked"))
@@ -264,6 +268,7 @@ class Core(private val context: Context) {
         backupJob?.cancel()
         disconnect()
         store.wipe()
+        MediaFiles.wipe(context)
         secrets = null; api = null
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
         me.value = null; contactsLoaded = false; contactsKnown = false
@@ -620,16 +625,17 @@ class Core(private val context: Context) {
             "text", "attachment" -> {
                 val cid = p["cid"]?.jsonPrimitive?.contentOrNull ?: UUID.randomUUID().toString()
                 if (c.messages.any { it.id == cid }) return
-                // A1 shows attachments as a labelled placeholder; the full payload is kept for phase A2 (and the iPhone)
-                val att = p["att"] as? JsonObject
-                val text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(10_000)
-                val extra = if (att != null) buildJsonObject { put("attachmentPayload", p) } else JsonObject(emptyMap())
+                val att = (p["att"] as? JsonObject)?.let(Attachment::fromWire)
+                if (kind == "attachment" && att == null) return
+                val text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(if (att != null) 4000 else 10_000)
                 val msg = ChatMessage(cid, text, false, date, ChatStatus.received,
-                    statusRef = p["sref"]?.jsonPrimitive?.contentOrNull?.take(120), extra = extra)
+                    statusRef = p["sref"]?.jsonPrimitive?.contentOrNull?.take(120)).withAttachment(att)
                 val onScreen = activePeer == peer
                 updateChat(peer) { it.copy(messages = it.messages + msg, unread = if (onScreen) it.unread else it.unread + 1) }
                 if (onScreen) scope.launch { sendRead(peer, listOf(cid)) }
-                else notifier?.invoke(peer, displayName(peer), if (att != null) attachmentLabel(att) + (if (text.isNotEmpty()) " · $text" else "") else text)
+                else notifier?.invoke(peer, displayName(peer), if (att != null) attachmentLabel(att.kind) + (if (text.isNotEmpty()) ": $text" else "") else text)
+                if (att != null && att.kind != AttachmentKind.location && att.size <= AUTO_DOWNLOAD_BYTES && shouldAutoDownload(att.kind))
+                    scope.launch { downloadAttachment(cid, peer) }
             }
             "profileKey" -> handleProfileKey(p, peer)
             "reaction" -> {
@@ -646,9 +652,11 @@ class Core(private val context: Context) {
             "delete" -> {
                 val cid = p["cid"]?.jsonPrimitive?.contentOrNull ?: return
                 val m = c.messages.firstOrNull { it.id == cid } ?: return
-                if (!m.outgoing && date - m.date <= DELETE_WINDOW_MS + CLOCK_GRACE_MS)
+                if (!m.outgoing && date - m.date <= DELETE_WINDOW_MS + CLOCK_GRACE_MS) {
+                    MediaFiles.delete(context, m.attachment?.localFile)
                     updateMessage(peer, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null,
                         extra = JsonObject(it.extra - setOf("attachment", "game", "attachmentPayload"))) }
+                }
             }
             "read" -> {
                 if (p["gid"] != null) return
@@ -669,8 +677,22 @@ class Core(private val context: Context) {
         }
     }
 
-    private fun attachmentLabel(att: JsonObject) = when (att["kind"]?.jsonPrimitive?.contentOrNull) {
-        "image" -> "📷 صورة"; "video" -> "🎥 فيديو"; "voice" -> "🎤 رسالة صوتية"; "location" -> "📍 موقع"; else -> "📎 ملف"
+    private fun attachmentLabel(k: AttachmentKind) = when (k) {
+        AttachmentKind.image -> "📷 صورة"; AttachmentKind.video -> "🎥 فيديو"; AttachmentKind.voice -> "🎙️ رسالة صوتية"
+        AttachmentKind.location -> "📍 موقع"; AttachmentKind.file -> "📄 ملف"
+    }
+
+    /** A1 kept incoming attachments as the raw PM1 payload ("attachmentPayload"); turn them into real attachments. */
+    private fun migrateAttachments(m: MutableMap<String, Conversation>): MutableMap<String, Conversation> {
+        for ((k, c) in m.toMap()) {
+            if (c.messages.none { it.extra["attachmentPayload"] != null }) continue
+            m[k] = c.copy(messages = c.messages.map { msg ->
+                val p = msg.extra["attachmentPayload"] as? JsonObject ?: return@map msg
+                val a = (p["att"] as? JsonObject)?.let(Attachment::fromWire)
+                msg.copy(extra = JsonObject(msg.extra - "attachmentPayload")).let { if (a != null && msg.attachment == null) it.withAttachment(a) else it }
+            })
+        }
+        return m
     }
 
     private fun appendSystem(peer: String, text: String, date: Long) =
@@ -725,7 +747,8 @@ class Core(private val context: Context) {
 
     private suspend fun deliver(cid: String, chat: String) {
         val m = chats.value[chat]?.messages?.firstOrNull { it.id == cid } ?: return
-        if (m.hasAttachment || m.hasGame) return   // sent from the iPhone; resent there
+        if (m.hasAttachment) { deliverAttachment(cid, chat, null); return }
+        if (m.hasGame) return   // games arrive in a later Android phase
         var status = ChatStatus.sent
         if (!connected.value) status = ChatStatus.queued
         else try {
@@ -771,6 +794,7 @@ class Core(private val context: Context) {
     }
 
     fun deleteForMe(cid: String, chat: String) = scope.launch {
+        MediaFiles.delete(context, chats.value[chat]?.messages?.firstOrNull { it.id == cid }?.attachment?.localFile)
         updateChat(chat) { it.copy(messages = it.messages.filterNot { m -> m.id == cid }) }
         persist()
     }
@@ -780,6 +804,7 @@ class Core(private val context: Context) {
         (m.extra["serverIds"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { ids ->
             runCatching { sendFrame(buildJsonObject { put("t", "unsend"); put("ids", ids) }) }
         }
+        MediaFiles.delete(context, m.attachment?.localFile)
         updateMessage(chat, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null, extra = JsonObject(it.extra - setOf("attachment", "game"))) }
         persist()
         runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "delete"); put("cid", cid); put("v", 1) }) }
@@ -801,9 +826,106 @@ class Core(private val context: Context) {
     }
 
     fun deleteChat(chat: String) = scope.launch {
+        chats.value[chat]?.messages?.forEach { MediaFiles.delete(context, it.attachment?.localFile) }
         chats.value = chats.value - chat
         persist()
     }
+
+    // MARK: attachments (iOS AppModel+Attachments)
+
+    /** Adds the message right away (from the local copy), then encrypts, uploads and sends the key inside PM1. */
+    fun sendAttachment(plain: ByteArray, meta: Attachment, caption: String = "", chat: String) = scope.launch {
+        if (plain.size > MAX_ATTACHMENT_BYTES) { lastError.value = "الملف أكبر من 100 ميجابايت."; return@launch }
+        val cid = UUID.randomUUID().toString().uppercase()
+        val local = withContext(Dispatchers.IO) { runCatching { MediaFiles.save(context, plain, cid, Attachment.ext(meta.mime, meta.name)) }.getOrNull() }
+        val a = meta.copy(size = plain.size, localFile = local)
+        val msg = ChatMessage(cid, caption.trim().take(4000), true, System.currentTimeMillis(), ChatStatus.sending).withAttachment(a)
+        updateChat(chat) { it.copy(messages = it.messages + msg) }
+        persist()
+        deliverAttachment(cid, chat, plain)
+    }
+
+    fun sendLocation(lat: Double, lon: Double, place: String?, chat: String) = scope.launch {
+        val a = Attachment(AttachmentKind.location, mime = "application/x-location", lat = lat, lon = lon, place = place?.take(200))
+        val cid = UUID.randomUUID().toString().uppercase()
+        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(cid, "", true, System.currentTimeMillis(), ChatStatus.sending).withAttachment(a)) }
+        persist()
+        deliverAttachment(cid, chat, null)
+    }
+
+    private suspend fun deliverAttachment(cid: String, chat: String, plain: ByteArray?) {
+        val ap = api ?: return
+        val m = chats.value[chat]?.messages?.firstOrNull { it.id == cid } ?: return
+        var a = m.attachment ?: return
+        if (!connected.value) { setStatus(chat, cid, ChatStatus.queued); return }   // sent automatically on reconnect
+        setStatus(chat, cid, ChatStatus.sending)
+        try {
+            if (a.kind != AttachmentKind.location && a.blobId == null) {
+                val data = plain ?: withContext(Dispatchers.IO) { MediaFiles.existing(context, a.localFile)?.readBytes() }
+                    ?: throw ApiException("no_file", 0)
+                val key = Prim.random(32)
+                val blob = withContext(Dispatchers.Default) { AttachmentSeal.seal(key, data) }
+                val id = ap.uploadBlob(blob, listOf(chat))
+                a = a.copy(blobId = id, key = key, sha256 = Prim.sha256(blob).toHex())
+                updateMessage(chat, cid) { it.withAttachment(a) }
+                persist()
+            }
+            encryptAndSend(chat, buildJsonObject {
+                put("kind", "attachment"); put("cid", cid); put("text", m.text); put("att", a.wire()); put("v", 1)
+            }, chat to cid)
+            setStatus(chat, cid, ChatStatus.sent)
+        } catch (e: Exception) {
+            if (!connected.value) { setStatus(chat, cid, ChatStatus.queued); return }
+            setStatus(chat, cid, ChatStatus.failed)
+            val ae = e as? ApiException
+            if (ae != null) lastError.value = if (ae.code == "no_file") "تعذّر العثور على الملف لإعادة إرساله." else ae.arabic
+        }
+    }
+
+    private fun setStatus(chat: String, cid: String, st: ChatStatus) {
+        updateMessage(chat, cid) { if (it.status == ChatStatus.read) it else it.copy(status = st) }
+        persist()
+    }
+
+    /** iOS defaults: photos and voice always, video and files on Wi-Fi only. */
+    private fun shouldAutoDownload(k: AttachmentKind): Boolean = when (k) {
+        AttachmentKind.image, AttachmentKind.voice -> true
+        AttachmentKind.video, AttachmentKind.file -> !onCellular()
+        AttachmentKind.location -> false
+    }
+
+    private fun onCellular(): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
+        !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+    }.getOrDefault(true)
+
+    fun download(cid: String, chat: String) = scope.launch { downloadAttachment(cid, chat) }
+
+    private suspend fun downloadAttachment(cid: String, chat: String) {
+        val ap = api ?: return
+        val a = chats.value[chat]?.messages?.firstOrNull { it.id == cid }?.attachment ?: return
+        if (MediaFiles.existing(context, a.localFile) != null) return
+        val id = a.blobId ?: return; val key = a.key ?: return; val sha = a.sha256 ?: return
+        if (cid in downloading.value) return
+        downloading.value = downloading.value + cid
+        try {
+            val blob = ap.downloadBlob(id)
+            val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
+            val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, cid, Attachment.ext(a.mime, a.name)) }
+            updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(localFile = name, failed = null)) } ?: m }
+            persist()
+            runCatching { ap.request("POST", "v1/blobs/$id/done") }   // lets the server delete it
+        } catch (e: Exception) {
+            updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(failed = true)) } ?: m }
+            persist()
+        } finally {
+            downloading.value = downloading.value - cid
+        }
+    }
+
+    /** The decrypted file of a message, when it is on this phone. */
+    fun localFile(m: ChatMessage): java.io.File? = MediaFiles.existing(context, m.attachment?.localFile)
 
     // MARK: safety
 
