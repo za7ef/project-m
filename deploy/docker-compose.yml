@@ -5,13 +5,14 @@ services:
     build: ../server
     restart: unless-stopped
     volumes: [ "pmdata:/data" ]
+    # Phase 2: UDP media relay for calls (encrypted packets only)
+    ports: [ "3478:3478/udp" ]
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     ports: [ "80:80", "443:443" ]
     command: caddy reverse-proxy --from ${DOMAIN} --to api:8080
     volumes: [ "caddydata:/data" ]
-  # المرحلة 2: coturn للمكالمات خلف الشبكات الصعبة (يُفعَّل لاحقاً)
 volumes:
   pmdata: {}
   caddydata: {}
