@@ -55,6 +55,7 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
+            .scrollEdgeEffectStyle(.soft, for: .all)   // soft fade under the header and the composer
             .onChange(of: conversation.messages.count) { scrollToLast(proxy) }
             .onChange(of: focused) { _, f in
                 guard f else { return }
