@@ -1,0 +1,141 @@
+// Copyright © 2026 za7ef
+import XCTest
+@testable import ProjectM
+
+final class PM1Tests: XCTestCase {
+    struct V: Decodable {
+        struct Party: Decodable {
+            let ik_dh_priv: String; let ik_sig_priv: String; let identity: String; let username: String
+            let first_ratchet_priv: String?; let ek_priv: String?
+            let spk_id: UInt32?; let spk_priv: String?; let spk_pub: String?; let spk_sig: String?
+            let opk_id: UInt32?; let opk_priv: String?; let opk_pub: String?
+        }
+        struct Msg: Decodable { let from: String; let type: Int; let plaintext: String; let wire: String }
+        let alice: Party; let bob: Party
+        let ratchet_privs_in_order: [String]
+        let messages: [Msg]
+        let safety_number: String
+        let hkdf_check: String
+    }
+
+    func d(_ s: String) -> Data { Data(base64Encoded: s)! }
+
+    func loadVectors() throws -> V {
+        let url = Bundle(for: PM1Tests.self).url(forResource: "pm1_vectors", withExtension: "json")!
+        return try JSONDecoder().decode(V.self, from: Data(contentsOf: url))
+    }
+
+    func testHKDFMatchesRFC5869Case1() {
+        let out = PM1.hkdf(Data(repeating: 0x0b, count: 22), salt: Data(0..<13), info: Data(0xf0..<0xfa), count: 42)
+        XCTAssertEqual(out.map { String(format: "%02x", $0) }.joined(),
+                       "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+    }
+
+    /// Byte-exact compatibility with the Python reference (spec/pm1_reference.py).
+    func testVectorsMatchReference() throws {
+        let v = try loadVectors()
+        let alice = PM1Identity(dhPriv: d(v.alice.ik_dh_priv), sigPriv: d(v.alice.ik_sig_priv))
+        let bob = PM1Identity(dhPriv: d(v.bob.ik_dh_priv), sigPriv: d(v.bob.ik_sig_priv))
+        XCTAssertEqual(try alice.blob(), d(v.alice.identity))
+        XCTAssertEqual(try bob.blob(), d(v.bob.identity))
+        XCTAssertEqual(try PM1.publicKey(d(v.bob.spk_priv!)), d(v.bob.spk_pub!))
+
+        var queue = v.ratchet_privs_in_order.map(d)
+        PM1Session.keySource = { queue.removeFirst() }
+        defer { PM1Session.keySource = { PM1.newPrivateKey() } }
+
+        var a = try PM1Session.initiate(identity: alice, ekPriv: d(v.alice.ek_priv!), ratchetPriv: d(v.alice.first_ratchet_priv!),
+                                        bundleIdentity: d(v.bob.identity), spkId: v.bob.spk_id!, spkPub: d(v.bob.spk_pub!),
+                                        spkSig: d(v.bob.spk_sig!), opkId: v.bob.opk_id!, opkPub: d(v.bob.opk_pub!))
+        var b: PM1Session?
+        for m in v.messages {
+            if m.from == "A" {
+                let (t, wire) = try a.encrypt(Data(m.plaintext.utf8))
+                XCTAssertEqual(t, m.type)
+                XCTAssertEqual(wire, d(m.wire), "wire mismatch: \(m.plaintext)")
+                var body = wire
+                if t == 3 {
+                    let (info, rest) = try PM1Session.parsePreKey(wire)
+                    XCTAssertEqual(info.identity, d(v.alice.identity))
+                    if b == nil {
+                        b = try PM1Session.respond(identity: bob, spkPriv: d(v.bob.spk_priv!), opkPriv: d(v.bob.opk_priv!), info: info)
+                    }
+                    body = rest
+                }
+                XCTAssertEqual(String(decoding: try b!.decrypt(body), as: UTF8.self), m.plaintext)
+            } else {
+                let (t, wire) = try b!.encrypt(Data(m.plaintext.utf8))
+                XCTAssertEqual(t, m.type)
+                XCTAssertEqual(wire, d(m.wire), "wire mismatch: \(m.plaintext)")
+                XCTAssertEqual(String(decoding: try a.decrypt(wire), as: UTF8.self), m.plaintext)
+            }
+        }
+        XCTAssertEqual(PM1Safety.number(myBlob: d(v.alice.identity), myUser: "alice", theirBlob: d(v.bob.identity), theirUser: "bob"),
+                       v.safety_number)
+        XCTAssertEqual(PM1Safety.number(myBlob: d(v.bob.identity), myUser: "bob", theirBlob: d(v.alice.identity), theirUser: "alice"),
+                       v.safety_number)
+    }
+
+    func makePair() throws -> (PM1Session, PM1Session) {
+        let alice = PM1Identity.generate(), bob = PM1Identity.generate()
+        let spk = PM1.newPrivateKey(), opk = PM1.newPrivateKey()
+        let sig = try bob.signPreKey(try PM1.publicKey(spk))
+        var a = try PM1Session.initiate(identity: alice, bundleIdentity: try bob.blob(), spkId: 1, spkPub: try PM1.publicKey(spk),
+                                        spkSig: sig, opkId: 7, opkPub: try PM1.publicKey(opk))
+        let (_, first) = try a.encrypt(Data("hi".utf8))
+        let (info, rest) = try PM1Session.parsePreKey(first)
+        XCTAssertEqual(info.opkId, 7)
+        var b = try PM1Session.respond(identity: bob, spkPriv: spk, opkPriv: opk, info: info)
+        XCTAssertEqual(try b.decrypt(rest), Data("hi".utf8))
+        return (a, b)
+    }
+
+    func testOutOfOrderAndRatchet() throws {
+        var (a, b) = try makePair()
+        var wires: [Data] = []
+        for i in 0..<5 { wires.append(try a.encrypt(Data("m\(i)".utf8)).wire) }
+        for i in [0, 3, 1, 4, 2] {
+            let w = try PM1Session.parsePreKey(wires[i]).1 // all still PreKey messages: no reply yet
+            XCTAssertEqual(try b.decrypt(w), Data("m\(i)".utf8))
+        }
+        let r = try b.encrypt(Data("reply".utf8))
+        XCTAssertEqual(r.type, 2)
+        XCTAssertEqual(try a.decrypt(r.wire), Data("reply".utf8))
+        XCTAssertEqual(try a.encrypt(Data("x".utf8)).type, 2, "after a reply, messages are normal")
+    }
+
+    func testTamperAndReplayRejected() throws {
+        var (a, b) = try makePair()
+        _ = try b.encrypt(Data("r".utf8)) // b can send
+        var (_, w) = try a.encrypt(Data("secret".utf8))
+        w = try PM1Session.parsePreKey(w).1
+        var bad = w; bad[bad.endIndex - 1] ^= 1
+        XCTAssertThrowsError(try b.decrypt(bad))
+        XCTAssertEqual(try b.decrypt(w), Data("secret".utf8), "failed decrypt must not corrupt state")
+        XCTAssertThrowsError(try b.decrypt(w), "replay must fail")
+    }
+
+    func testForgedSignedPreKeyRejected() throws {
+        let bob = PM1Identity.generate()
+        let sig = try bob.signPreKey(try PM1.publicKey(PM1.newPrivateKey()))
+        XCTAssertThrowsError(try PM1Session.initiate(identity: .generate(), bundleIdentity: try bob.blob(), spkId: 1,
+                                                     spkPub: try PM1.publicKey(PM1.newPrivateKey()), spkSig: sig, opkId: nil, opkPub: nil)) {
+            XCTAssertEqual($0 as? PM1Error, .badSignature)
+        }
+    }
+
+    func testSessionSurvivesCodableRoundTrip() throws {
+        var (a, b) = try makePair()
+        b = try JSONDecoder().decode(PM1Session.self, from: JSONEncoder().encode(b))
+        let r = try b.encrypt(Data("after restart".utf8))
+        XCTAssertEqual(try a.decrypt(r.wire), Data("after restart".utf8))
+    }
+
+    func testTooManySkippedRejected() throws {
+        var (a, b) = try makePair()
+        var last = Data()
+        for _ in 0..<1002 { last = try a.encrypt(Data("x".utf8)).wire }
+        last = try PM1Session.parsePreKey(last).1
+        XCTAssertThrowsError(try b.decrypt(last))
+    }
+}
