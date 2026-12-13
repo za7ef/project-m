@@ -14,9 +14,9 @@ struct CallsView: View {
                 Section {
                     ForEach(records) { r in
                         HStack(spacing: 12) {
-                            Avatar(name: r.peer, size: 44)
+                            PeerAvatar(peer: r.peer, size: 44)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(r.peer).font(Theme.plex("SemiBold", 16))
+                                Text(model.displayName(r.peer)).font(Theme.plex("SemiBold", 16))
                                     .foregroundStyle(r.outcome == .missed ? .red : .primary)
                                 HStack(spacing: 4) {
                                     Image(systemName: r.outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left")
@@ -57,7 +57,7 @@ struct CallsView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         ForEach(model.contacts.contacts, id: \.self) { c in
-                            Button(c) { model.startCall(to: c) }
+                            Button(model.displayName(c) + "  @" + c) { model.startCall(to: c) }
                         }
                     } label: { Image(systemName: "phone.badge.plus") }
                     .disabled(model.call != nil || model.contacts.contacts.isEmpty)

@@ -10,7 +10,11 @@ struct ContactsView: View {
     @State private var sentTo: String?
     @State private var confirmBlock: String?
 
-    var query: String { search.trimmingCharacters(in: .whitespaces).lowercased() }
+    /// A leading @ is accepted: «@deathgun» and «deathgun» search the same user.
+    var query: String {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.hasPrefix("@") ? String(q.dropFirst()) : q
+    }
     var queryValid: Bool { query.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
     var c: ContactsState { model.contacts }
 
@@ -23,8 +27,9 @@ struct ContactsView: View {
                     Section("طلبات واردة") {
                         ForEach(c.incoming, id: \.self) { u in
                             HStack(spacing: 12) {
+                                // before accepting, only the @username is known
                                 Avatar(name: u, size: 40)
-                                Text(u).font(Theme.plex("SemiBold", 16))
+                                Text("@" + u).font(Theme.plex("SemiBold", 16))
                                 Spacer()
                                 GlassEffectContainer {
                                     HStack(spacing: 8) {
@@ -44,8 +49,12 @@ struct ContactsView: View {
                     ForEach(filtered(c.contacts), id: \.self) { u in
                         NavigationLink(value: u) {
                             HStack(spacing: 12) {
-                                Avatar(name: u, size: 40)
-                                Text(u).font(Theme.plex("SemiBold", 16))
+                                PeerAvatar(peer: u, size: 40)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(model.displayName(u)).font(Theme.plex("SemiBold", 16))
+                                    Text("@" + u + (model.status(u).map { " · " + $0 } ?? ""))
+                                        .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).lineLimit(1)
+                                }
                             }
                         }
                         .swipeActions(edge: .trailing) {
@@ -65,7 +74,7 @@ struct ContactsView: View {
                             HStack(spacing: 12) {
                                 Avatar(name: u, size: 40)
                                 VStack(alignment: .leading) {
-                                    Text(u).font(Theme.plex("SemiBold", 16))
+                                    Text("@" + u).font(Theme.plex("SemiBold", 16))
                                     Text("بانتظار القبول").font(Theme.plex("Regular", 13)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -79,7 +88,7 @@ struct ContactsView: View {
                     Section("المحظورون") {
                         ForEach(c.blocked, id: \.self) { u in
                             HStack {
-                                Text(u).font(Theme.plex("Regular", 16))
+                                Text("@" + u).font(Theme.plex("Regular", 16))
                                 Spacer()
                                 Button("إلغاء الحظر") { act(.unblock, u) }.buttonStyle(.glass)
                             }
@@ -88,7 +97,7 @@ struct ContactsView: View {
                 }
             }
             .animation(.smooth, value: c)
-            .searchable(text: $search, prompt: "اسم المستخدم")
+            .searchable(text: $search, prompt: "@اسم_المستخدم")
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onChange(of: search) { _, v in
@@ -115,11 +124,11 @@ struct ContactsView: View {
             if query == model.secrets?.username {
                 Text("هذا اسم حسابك.").foregroundStyle(.secondary)
             } else if c.contacts.contains(query) {
-                Label("\(query) ضمن جهات الاتصال", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label("@\(query) ضمن جهات الاتصال", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else if c.outgoing.contains(query) || sentTo == query {
-                Label("تم إرسال الطلب إلى \(query)", systemImage: "paperplane.fill").foregroundStyle(.secondary)
+                Label("تم إرسال الطلب إلى @\(query)", systemImage: "paperplane.fill").foregroundStyle(.secondary)
             } else if c.incoming.contains(query) {
-                Button { act(.accept, query) } label: { Label("قبول طلب \(query)", systemImage: "person.badge.plus") }
+                Button { act(.accept, query) } label: { Label("قبول طلب @\(query)", systemImage: "person.badge.plus") }
             } else if c.blocked.contains(query) {
                 Text("هذا المستخدم محظور.").foregroundStyle(.secondary)
             } else if queryValid {
@@ -138,7 +147,7 @@ struct ContactsView: View {
         .font(Theme.plex("Regular", 15))
     }
 
-    func filtered(_ list: [String]) -> [String] { query.isEmpty ? list : list.filter { $0.contains(query) } }
+    func filtered(_ list: [String]) -> [String] { query.isEmpty ? list : list.filter { $0.contains(query) || model.displayName($0).localizedCaseInsensitiveContains(query) } }
 
     func act(_ a: AppModel.ContactAction, _ u: String) {
         Task { if let e = await model.contact(a, u) { error = e } }

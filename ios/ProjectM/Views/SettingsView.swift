@@ -12,15 +12,46 @@ struct SettingsView: View {
             List {
                 if let s = model.secrets {
                     Section {
+                        NavigationLink { ProfileEditView() } label: {
                         HStack(spacing: 14) {
-                            Avatar(name: s.username, size: 60)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(s.username).font(Theme.plex("SemiBold", 20))
+                            PeerAvatar(peer: s.username, size: 60)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(model.displayName(s.username)).font(Theme.plex("SemiBold", 20))
+                                Text("@" + s.username).font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
+                                if let st = model.status(s.username) {
+                                    Text(st).font(Theme.plex("Regular", 13)).foregroundStyle(.secondary).lineLimit(1)
+                                }
                                 Label(model.connected ? "متصل" : "غير متصل", systemImage: model.connected ? "checkmark.circle.fill" : "xmark.circle")
                                     .font(Theme.plex("Regular", 13)).foregroundStyle(model.connected ? .green : .secondary)
                             }
                         }.padding(.vertical, 6)
+                        }
+                    } footer: { Text("اضغط لتعديل الصورة واللقب والحالة.") }
+                }
+                if model.suggestSeparateHandle {
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("معرّفك العام هو نفسه اسم الدخول", systemImage: "person.badge.shield.checkmark").font(Theme.plex("SemiBold", 15))
+                            Text("أي شخص يعرف معرّفك يعرف نصف بيانات دخولك. يُفضَّل اختيار معرّف عام مختلف، ويبقى اسم الدخول كما هو.")
+                                .font(Theme.plex("Regular", 13)).foregroundStyle(.secondary)
+                            HStack {
+                                NavigationLink("اختيار معرّف جديد") { HandleChangeView() }.buttonStyle(.glassProminent)
+                                Button("لاحقًا") { model.dismissHandlePrompt() }.buttonStyle(.glass)
+                            }
+                        }.padding(.vertical, 4)
                     }
+                }
+                Section {
+                    NavigationLink { HandleChangeView() } label: {
+                        LabeledContent { Text("@" + (model.secrets?.username ?? "")).environment(\.layoutDirection, .leftToRight) } label: {
+                            Label("المعرّف العام", systemImage: "at")
+                        }
+                    }
+                    LabeledContent {
+                        Text(model.loginName ?? "").environment(\.layoutDirection, .leftToRight).foregroundStyle(.secondary)
+                    } label: { Label("اسم الدخول", systemImage: "person.text.rectangle") }
+                } header: { Text("الهوية") } footer: {
+                    Text("المعرّف يبحث به الآخرون لإضافتك. اسم الدخول لا يظهر إلا لك هنا، ويُستخدم مع كلمة المرور لتسجيل الدخول.")
                 }
                 Section {
                     NavigationLink { BackupView() } label: { Label("النسخ الاحتياطي", systemImage: "externaldrive.badge.icloud") }
@@ -131,7 +162,7 @@ struct SafetyNumberView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Avatar(name: peer, size: 72)
+                PeerAvatar(peer: peer, size: 72)
                 if let n = model.safetyNumber(for: peer) {
                     let groups = stride(from: 0, to: n.count, by: 5).map { i -> String in
                         let a = n.index(n.startIndex, offsetBy: i)

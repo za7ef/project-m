@@ -1,6 +1,9 @@
 // Copyright © 2026 za7ef
+import CoreLocation
+import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct ChatView: View {
     @Environment(AppModel.self) private var model
@@ -8,6 +11,17 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var showSafety = false
     @FocusState private var focused: Bool
+    @State private var showPhotos = false
+    @State private var showCamera = false
+    @State private var showFiles = false
+    @State private var showLocationConfirm = false
+    @State private var pickedItems: [PhotosPickerItem] = []
+    @State private var preparing = false
+    @State private var recorder = VoiceRecorder()
+    @State private var cancelRecording = false
+    @State private var startingRecord = false
+    @State private var locator = OneShotLocation()
+    @AppStorage("sendOriginalMedia") private var sendOriginal = false
 
     static let reactions = ["❤️", "👍", "👎", "😂", "‼️", "❓"]
 
@@ -17,11 +31,17 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
-                    Label("الرسائل مشفّرة من طرف لطرف", systemImage: "lock.fill")
+                    // only in a new/empty chat; gone once the first message is sent or received
+                    if conversation.messages.isEmpty {
+                        HStack(spacing: 5) {
+                            Image(systemName: "lock.fill")
+                            Text("الرسائل مشفّرة من طرف لطرف")
+                        }
                         .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .glassEffect(.regular, in: .capsule)
                         .padding(.vertical, 12)
+                    }
                         .onTapGesture { showSafety = true }
                     if conversation.keyChanged { KeyChangedCard(peer: peer) }
                     ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { i, m in
@@ -41,8 +61,8 @@ struct ChatView: View {
                 .padding(.horizontal, 12)
                 .animation(.smooth(duration: 0.3), value: conversation.messages.count)
             }
-            // short chats sit at the bottom like iMessage; new content and the keyboard keep the last message above the input
-            .defaultScrollAnchor(.bottom, for: .alignment)
+            // short chats fill from the top; long chats open at the newest message and follow new content and the keyboard
+            .defaultScrollAnchor(.top, for: .alignment)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
@@ -70,14 +90,23 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .principal) {
                 Button { showSafety = true } label: {
-                    VStack(spacing: 2) {
-                        Avatar(name: peer, size: 36)
-                        Text(peer).font(Theme.plex("Medium", 12)).foregroundStyle(.primary)
+                    VStack(spacing: 1) {
+                        PeerAvatar(peer: peer, size: 36)
+                        Text(model.displayName(peer)).font(Theme.plex("Medium", 12)).foregroundStyle(.primary).lineLimit(1)
+                        Text("@" + peer).font(Theme.plex("Regular", 10)).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    .accessibilityLabel("الملف الشخصي لـ \(model.displayName(peer))")
                 }
             }
         }
-        .sheet(isPresented: $showSafety) { SafetyNumberView(peer: peer) }
+        .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer) }
+        .photosPicker(isPresented: $showPhotos, selection: $pickedItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+        .onChange(of: pickedItems) { _, items in sendPicked(items) }
+        .fullScreenCover(isPresented: $showCamera) { CameraPicker { img, url in sendCamera(img, url) }.ignoresSafeArea() }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { r in if case .success(let u) = r { sendFile(u) } }
+        .confirmationDialog("إرسال موقعك الحالي إلى \(model.displayName(peer))؟", isPresented: $showLocationConfirm, titleVisibility: .visible) {
+            Button("إرسال الموقع الحالي") { sendCurrentLocation() }
+        } message: { Text("يُرسل الموقع مشفّرًا من طرف لطرف، مرة واحدة وليس موقعًا مباشرًا.") }
         .onAppear { model.open(peer: peer) }
         .onDisappear { model.activePeer = nil }
     }
@@ -91,38 +120,196 @@ struct ChatView: View {
             .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
-    /// iMessage-style composer: the send button lives inside the trailing end of one glass field, so the width never changes.
+    /// iMessage-style composer: "+" for attachments, then one glass field with send (or hold-to-record mic) inside its trailing end.
     var inputBar: some View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return HStack(alignment: .bottom, spacing: 6) {
-            TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
-                .lineLimit(1...6)
-                .focused($focused)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 16).padding(.vertical, 11)
-            Button {
-                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
-                draft = ""
-                Task { await model.send(text, to: peer) }
+        return HStack(alignment: .bottom, spacing: 8) {
+            Menu {
+                Button("الصور والفيديو", systemImage: "photo.on.rectangle") { showPhotos = true }
+                Button("الكاميرا", systemImage: "camera") { showCamera = true }
+                    .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
+                Button("ملف", systemImage: "doc") { showFiles = true }
+                Button("الموقع الحالي", systemImage: "location") { showLocationConfirm = true }
+                Divider()
+                Toggle("إرسال الصور والفيديو بالجودة الأصلية", systemImage: "sparkles.rectangle.stack", isOn: $sendOriginal)
             } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 30))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, Theme.accent)
+                Image(systemName: preparing ? "hourglass" : "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 44, height: 44)
             }
-            .buttonStyle(.plain)
-            .frame(width: 34, height: 34)
-            .padding(.trailing, 5).padding(.bottom, 5)
-            .opacity(empty ? 0 : 1)
-            .scaleEffect(empty ? 0.6 : 1)
-            .disabled(empty)
-            .accessibilityLabel("إرسال")
-            .animation(.smooth(duration: 0.2), value: empty)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("إرفاق")
+            .disabled(preparing || recorder.recording)
+
+            HStack(alignment: .bottom, spacing: 6) {
+                if recorder.recording {
+                    RecordingStrip(recorder: recorder, cancelling: cancelRecording)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                } else {
+                    TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
+                        .lineLimit(1...6)
+                        .focused($focused)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 16).padding(.vertical, 11)
+                }
+                ZStack {
+                    // send (when there is text)
+                    Button {
+                        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { return }
+                        draft = ""
+                        Task { await model.send(text, to: peer) }
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 30))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(empty ? 0 : 1).scaleEffect(empty ? 0.6 : 1)
+                    .disabled(empty)
+                    .accessibilityLabel("إرسال")
+                    // hold to record (when empty)
+                    Image(systemName: recorder.recording ? "mic.circle.fill" : "mic")
+                        .font(.system(size: recorder.recording ? 30 : 20, weight: .medium))
+                        .foregroundStyle(recorder.recording ? (cancelRecording ? Color.secondary : Color.red) : Color.secondary)
+                        .frame(width: 34, height: 34)
+                        .contentShape(.rect)
+                        .opacity(empty ? 1 : 0).scaleEffect(empty ? 1 : 0.6)
+                        .allowsHitTesting(empty && model.call == nil)
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { v in
+                                if !recorder.recording && !startingRecord {
+                                    startingRecord = true
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    Task { _ = await recorder.start(); startingRecord = false }
+                                }
+                                // slide sideways (either way, RTL-safe) or up to cancel
+                                cancelRecording = abs(v.translation.width) > 90 || v.translation.height < -90
+                            }
+                            .onEnded { _ in finishRecording() })
+                        .accessibilityLabel("اضغط مطولًا لتسجيل رسالة صوتية")
+                }
+                .frame(width: 34, height: 34)
+                .padding(.trailing, 5).padding(.bottom, 5)
+                .animation(.smooth(duration: 0.2), value: empty)
+            }
+            .frame(maxWidth: .infinity)
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
         }
-        .frame(maxWidth: .infinity)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
         .padding(.horizontal, 12).padding(.bottom, 8)
+    }
+
+    func finishRecording() {
+        let cancel = cancelRecording
+        cancelRecording = false
+        guard case let (url, meta)? = recorder.stop(cancel: cancel), let data = try? Data(contentsOf: url) else { return }
+        try? FileManager.default.removeItem(at: url)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task { await model.sendAttachment(data, meta, to: peer) }
+    }
+
+    /// Takes the typed text as the caption, like iMessage.
+    func takeCaption() -> String {
+        let c = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = ""
+        return c
+    }
+
+    func sendPicked(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        let original = sendOriginal
+        var caption = takeCaption()
+        preparing = true
+        Task {
+            defer { preparing = false; pickedItems = [] }
+            for item in items {
+                do {
+                    if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }),
+                       let movie = try await item.loadTransferable(type: PickedMovie.self) {
+                        let (url, meta) = try await MediaPrep.video(movie.url, original: original)
+                        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                        await model.sendAttachment(data, meta, caption: caption, to: peer)
+                        try? FileManager.default.removeItem(at: movie.url)
+                        if url != movie.url { try? FileManager.default.removeItem(at: url) }
+                    } else if let d = try await item.loadTransferable(type: Data.self) {
+                        let (data, meta) = try MediaPrep.image(d, original: original)
+                        await model.sendAttachment(data, meta, caption: caption, to: peer)
+                    }
+                    caption = ""   // caption goes on the first item only
+                } catch {
+                    model.lastError = "تعذّر تجهيز أحد الملفات."
+                }
+            }
+        }
+    }
+
+    func sendCamera(_ image: UIImage?, _ movie: URL?) {
+        let original = sendOriginal
+        let caption = takeCaption()
+        preparing = true
+        Task {
+            defer { preparing = false }
+            if let movie, case let (url, meta)? = try? await MediaPrep.video(movie, original: original),
+               let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                await model.sendAttachment(data, meta, caption: caption, to: peer)
+            } else if let image, let jpeg = image.jpegData(compressionQuality: 0.95),
+                      case let (data, meta)? = try? MediaPrep.image(jpeg, original: original) {
+                await model.sendAttachment(data, meta, caption: caption, to: peer)
+            }
+        }
+    }
+
+    func sendFile(_ url: URL) {
+        let caption = takeCaption()
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        guard case let (data, meta)? = try? MediaPrep.file(url) else { model.lastError = "تعذّر قراءة الملف."; return }
+        Task { await model.sendAttachment(data, meta, caption: caption, to: peer) }
+    }
+
+    func sendCurrentLocation() {
+        preparing = true
+        Task {
+            defer { preparing = false }
+            guard let loc = await locator.get() else { model.lastError = "تعذّر تحديد الموقع. اسمح بالوصول إلى الموقع من «الإعدادات»."; return }
+            let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first.map { [$0.name, $0.locality].compactMap { $0 }.joined(separator: "، ") }
+            await model.sendLocation(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude, place: place ?? nil, to: peer)
+        }
+    }
+}
+
+/// Recording UI inside the field: red dot, timer, live waveform, cancel hint.
+struct RecordingStrip: View {
+    let recorder: VoiceRecorder
+    let cancelling: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(.red).frame(width: 9, height: 9).opacity(cancelling ? 0.3 : 1)
+            Text(CallView.duration(recorder.elapsed)).font(Theme.plex("Medium", 14)).monospacedDigit()
+            HStack(spacing: 2) {
+                ForEach(Array(recorder.levels.suffix(40).enumerated()), id: \.offset) { _, v in
+                    Capsule().fill(.secondary).frame(width: 2.5, height: max(3, CGFloat(v) * 22))
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            Text(cancelling ? "أفلِت للإلغاء" : "اسحب للإلغاء")
+                .font(Theme.plex("Regular", 12)).foregroundStyle(cancelling ? .red : .secondary)
+        }
+        .padding(.horizontal, 14)
+    }
+}
+
+/// Video from the photo library, copied to a temporary file.
+struct PickedMovie: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
+            let dst = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + received.file.pathExtension)
+            try FileManager.default.copyItem(at: received.file, to: dst)
+            return PickedMovie(url: dst)
+        }
     }
 }
 
@@ -178,14 +365,22 @@ struct BubbleRow: View {
     /// Screen side of the tail: the bubble's outer edge. In RTL sent bubbles sit on the left, received on the right.
     var tailOnRight: Bool { (direction == .rightToLeft) != message.outgoing }
 
-    var body: some View {
-        HStack {
-            // RTL: the first child sits on the right. Sent messages go on the left, as in iOS Arabic.
-            if message.outgoing { Spacer(minLength: 60) }
+    @ViewBuilder var content: some View {
+        if message.attachment != nil {
+            AttachmentContent(message: message, peer: peer).padding(4)
+        } else {
             Text(message.text)
                 .font(Theme.plex("Regular", 17))
                 .foregroundStyle(message.outgoing ? .white : .primary)
                 .padding(.horizontal, 14).padding(.vertical, 9)
+        }
+    }
+
+    var body: some View {
+        HStack {
+            // RTL: the first child sits on the right. Sent messages go on the left, as in iOS Arabic.
+            if message.outgoing { Spacer(minLength: 60) }
+            content
                 // room for the tail on the outer side (sent sits on the left in Arabic, received on the right)
                 .padding(tailOnRight == (direction == .rightToLeft) ? .leading : .trailing, BubbleShape.tailWidth)  // padding edges follow RTL; the tail side is in screen space
                 .background {
@@ -207,7 +402,10 @@ struct BubbleRow: View {
                             Button(e) { Task { await model.react(message.reaction == e ? nil : e, to: message.id, peer: peer) } }
                         }
                     }
-                    Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                    if !message.text.isEmpty {
+                        Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                    }
+                    if let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
                     if message.status == .failed {
                         Button("إعادة الإرسال", systemImage: "arrow.clockwise") { Task { await model.retry(cid: message.id, to: peer) } }
                     }

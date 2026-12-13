@@ -14,9 +14,10 @@ struct CallView: View {
 
             VStack(spacing: 14) {
                 Spacer().frame(height: 40)
-                Avatar(name: call.peer, size: 120)
+                PeerAvatar(peer: call.peer, size: 120)
                     .overlay(Circle().stroke(.white.opacity(call.phase == .active ? 0.6 : 0), lineWidth: 3))
-                Text(call.peer).font(Theme.plex("SemiBold", 30)).foregroundStyle(.white)
+                Text(model.displayName(call.peer)).font(Theme.plex("SemiBold", 30)).foregroundStyle(.white)
+                Text("@" + call.peer).font(Theme.plex("Regular", 15)).foregroundStyle(.white.opacity(0.7))
                 status.font(Theme.plex("Medium", 17)).foregroundStyle(.white.opacity(0.85))
                 Label("مكالمة مشفّرة من طرف لطرف", systemImage: "lock.fill")
                     .font(Theme.plex("Regular", 12)).foregroundStyle(.white.opacity(0.85))

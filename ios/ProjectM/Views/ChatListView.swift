@@ -9,23 +9,24 @@ struct ChatListView: View {
 
     var filtered: [Conversation] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return model.sortedChats.filter { q.isEmpty || $0.peer.contains(q) }
+        return model.sortedChats.filter { q.isEmpty || ($0.peer.contains(q.hasPrefix("@") ? String(q.dropFirst()) : q) || model.displayName($0.peer).localizedCaseInsensitiveContains(q)) }
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 ForEach(filtered) { c in
-                    NavigationLink(value: c.peer) { ChatRow(conversation: c) }
+                    // a plain button + own chevron (next to the time, like iMessage) instead of the system disclosure
+                    Button { path.append(c.peer) } label: { ChatRow(conversation: c).contentShape(.rect) }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.hidden, edges: c.id == filtered.first?.id ? .top : [])
+                        .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + 10 + 12 + 50 + 12 }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { withAnimation { model.deleteChat(c.peer) } } label: {
                                 Label("حذف", systemImage: "trash")
                             }
                         }
                 }
-                Label("كل المحادثات مشفّرة من طرف لطرف", systemImage: "lock.fill")
-                    .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).listRowSeparator(.hidden)
             }
             .listStyle(.plain)
             .overlay {
@@ -60,23 +61,37 @@ struct ChatListView: View {
 }
 
 struct ChatRow: View {
+    @Environment(AppModel.self) private var model
     let conversation: Conversation
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(conversation.unread > 0 ? Theme.accent : .clear).frame(width: 10, height: 10)
-            Avatar(name: conversation.peer)
+            PeerAvatar(peer: conversation.peer)
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(conversation.peer).font(Theme.plex("SemiBold", 17))
-                    Spacer()
-                    Text(conversation.lastDate == .distantPast ? "" : conversation.lastDate.formatted(.relative(presentation: .named)))
+                HStack(spacing: 6) {
+                    Text(model.displayName(conversation.peer)).font(Theme.plex("SemiBold", 17)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(conversation.lastDate == .distantPast ? "" : Self.stamp(conversation.lastDate))
                         .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
                 }
-                Text(conversation.messages.last?.text ?? " ")
+                Text(conversation.messages.last?.preview ?? " ")
                     .font(Theme.plex("Regular", 15)).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// iMessage style: today → time, yesterday → «أمس», this week → weekday, older → date.
+    static func stamp(_ d: Date, now: Date = Date()) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
+        if cal.isDateInYesterday(d) { return "أمس" }
+        if let days = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: now)).day, days < 7 {
+            return d.formatted(.dateTime.weekday(.wide))
+        }
+        return d.formatted(.dateTime.day().month(.twoDigits).year())
     }
 }
 
@@ -91,8 +106,11 @@ struct NewChatSheet: View {
                 ForEach(model.contacts.contacts, id: \.self) { u in
                     Button { onOpen(u) } label: {
                         HStack(spacing: 12) {
-                            Avatar(name: u, size: 40)
-                            Text(u).font(Theme.plex("SemiBold", 16)).foregroundStyle(.primary)
+                            PeerAvatar(peer: u, size: 40)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(model.displayName(u)).font(Theme.plex("SemiBold", 16)).foregroundStyle(.primary)
+                                Text("@" + u).font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }

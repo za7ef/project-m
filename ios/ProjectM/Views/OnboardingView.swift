@@ -8,7 +8,12 @@ struct OnboardingView: View {
 
     @Environment(AppModel.self) private var model
     @State private var mode: Mode = .signUp
-    @State private var username = ""
+    @State private var username = ""      // private login name
+    @State private var handle = ""        // public @handle (sign-up step 2)
+    @State private var nickname = ""
+    @State private var step = 1
+    @State private var handleFree: Bool?
+    @State private var checkTask: Task<Void, Never>?
     @State private var password = ""
     @State private var confirm = ""
     @State private var busy = false
@@ -17,13 +22,22 @@ struct OnboardingView: View {
     @State private var restoreName: String?
     @State private var pickFile = false
 
-    var nameOK: Bool { username.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
+    var nameOK: Bool { username.range(of: AppModel.loginRegex, options: .regularExpression) != nil }
     var nameHint: String? {
         if username.isEmpty { return nil }
-        if username.range(of: "^[a-z0-9_]*$", options: .regularExpression) == nil { return "المسموح: حروف إنجليزية صغيرة وأرقام والشرطة السفلية (_) فقط." }
-        if username.count < 3 { return "اسم المستخدم 3 أحرف على الأقل." }
-        if username.count > 24 { return "اسم المستخدم 24 حرفًا كحد أقصى." }
+        if username.range(of: "^[a-z0-9_.]*$", options: .regularExpression) == nil { return "المسموح: حروف إنجليزية صغيرة وأرقام والنقطة والشرطة السفلية (_) فقط." }
+        if username.count < 3 { return "اسم الدخول 3 أحرف على الأقل." }
+        if username.count > 32 { return "اسم الدخول 32 حرفًا كحد أقصى." }
         return nil
+    }
+    var handleOK: Bool { handle.range(of: AppModel.handleRegex, options: .regularExpression) != nil }
+    var handleHint: (String, Bool) {
+        if handle.isEmpty { return ("من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _", false) }
+        if !handleOK { return ("المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _ فقط.", true) }
+        if handleFree == false { return ("هذا المعرّف محجوز أو مستخدم.", true) }
+        if handle == username { return ("يُفضَّل أن يختلف المعرّف عن اسم الدخول، حتى لا يعرف أحد نصف بيانات دخولك.", false) }
+        if handleFree == true { return ("المعرّف متاح ✓", false) }
+        return ("", false)
     }
     var passwordHint: String? {
         guard mode == .signUp else { return nil }
@@ -33,7 +47,9 @@ struct OnboardingView: View {
     }
     var valid: Bool {
         switch mode {
-        case .signUp: nameOK && password.count >= AppModel.minPasswordLength && confirm == password && accepted
+        case .signUp: step == 1
+            ? nameOK && password.count >= AppModel.minPasswordLength && confirm == password && accepted
+            : handleOK && handleFree != false
         case .login: nameOK && !password.isEmpty
         }
     }
@@ -55,16 +71,47 @@ struct OnboardingView: View {
                         Text("تسجيل الدخول").tag(Mode.login)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: mode) { model.lastError = nil; confirm = "" }
+                    .onChange(of: mode) { model.lastError = nil; confirm = ""; step = 1 }
 
+                    if mode == .signUp && step == 2 {
+                        VStack(spacing: 12) {
+                            field("المعرّف العام", text: $handle, placeholder: "@اسم_المستخدم", content: .nickname)
+                                .onChange(of: handle) { _, v in
+                                    let l = v.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "@", with: "")
+                                    if l != v { handle = l; return }
+                                    handleFree = nil
+                                    checkTask?.cancel()
+                                    guard handleOK else { return }
+                                    checkTask = Task {
+                                        try? await Task.sleep(for: .milliseconds(450))
+                                        if Task.isCancelled { return }
+                                        let free = await model.handleAvailable(l)
+                                        if !Task.isCancelled && l == handle { handleFree = free }
+                                    }
+                                }
+                            hint(handleHint.0, error: handleHint.1)
+                            Text("المعرّف هو ما يبحث به الآخرون لإضافتك، ويظهر بصيغة @\(handle.isEmpty ? "المعرّف" : handle). يمكن تغييره لاحقًا مرة كل 14 يومًا. اسم الدخول لا يظهر لأحد.")
+                                .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("اللقب (اختياري)").font(Theme.plex("Medium", 13)).foregroundStyle(.secondary)
+                                TextField("مثل: محمد 🌙", text: $nickname)
+                                    .onChange(of: nickname) { _, v in if v.count > Profile.maxName { nickname = String(v.prefix(Profile.maxName)) } }
+                                    .padding(14)
+                                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
+                                Text("يظهر لجهات اتصالك فقط. الصورة والحالة من الإعدادات بعد إنشاء الحساب.")
+                                    .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
+                            }
+                            Button("رجوع") { step = 1; model.lastError = nil }.font(Theme.plex("Regular", 14))
+                        }
+                    } else {
                     VStack(spacing: 12) {
-                        field("اسم المستخدم", text: $username, placeholder: "a-z 0-9 _")
+                        field("اسم الدخول", text: $username, placeholder: "a-z 0-9 _ .")
                             .onChange(of: username) { _, v in
                                 let l = v.lowercased().replacingOccurrences(of: " ", with: "")
                                 if l != v { username = l }
                             }
                         if mode == .signUp {
-                            hint(nameHint ?? "من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _", error: nameHint != nil)
+                            hint(nameHint ?? "اسم خاص للدخول فقط، لا يراه أحد غيرك. من 3 إلى 32 حرفًا.", error: nameHint != nil)
                         }
                         field("كلمة المرور", text: $password, placeholder: "••••••••", secure: true,
                               content: mode == .signUp ? .newPassword : .password)
@@ -99,6 +146,9 @@ struct OnboardingView: View {
                             Button("إلغاء الملف واستخدام نسخة الخادم") { restoreFile = nil; restoreName = nil }
                                 .font(Theme.plex("Regular", 13))
                         }
+                        Text("الحسابات المنشأة قبل الإصدار 2.3: اسم الدخول هو اسم المستخدم الأصلي.")
+                            .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
                     }
 
                     if let e = model.lastError {
@@ -107,14 +157,15 @@ struct OnboardingView: View {
                     Button {
                         busy = true
                         Task {
-                            if mode == .signUp { await model.signUp(username: username, password: password) }
-                            else { await model.login(username: username, password: password, restoreFile: restoreFile) }
+                            if mode == .signUp && step == 1 { model.lastError = nil; step = 2 }
+                            else if mode == .signUp { await model.signUp(login: username, username: handle, password: password, nickname: nickname) }
+                            else { await model.login(login: username, password: password, restoreFile: restoreFile) }
                             busy = false
                         }
                     } label: {
                         Group {
                             if busy { ProgressView() }
-                            else { Text(mode == .signUp ? "إنشاء الحساب" : "تسجيل الدخول").font(Theme.plex("SemiBold", 17)) }
+                            else { Text(mode == .login ? "تسجيل الدخول" : step == 1 ? "التالي" : "إنشاء الحساب").font(Theme.plex("SemiBold", 17)) }
                         }
                         .frame(maxWidth: .infinity, minHeight: 30)
                     }
