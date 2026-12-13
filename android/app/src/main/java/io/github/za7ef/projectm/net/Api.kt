@@ -105,5 +105,14 @@ class Api(val base: String, @Volatile var token: String?) {
 
     suspend fun preKeyCount(): Int = request("GET", "v1/keys/count")["preKeyCount"]?.jsonPrimitive?.intOrNull ?: 0
 
+    /** One upload for every recipient (a chat, a group or a broadcast list); returns the blob id. */
+    suspend fun uploadBlob(data: ByteArray, to: List<String>, gid: String? = null): String {
+        val q = "v1/blobs?to=" + URLEncoder.encode(to.joinToString(","), "UTF-8") +
+            (gid?.let { "&gid=" + URLEncoder.encode(it, "UTF-8") } ?: "")
+        return putRaw(q, data)["id"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
+    }
+
+    suspend fun downloadBlob(id: String): ByteArray = getRaw("v1/blobs/$id")
+
     fun webSocketUrl(): URL = URL(base.trimEnd('/') + "/v1/ws")
 }
