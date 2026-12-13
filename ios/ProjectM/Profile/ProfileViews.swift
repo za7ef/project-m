@@ -57,15 +57,7 @@ struct ProfileEditView: View {
                 TextField("الحالة", text: $status, axis: .vertical)
                     .lineLimit(1...4)
                     .onChange(of: status) { _, v in if v.count > Profile.maxStatus { status = String(v.prefix(Profile.maxStatus)) } }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Profile.statusPresets, id: \.self) { s in
-                            Button(s) { status = s }
-                                .buttonStyle(.glass)
-                                .tint(status == s ? Theme.accent : nil)
-                        }
-                    }
-                }
+                StatusPresetChips(status: $status)
             } header: { Text("الحالة") } footer: { Text("\(status.count)/\(Profile.maxStatus)") }
 
             Section {
@@ -127,36 +119,50 @@ struct CircleCropView: View {
             let fill = max(d / image.size.width, d / image.size.height)   // base: image covers the circle
             ZStack {
                 Color.black.ignoresSafeArea()
-                Image(uiImage: image).resizable()
-                    .frame(width: image.size.width * fill, height: image.size.height * fill)
-                    .scaleEffect(scale).offset(offset)
-                    .gesture(DragGesture()
-                        .onChanged { offset = clamp(CGSize(width: lastOffset.width + $0.translation.width, height: lastOffset.height + $0.translation.height), d, fill) }
-                        .onEnded { _ in lastOffset = offset }
-                        .simultaneously(with: MagnifyGesture()
-                            .onChanged { scale = max(1, min(lastScale * $0.magnification, 5)) }
-                            .onEnded { _ in lastScale = scale; offset = clamp(offset, d, fill); lastOffset = offset }))
-                // dim outside the circle
-                Rectangle().fill(.black.opacity(0.55))
-                    .mask { Rectangle().overlay { Circle().frame(width: d, height: d).blendMode(.destinationOut) }.compositingGroup() }
-                    .allowsHitTesting(false)
-                Circle().stroke(.white.opacity(0.8), lineWidth: 1).frame(width: d, height: d).allowsHitTesting(false)
-                VStack {
-                    Text("حرّك الصورة وكبّرها").font(Theme.plex("Medium", 15)).foregroundStyle(.white).padding(.top, 20)
-                    Spacer()
-                    GlassEffectContainer {
-                        HStack(spacing: 16) {
-                            Button("إلغاء") { done(nil) }.buttonStyle(.glass)
-                            Button("اختيار") { done(render(d, fill)) }.buttonStyle(.glassProminent)
-                        }
-                    }
-                    .padding(.bottom, 30)
-                }
+                photo(d, fill)
+                CropMask(diameter: d)
+                controls(d, fill)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .environment(\.layoutDirection, .leftToRight)   // offsets are screen coordinates
         .environment(\.colorScheme, .dark)
+    }
+
+    func photo(_ d: CGFloat, _ fill: CGFloat) -> some View {
+        Image(uiImage: image).resizable()
+            .frame(width: image.size.width * fill, height: image.size.height * fill)
+            .scaleEffect(scale).offset(offset)
+            .gesture(dragGesture(d, fill).simultaneously(with: pinchGesture(d, fill)))
+    }
+
+    func dragGesture(_ d: CGFloat, _ fill: CGFloat) -> some Gesture {
+        DragGesture()
+            .onChanged { v in
+                let o = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height)
+                offset = clamp(o, d, fill)
+            }
+            .onEnded { _ in lastOffset = offset }
+    }
+
+    func pinchGesture(_ d: CGFloat, _ fill: CGFloat) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { v in scale = max(1, min(lastScale * v.magnification, 5)) }
+            .onEnded { _ in lastScale = scale; offset = clamp(offset, d, fill); lastOffset = offset }
+    }
+
+    func controls(_ d: CGFloat, _ fill: CGFloat) -> some View {
+        VStack {
+            Text("حرّك الصورة وكبّرها").font(Theme.plex("Medium", 15)).foregroundStyle(.white).padding(.top, 20)
+            Spacer()
+            GlassEffectContainer {
+                HStack(spacing: 16) {
+                    Button("إلغاء") { done(nil) }.buttonStyle(.glass)
+                    Button("اختيار") { done(render(d, fill)) }.buttonStyle(.glassProminent)
+                }
+            }
+            .padding(.bottom, 30)
+        }
     }
 
     func clamp(_ o: CGSize, _ d: CGFloat, _ fill: CGFloat) -> CGSize {
@@ -234,6 +240,46 @@ struct ContactProfileView: View {
                 Button("حظر", role: .destructive) { Task { await model.contact(.block, peer); dismiss() } }
             } message: { Text("لن يُبلَّغ بالحظر، ولن تصلك رسائله أو طلباته.") }
             .task { await model.fetchProfile(peer) }
+        }
+    }
+}
+
+
+/// Dims everything outside the crop circle.
+struct CropMask: View {
+    let diameter: CGFloat
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Color.black.opacity(0.55))
+                .mask {
+                    Rectangle()
+                        .overlay { Circle().frame(width: diameter, height: diameter).blendMode(.destinationOut) }
+                        .compositingGroup()
+                }
+            Circle().stroke(Color.white.opacity(0.8), lineWidth: 1).frame(width: diameter, height: diameter)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Ready-made statuses as glass chips.
+struct StatusPresetChips: View {
+    @Binding var status: String
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Profile.statusPresets, id: \.self) { preset in
+                    chip(preset)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder func chip(_ preset: String) -> some View {
+        if status == preset {
+            Button(preset) { status = preset }.buttonStyle(.glassProminent)
+        } else {
+            Button(preset) { status = preset }.buttonStyle(.glass)
         }
     }
 }
