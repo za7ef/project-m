@@ -41,12 +41,13 @@ extension AppModel {
             if a.kind != .location && a.blobId == nil {
                 let data = try plain ?? Data(contentsOf: MediaStore.url(a.localFile ?? ""), options: .mappedIfSafe)
                 let (blob, key, sha) = try AttachmentCrypto.seal(data)
-                a.blobId = try await api.uploadBlob(blob, to: [peer])
+                // one upload for every recipient (a group or a broadcast list)
+                a.blobId = try await api.uploadBlob(blob, to: recipients(of: peer), gid: ChatID.gid(peer))
                 a.key = key; a.sha256 = sha
                 m.attachment = a
                 updateMessage(cid, peer) { $0.attachment = a }
             }
-            try await encryptAndSend(peer: peer, payload: ["kind": "attachment", "cid": cid, "text": m.text, "att": a.wire, "v": 1])
+            try await transmit(chat: peer, payload: ["kind": "attachment", "cid": cid, "text": m.text, "att": a.wire, "v": 1], cid: cid)
             setStatus(cid, peer, .sent)
         } catch {
             if !connected { setStatus(cid, peer, .queued); return }
@@ -57,18 +58,42 @@ extension AppModel {
 
     // MARK: receiving
 
-    func receiveAttachment(_ p: [String: Any], from peer: String, date: Date) {
+    func receiveAttachment(_ p: [String: Any], from peer: String, chat: String, date: Date) {
         guard let w = p["att"] as? [String: Any], let a = Attachment(wire: w) else { return }
         let cid = p["cid"] as? String ?? UUID().uuidString
-        guard chats[peer]?.messages.contains(where: { $0.id == cid }) != true else { return }
+        guard chats[chat]?.messages.contains(where: { $0.id == cid }) != true else { return }
         var msg = ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(4000)), outgoing: false, date: date, status: .received)
         msg.attachment = a
-        chats[peer, default: Conversation(peer: peer)].messages.append(msg)
-        if activePeer != peer { chats[peer]?.unread += 1 } else { Task { try? await encryptAndSend(peer: peer, payload: ["kind": "read", "ids": [cid]]) } }
-        // photos and voice notes download automatically; videos and files on tap (or if small)
-        if a.kind == .image || a.kind == .voice || (a.kind != .location && a.size <= 5 * 1024 * 1024) {
-            if a.size <= Self.autoDownloadBytes { Task { await downloadAttachment(cid: cid, peer: peer) } }
+        if ChatID.gid(chat) != nil { msg.sender = peer }
+        chats[chat, default: Conversation(peer: chat)].messages.append(msg)
+        if activePeer != chat { chats[chat]?.unread += 1 } else { Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }
+        if a.kind != .location, a.size <= Self.autoDownloadBytes, shouldAutoDownload(a.kind) {
+            Task { await downloadAttachment(cid: cid, peer: chat) }
         }
+    }
+
+    /// Settings → المحادثات → auto-download, per media type and network.
+    func shouldAutoDownload(_ k: AttachmentKind) -> Bool {
+        let rule: AutoDownload
+        switch k {
+        case .image: rule = settings.autoPhoto
+        case .voice: rule = settings.autoVoice
+        case .video: rule = settings.autoVideo
+        case .file: rule = settings.autoFile
+        case .location: return false
+        }
+        switch rule {
+        case .always: return true
+        case .wifi: return !onCellular
+        case .never: return false
+        }
+    }
+
+    /// Everyone a message in this chat goes to.
+    func recipients(of chat: String) -> [String] {
+        if let gid = ChatID.gid(chat) { return (groups[gid]?.members ?? []).map(\.username).filter { $0 != secrets?.username } }
+        if let lid = ChatID.listId(chat) { return (lists[lid]?.members ?? []).filter { isContact($0) } }
+        return [chat]
     }
 
     func downloadAttachment(cid: String, peer: String) async {
@@ -103,7 +128,7 @@ extension AppModel {
         persist()
     }
 
-    private func setStatus(_ cid: String, _ peer: String, _ s: ChatStatus) {
+    func setStatus(_ cid: String, _ peer: String, _ s: ChatStatus) {
         updateMessage(cid, peer) { if $0.status != .read { $0.status = s } }
     }
 }
