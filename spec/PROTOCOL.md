@@ -190,3 +190,20 @@ re-encoded). Same attachment encryption as 2.1. Clients before 2.8 drop these ki
 Chat controls (`{kind:"chatctl"}` E2E, 1:1): `disappear {seconds}` (0 = off; applies to messages sent after it),
 `restrict {on}` (no save/export/share on either side), `screenshot` (notice). Mute, lock, wallpaper, theme, star and
 «save to Photos» are local only.
+
+## 2.8.2 Call end (must match on every client)
+
+Signaling (E2E 1:1 payload, same as phase 2):
+`{"kind":"call","op":"end","id":"<32 lowercase hex = 16-byte callId>","ts":<unix ms, integer>,"v":1}` (+ optional `"reason":"timeout"`).
+- `op`: `cancel` (caller, before answer) · `decline` (callee, before answer) · `busy` · `end` (after answer, either side).
+- Receivers (2.8.2+): `op` case-insensitive; `hangup|hang_up|bye|leave|ended` = `end`; `id` compared lowercase without `-`;
+  `ts` may be any JSON number. Any of end/cancel/decline/busy from the peer of the current call ends it even if `id`
+  differs; after answer, `cancel`/`decline`/`busy` are treated as `end`.
+
+Relay (in-band, no WebSocket needed): kind `3` (control) body `[5]` = bye, sent 3× right before closing the relay
+socket (~150 ms later) on every local end after answer. Receiving it ends the call like signaling `end`.
+Older clients ignore control op 5.
+
+Watchdog: once active, no relay packet of any kind (audio, video, control or the 1 s `hello` keepalive) for 10 s →
+send signaling `end` with `"reason":"timeout"`, close, show «انقطع الاتصال». Clients must keep sending `hello` every
+1 s while muted / camera off so the peer's watchdog doesn't fire.
