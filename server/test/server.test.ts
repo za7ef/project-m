@@ -44,7 +44,7 @@ function ws(token: string): Promise<{ sock: WebSocket; msgs: any[]; next: (t: st
 }
 
 beforeAll(() => {
-  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100 });
+  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000 });
   base = `http://127.0.0.1:${srv.server.port}`;
 });
 afterAll(() => srv.stop());
@@ -327,4 +327,129 @@ test("call tickets: contacts only, callee must be invited; relay forwards sealed
   await Bun.sleep(100);
   expect(got).toEqual(["sealed-audio-1"]);
   A.close(); B.close();
+});
+
+test("encrypted attachments: contacts only, recipients only, deleted after download, cut on remove", async () => {
+  const i = "i".repeat(43), j = "j".repeat(43), k = "k".repeat(43);
+  await reg("ivan", i); await reg("jane", j); await reg("kim", k);
+  await post(i, "request", "jane"); await post(j, "accept", "ivan");
+  const H = (t: string) => ({ authorization: "Bearer " + t });
+  const data = crypto.getRandomValues(new Uint8Array(200_000));
+  expect((await fetch(base + "/v1/blobs?to=kim", { method: "PUT", headers: H(i), body: data })).status).toBe(403);
+  const up = await (await fetch(base + "/v1/blobs?to=jane", { method: "PUT", headers: H(i), body: data })).json();
+  expect(up.id).toMatch(/^[0-9a-f]{32}$/);
+  expect((await fetch(base + "/v1/blobs/" + up.id, { headers: H(k) })).status).toBe(404);   // not a recipient
+  const got = new Uint8Array(await (await fetch(base + "/v1/blobs/" + up.id, { headers: H(j) })).arrayBuffer());
+  expect(Buffer.from(got).equals(Buffer.from(data))).toBe(true);
+  await fetch(base + "/v1/blobs/" + up.id + "/done", { method: "POST", headers: H(j) });
+  expect((await fetch(base + "/v1/blobs/" + up.id, { headers: H(j) })).status).toBe(404);   // gone after download
+  const up2 = await (await fetch(base + "/v1/blobs?to=jane", { method: "PUT", headers: H(i), body: data })).json();
+  await post(j, "remove", "ivan");
+  expect((await fetch(base + "/v1/blobs/" + up2.id, { headers: H(j) })).status).toBe(404);  // removed contact
+  expect(srv.blobs.usedBy("ivan")).toBe(0);
+});
+
+test("profiles: encrypted blob readable by self and contacts only", async () => {
+  const l = "l".repeat(43), m = "m".repeat(43), n = "n".repeat(43);
+  await reg("lina", l); await reg("maha", m); await reg("noor", n);
+  await post(l, "request", "maha"); await post(m, "accept", "lina");
+  const H = (t: string) => ({ authorization: "Bearer " + t });
+  const blob = crypto.getRandomValues(new Uint8Array(5000));
+  expect((await fetch(base + "/v1/profile", { method: "PUT", headers: H(l), body: blob })).status).toBe(200);
+  expect((await fetch(base + "/v1/profile", { method: "PUT", headers: H(l), body: new Uint8Array(2_000_000) })).status).toBe(413);
+  const got = new Uint8Array(await (await fetch(base + "/v1/profile/lina", { headers: H(m) })).arrayBuffer());
+  expect(Buffer.from(got).equals(Buffer.from(blob))).toBe(true);
+  expect((await fetch(base + "/v1/profile/lina", { headers: H(l) })).status).toBe(200);
+  expect((await fetch(base + "/v1/profile/lina", { headers: H(n) })).status).toBe(404);   // stranger
+  await post(m, "remove", "lina");
+  expect((await fetch(base + "/v1/profile/lina", { headers: H(m) })).status).toBe(404);   // after remove
+});
+
+// ---- 2.3: private login name + public @handle ----
+function regLogin(handle: string, loginName: string, key: string) {
+  return fetch(base + "/v1/register", { method: "POST", body: JSON.stringify({
+    username: handle, login: loginName, registrationId: 1, identityKey: b64("id-" + handle),
+    signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [{ id: 1, pub: b64("pk") }],
+    auth: { key, salt: salt16, iterations: 600000 }, keyBlob: b64("kb-" + handle) }) });
+}
+const loginBy = (loginName: string, authKey: string) =>
+  fetch(base + "/v1/login", { method: "POST", body: JSON.stringify({ login: loginName, authKey }) });
+const params = async (loginName: string) =>
+  (await fetch(base + "/v1/login/params", { method: "POST", body: JSON.stringify({ login: loginName }) })).json();
+
+test("login name is private and separate from the handle", async () => {
+  const k = key32("q");
+  expect((await regLogin("rami", "secret.rami9", k)).status).toBe(200);
+  expect((await regLogin("rami2", "secret.rami9", k)).status).toBe(409);        // login name taken
+  expect((await (await regLogin("rami", "other.one", k)).json()).error).toBe("username_taken");
+  // login by login name, not by handle
+  const ok = await (await loginBy("secret.rami9", k)).json();
+  expect(ok.username).toBe("rami"); expect(ok.uid).toMatch(/^[0-9a-f]{32}$/);
+  expect((await loginBy("rami", k)).status).toBe(401);
+  // params: real salt by login name; the handle and unknown names get stable fake salts
+  expect((await params("secret.rami9")).salt).toBe(salt16);
+  const f1 = await params("rami"), f2 = await params("rami");
+  expect(f1.salt).not.toBe(salt16); expect(f1.salt).toBe(f2.salt); expect(f1.iterations).toBe(600000);
+  expect((await fetch(base + "/v1/login/params/secret.rami9")).status).toBe(200);
+  // the database never holds the login name in clear
+  const dump = JSON.stringify(srv.store.db.query("SELECT * FROM users").all());
+  expect(dump.includes("secret.rami9")).toBe(false);
+});
+
+test("handle change: contacts, messages and profile follow; cooldown and reservation", async () => {
+  const k1 = key32("x"), k2 = key32("y"), k3 = key32("z");
+  const t1 = (await (await regLogin("hadi", "hadi.login", k1)).json()).token;
+  const t2 = (await (await regLogin("wael", "wael.login", k2)).json()).token;
+  const t3 = (await (await regLogin("sami", "sami.login", k3)).json()).token;
+  await post(t1, "request", "wael"); await post(t2, "accept", "hadi");
+  const uid = (await (await authed(t1, "/v1/account")).json()).uid;
+  // a message waiting for hadi from wael
+  const w = await ws(t2); await w.next("hello");
+  w.sock.send(JSON.stringify({ t: "send", ref: "m1", to: "hadi", type: 2, body: b64("x") })); await w.next("sent");
+  await fetch(base + "/v1/profile", { method: "PUT", headers: { authorization: "Bearer " + t1 }, body: new Uint8Array(100) });
+  expect((await (await fetch(base + "/v1/handle/wael")).json()).available).toBe(false);
+  expect((await (await fetch(base + "/v1/handle/hadi_new")).json()).available).toBe(true);
+  // rename
+  const r = await authed(t1, "/v1/account/handle", "PUT", { handle: "hadi_new", keyBlob: b64("kb2") });
+  expect(r.status).toBe(200);
+  const ev = await w.next("contact");
+  expect(ev.event).toBe("renamed"); expect(ev.old).toBe("hadi"); expect(ev.username).toBe("hadi_new"); expect(ev.uid).toBe(uid);
+  const l2 = await list(t2);
+  expect(l2.contacts.map((c: any) => c.username)).toEqual(["hadi_new"]);
+  expect(l2.contacts[0].uid).toBe(uid);
+  expect((await authed(t2, "/v1/profile/hadi_new")).status).toBe(200);
+  expect(srv.store.pendingCount("hadi_new")).toBe(1);
+  // session token, login name and new keyBlob still work
+  expect((await (await authed(t1, "/v1/account")).json()).username).toBe("hadi_new");
+  const li = await (await loginBy("hadi.login", k1)).json();
+  expect(li.username).toBe("hadi_new"); expect(li.keyBlob).toBe(b64("kb2"));
+  // cooldown
+  expect((await authed(t1, "/v1/account/handle", "PUT", { handle: "hadi3", keyBlob: b64("kb3") })).status).toBe(429);
+  // the old handle is reserved: others can't register or rename to it
+  expect((await regLogin("hadi", "thief.login", k3)).status).toBe(409);
+  expect((await authed(t3, "/v1/account/handle", "PUT", { handle: "hadi", keyBlob: b64("kb") })).status).toBe(409);
+  expect((await (await fetch(base + "/v1/handle/hadi")).json()).available).toBe(false);
+  // relationships work under the new name
+  w.sock.send(JSON.stringify({ t: "send", ref: "m2", to: "hadi_new", type: 2, body: b64("y") }));
+  expect((await w.next("sent")).ref).toBe("m2");
+  w.sock.send(JSON.stringify({ t: "send", ref: "m3", to: "hadi", type: 2, body: b64("y") }));
+  expect((await w.next("error")).error).toBe("no_such_user");
+  w.sock.close();
+});
+
+test("2.2 accounts are migrated: username becomes the login name, uid assigned", async () => {
+  // a 2.2-style sign-up (no login field) logs in with the legacy "username" field
+  expect((await regPw("omar22", key32("o"))).status).toBe(200);
+  const lj = await (await login("omar22", key32("o"))).json();
+  expect(lj.username).toBe("omar22"); expect(lj.uid).toMatch(/^[0-9a-f]{32}$/);
+  // migration on an existing database without the new columns
+  const { Database } = await import("bun:sqlite");
+  const { Accounts } = await import("../src/accounts");
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE users (username TEXT PRIMARY KEY); INSERT INTO users VALUES ('legacy1'), ('legacy2');");
+  const acc = new Accounts(db, "pepper");
+  expect(acc.byLogin("legacy1")!.username).toBe("legacy1");
+  expect(acc.row("legacy2")!.uid).toMatch(/^[0-9a-f]{32}$/);
+  expect(acc.row("legacy1")!.uid).not.toBe(acc.row("legacy2")!.uid);
+  db.close();
 });
