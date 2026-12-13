@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.5"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "2.6"
+    CURRENT_PROJECT_VERSION: "9"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"
@@ -15,7 +15,12 @@ targets:
   ProjectM:
     type: application
     platform: iOS
-    sources: [ProjectM]
+    sources: [ProjectM, Shared]
+    dependencies:
+      # 2.6 screen share: ReplayKit Broadcast Upload Extension, embedded in PlugIns/
+      - target: ScreenShare
+        embed: true
+        codeSign: false
     info:
       path: ProjectM/Info.plist
       properties:
@@ -36,6 +41,26 @@ targets:
         INFOPLIST_KEY_NSFaceIDUsageDescription: "يُستخدم Face ID لقفل Project M عند تفعيل «قفل التطبيق» فقط."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
+  ScreenShare:
+    type: app-extension
+    platform: iOS
+    sources: [ScreenShare, Shared]
+    info:
+      path: ScreenShare/Info.plist
+      properties:
+        CFBundleDisplayName: "Project M"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).SampleHandler"
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.ScreenShare
+        PRODUCT_NAME: ScreenShare
+        GENERATE_INFOPLIST_FILE: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: "YES"
   ProjectMTests:
     type: bundle.unit-test
     platform: iOS
