@@ -144,5 +144,30 @@ class VectorsTest {
         assertThrows(PM1Exception::class.java) { b.decrypt(x) }
     }
 
+    /** 2.4 Sender Keys: same wire and sealed group state as the iPhone (spec/pm1_vectors.json "group"). */
+    @Test fun groupSenderKeyAndState() {
+        val g = v.o("group")
+        val gid = g.b("gid"); val sigPriv = g.b("sig_priv")
+        assertArrayEquals(g.b("sig_pub"), Ed25519.publicKey(sigPriv))
+        var ck = g.b("chain0")
+        repeat(3) { ck = GroupCrypto.step(ck).second }
+        val mine = SenderKey(g.l("key_id"), ck, g.l("iteration"), g.b("sig_pub"), sigPriv)
+        assertArrayEquals(g.b("wire"), GroupCrypto.seal(g.b("plain"), gid, mine))
+        assertEquals(4L, mine.iteration)
+        // the receiver holds the key from iteration 0 and skips forward to message #3
+        val theirs = SenderKey(g.l("key_id"), g.b("chain0"), 0, g.b("sig_pub"))
+        assertArrayEquals(g.b("plain"), GroupCrypto.open(g.b("wire"), theirs))
+        assertEquals(4L, theirs.iteration)
+        assertEquals(3, theirs.skipped?.size)
+        // replay is refused
+        assertThrows(PM1Exception::class.java) { GroupCrypto.open(g.b("wire"), theirs) }
+        // a flipped byte fails the signature
+        val bad = g.b("wire").also { it[30] = (it[30].toInt() xor 1).toByte() }
+        assertThrows(PM1Exception::class.java) { GroupCrypto.open(bad, SenderKey(g.l("key_id"), g.b("chain0"), 0, g.b("sig_pub"))) }
+        val blob = GroupCrypto.sealState(g.b("state_plain"), g.b("state_key"), gid.toHex(), g.b("state_nonce"))
+        assertArrayEquals(g.b("state_blob"), blob)
+        assertArrayEquals(g.b("state_plain"), GroupCrypto.openState(blob, g.b("state_key"), gid.toHex()))
+    }
+
     private fun String.hex() = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
