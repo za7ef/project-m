@@ -14,6 +14,9 @@ class App : Application() {
         instance = this
         core = Core(this)
         MessagingService.createChannels(this)
+        io.github.za7ef.projectm.core.CallService.createChannels(this)
+        core.calls.serviceControl = { on -> if (on) io.github.za7ef.projectm.core.CallService.start(this) else io.github.za7ef.projectm.core.CallService.stop(this) }
+        core.calls.ringNotifier = { peer -> io.github.za7ef.projectm.core.CallService.ringNotification(this, peer?.let { core.displayName(it) }) }
         if (core.signedIn.value) MessagingService.start(this)
     }
 
