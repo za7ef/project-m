@@ -73,6 +73,9 @@ struct BackupPayload: Codable {
     var groupKeys: [String: GroupSecrets]? = nil
     var lists: [String: BroadcastList]? = nil
     var settings: AppSettings? = nil
+    // 2.8: «ملصقاتي» and «GIFs المحفوظة» (the files themselves, capped, see StickerLibrary.backupFiles)
+    var stickers: StickerLibrary? = nil
+    var stickerFiles: [String: Data]? = nil
 }
 
 struct ContactsState: Equatable, Codable {
@@ -104,6 +107,9 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var statusRef: String?         // a reply to a status: short label of what was replied to
     // 2.7
     var game: GameSession?         // a game card: the message id is the game id
+    // 2.8
+    var starred: Bool?             // «مميزة بنجمة» (this device only)
+    var ttl: Int?                  // disappearing messages: seconds after `date`, then deleted on both sides
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -113,7 +119,24 @@ struct Conversation: Codable, Identifiable, Equatable {
     var unread: Int = 0
     var keyChanged: Bool = false
     var wallpaper: Wallpaper?      // 2.4: per-chat override of the default wallpaper
+    // 2.8 contact info (all optional so older chats and backups decode)
+    var mutedUntil: Date?          // Date.distantFuture = always
+    var saveMedia: SaveMedia?      // nil = the app default
+    var disappear: Int?            // seconds; nil/0 = off. Synced to both sides (chatctl)
+    var disappearSince: Date?      // messages from this moment on get `ttl`
+    var locked: Bool?              // hidden from the list, behind Face ID (this device only)
+    var restricted: Bool?          // «دردشة مقيّدة», synced to both sides (chatctl)
+    var verified: Bool?            // safety number compared in person
+    var sentColor: RGBA?           // «سمة الدردشة»: per-chat bubble colors
+    var receivedColor: RGBA?
+    var isMuted: Bool { (mutedUntil ?? .distantPast) > Date() }
     var lastDate: Date { messages.last?.date ?? .distantPast }
+}
+
+/// 2.8 «حفظ في الصور» per chat.
+enum SaveMedia: String, Codable, CaseIterable {
+    case always, never
+    var title: String { self == .always ? "دائمًا" : "أبدًا" }
 }
 
 enum Keychain {

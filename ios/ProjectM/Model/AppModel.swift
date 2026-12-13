@@ -52,6 +52,9 @@ final class AppModel {
         didSet { Theme.current = settings; LocalStore.saveJSON(settings, LocalStore.settingsURL); scheduleBackup() }
     }
     var typing: [String: [String: Date]] = [:]     // chat -> who is typing -> until
+    var presence: [String: PresenceInfo] = [:]     // 2.8: contact -> online / last seen (memory only)
+    var stickerLib: StickerLibrary = LocalStore.loadJSON(StickerLibrary.self, LocalStore.stickersURL) ?? StickerLibrary()
+    var lockedUnlocked = false                     // 2.8: «الدردشات المقفلة» opened with Face ID this session
     // 2.5
     var statuses: [StatusItem] = LocalStore.loadJSON([StatusItem].self, LocalStore.statusesURL) ?? []
     var onCellular = false
@@ -79,6 +82,14 @@ final class AppModel {
         locked = settings.appLock
         if let s = secrets, let url = URL(string: s.serverURL) { api = APIClient(base: url, token: s.token) }
         startPathMonitor()
+        // 2.8: disappearing messages are deleted on time, also while the app sits open
+        Task { @MainActor [weak self] in
+            while true {
+                self?.purgeExpired()
+                try? await Task.sleep(for: .seconds(30))
+                if self == nil { return }
+            }
+        }
     }
 
     /// Reconnect as soon as the network comes back (Wi-Fi/cellular switch, airplane mode off).
@@ -249,6 +260,7 @@ final class AppModel {
                 lists = b.lists ?? [:]
                 s.groupKeys = b.groupKeys
                 if let st = b.settings { settings = st }
+                if let lib = b.stickers { restoreStickers(lib, files: b.stickerFiles ?? [:]) }
                 s.sessions = b.sessions
                 s.trusted = b.trusted
                 // keep old private prekeys so messages queued while logged out still decrypt
@@ -269,6 +281,7 @@ final class AppModel {
             persist()
             connect()
             await refreshContacts()
+            sendPresenceConfig()   // 2.8: also re-watches the open chat
             await refreshGroups()
             // contacts without a restored session get a fresh one, so their next message decrypts
             for peer in contacts.contacts where s.sessions[peer] == nil { await resync(peer) }
@@ -298,6 +311,8 @@ final class AppModel {
         groups = [:]
         lists = [:]
         statuses = []
+        stickerLib = StickerLibrary()
+        presence = [:]
         typing = [:]
         contactsLoaded = false
         contacts = ContactsState()
@@ -365,7 +380,8 @@ final class AppModel {
         var payload = BackupPayload(chats: chats, sessions: s.sessions, trusted: s.trusted,
                                     signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys, calls: callLog,
                                     profileKey: s.profileKey, peerProfileKeys: s.peerProfileKeys, myProfile: profiles[s.username],
-                                    groups: groups, groupKeys: s.groupKeys, lists: lists, settings: settings)
+                                    groups: groups, groupKeys: s.groupKeys, lists: lists, settings: settings,
+                                    stickers: stickerLib, stickerFiles: stickerLib.backupFiles())
         var sealed = try Self.sealBackup(payload, key: key, username: s.username)
         while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
             for (k, c) in payload.chats where c.messages.count > 50 {
@@ -624,6 +640,7 @@ final class AppModel {
         case "sent": noteSent(obj)
         case "group": await handleGroupPush(obj)
         case "relay": handleRelay(obj)
+        case "presence": handlePresence(obj)
         case "contact":
             if obj["event"] as? String == "renamed", let old = obj["old"] as? String, let new = obj["username"] as? String {
                 migratePeer(from: old, to: new)
@@ -707,7 +724,7 @@ final class AppModel {
             if gid == nil, let r = p["sref"] as? String { m.statusRef = String(r.prefix(120)) }   // reply to one of our statuses
             c.messages.append(m)
             if activePeer != chat { c.unread += 1 } else { chats[chat] = c; Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            notifyIncoming(chat)
         case "profileKey":
             handleProfileKey(p, from: peer)
             return
@@ -717,7 +734,11 @@ final class AppModel {
         case "attachment":
             chats[chat] = c
             receiveAttachment(p, from: peer, chat: chat, date: date)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            notifyIncoming(chat)
+            return
+        case "chatctl":
+            // 2.8: disappearing timer / restricted chat / screenshot notice, 1:1 only
+            if gid == nil { handleChatControl(p, from: peer, date: date) }
             return
         case "reaction":
             if let target = p["target"] as? String, let i = c.messages.firstIndex(where: { $0.id == target }) {
@@ -831,13 +852,13 @@ final class AppModel {
         try? await encryptAndSend(peer: peer, payload: ["kind": "sync", "v": 1])
     }
 
-    func send(_ text: String, to chat: String) async {
-        let cid = UUID().uuidString
+    /// `cid` lets the chat screen match its send-animation ghost to the new row (2.8).
+    func send(_ text: String, to chat: String, cid: String = UUID().uuidString) async {
         let msg = ChatMessage(id: cid, text: text, outgoing: true, date: Date(), status: .sending)
         chats[chat, default: Conversation(peer: chat)].messages.append(msg)
         lastTypingSent[chat] = nil
         persist()
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        sendFeedback()
         await deliver(cid: cid, to: chat)
     }
 
@@ -936,6 +957,8 @@ final class AppModel {
 
     func open(peer chat: String) {
         activePeer = chat
+        watchPresence(chat)
+        purgeExpired()
         let unread = chats[chat]?.messages.filter { !$0.outgoing && $0.status == .received && $0.system != true } ?? []
         chats[chat]?.unread = 0
         if !unread.isEmpty {
@@ -994,6 +1017,7 @@ final class AppModel {
         secrets?.trusted.removeValue(forKey: peer)
         secrets?.sessions.removeValue(forKey: peer)
         chats[peer]?.keyChanged = false
+        chats[peer]?.verified = nil   // a new key has to be verified again
         persist()
     }
 
