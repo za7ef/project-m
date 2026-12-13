@@ -215,4 +215,40 @@ final class PM1Tests: XCTestCase {
         last = try PM1Session.parsePreKey(last).1
         XCTAssertThrowsError(try b.decrypt(last))
     }
+
+    // 2.4: Sender Keys and sealed group state match the Python reference (spec/pm1_reference.py)
+    func testGroupMatchesReference() throws {
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle(for: Self.self).url(forResource: "pm1_vectors", withExtension: "json")!)) as! [String: Any]
+        let v = j["group"] as! [String: Any]
+        let b = { (k: String) in Data(base64Encoded: v[k] as! String)! }
+        let wire = b("wire"), gid = b("gid")
+        // skip forward from chain 0 to message #3
+        var ck = b("chain0")
+        for _ in 0..<3 { ck = GroupCrypto.step(ck).next }
+        let body = try GroupCrypto.sealBody(b("plain"), gid: gid, keyId: 7, iteration: 3, messageKey: GroupCrypto.step(ck).messageKey)
+        XCTAssertEqual(body, wire.prefix(wire.count - 64))
+        XCTAssertEqual(try Curve25519.Signing.PrivateKey(rawRepresentation: b("sig_priv")).publicKey.rawRepresentation, b("sig_pub"))
+        var recv = SenderKey(keyId: 7, chainKey: b("chain0"), iteration: 0, sigPub: b("sig_pub"))
+        XCTAssertEqual(try GroupCrypto.open(wire, key: &recv), b("plain"))
+        XCTAssertEqual(recv.iteration, 4)
+        XCTAssertEqual(recv.skipped?.count, 3)
+        XCTAssertThrowsError(try GroupCrypto.open(wire, key: &recv))     // replay
+        var tampered = wire; tampered[30] ^= 1
+        var fresh = SenderKey(keyId: 7, chainKey: b("chain0"), iteration: 0, sigPub: b("sig_pub"))
+        XCTAssertThrowsError(try GroupCrypto.open(tampered, key: &fresh))  // signature
+        // group state
+        let st = try GroupCrypto.sealState(b("state_plain"), key: b("state_key"), gidHex: gid.hex, nonce: try AES.GCM.Nonce(data: b("state_nonce")))
+        XCTAssertEqual(st, b("state_blob"))
+        XCTAssertEqual(try GroupCrypto.openState(st, key: b("state_key"), gidHex: gid.hex), b("state_plain"))
+    }
+
+    func testSenderKeyRoundTripOutOfOrder() throws {
+        var mine = SenderKey.generate()
+        let gid = Data(repeating: 9, count: 16)
+        var theirs = SenderKey(distribution: mine.distribution)!
+        let w0 = try GroupCrypto.seal(Data("0".utf8), gid: gid, key: &mine)
+        let w1 = try GroupCrypto.seal(Data("1".utf8), gid: gid, key: &mine)
+        XCTAssertEqual(try GroupCrypto.open(w1, key: &theirs), Data("1".utf8))
+        XCTAssertEqual(try GroupCrypto.open(w0, key: &theirs), Data("0".utf8))
+    }
 }
