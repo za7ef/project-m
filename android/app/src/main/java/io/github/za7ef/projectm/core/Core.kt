@@ -49,6 +49,9 @@ class Core(private val context: Context) {
     val backupStatus = MutableStateFlow<String?>(null)
     /** message ids whose attachment is downloading */
     val downloading = MutableStateFlow<Set<String>>(emptySet())
+    /** 2.4 groups (server roster + sealed name/photo) and local broadcast lists */
+    val groups = MutableStateFlow<Map<String, GroupInfo>>(emptyMap())
+    val lists = MutableStateFlow<Map<String, BroadcastList>>(emptyMap())
     /** chat currently on screen: no notification, read receipts sent at once */
     @Volatile var activePeer: String? = null
 
@@ -79,6 +82,8 @@ class Core(private val context: Context) {
             } ?: ContactsState()
             profiles.value = (store.readObject("profiles.json") ?: JsonObject(emptyMap()))
                 .mapNotNull { (k, v) -> Profile.from(v as? JsonObject)?.let { k to it } }.toMap()
+            groups.value = GroupInfo.mapFrom(store.readObject("groups.json"))
+            lists.value = BroadcastList.mapFrom(store.readObject("lists.json"))
             me.value = s.username
             signedIn.value = true
         }
@@ -93,6 +98,8 @@ class Core(private val context: Context) {
         val s = secrets ?: return
         store.write("secrets.json", s.toJson())
         store.write("chats.json", Conversation.mapTo(chats.value))
+        store.write("groups.json", GroupInfo.mapTo(groups.value))
+        store.write("lists.json", BroadcastList.mapTo(lists.value))
         if (backup) scheduleBackup()
     }
 
@@ -173,6 +180,7 @@ class Core(private val context: Context) {
             client.token = s.token
             secrets = s; api = client
             chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
+            groups.value = emptyMap(); lists.value = emptyMap()
             me.value = user
             persist()
             signedIn.value = true
@@ -220,13 +228,18 @@ class Core(private val context: Context) {
                 }.getOrNull()
             }
             var restored: Map<String, Conversation> = emptyMap()
+            var restoredGroups: Map<String, GroupInfo> = emptyMap()
+            var restoredLists: Map<String, BroadcastList> = emptyMap()
             val prof = mutableMapOf<String, Profile>()
             backup?.let { b ->
                 restored = b.chats
                 s.sessions = b.sessions.toMutableMap(); s.trusted = b.trusted.toMutableMap()
                 s.signedPreKeys = b.signedPreKeys.toMutableMap(); s.oneTimePreKeys = b.oneTimePreKeys.toMutableMap()
                 s.profileKey = b.profileKey; s.peerProfileKeys = b.peerProfileKeys.toMutableMap()
-                s.backupExtra = b.extra
+                s.groupKeys = GroupSecrets.mapFrom(b.extra["groupKeys"])
+                restoredGroups = GroupInfo.mapFrom(b.extra["groups"])
+                restoredLists = BroadcastList.mapFrom(b.extra["lists"])
+                s.backupExtra = JsonObject(b.extra - setOf("groups", "groupKeys", "lists"))
                 b.myProfile?.let { prof[user] = it }
             }
             // fresh prekeys with ids that cannot collide with the old ones (same rule as iOS)
@@ -239,6 +252,7 @@ class Core(private val context: Context) {
             client.request("PUT", "v1/keys", buildJsonObject { put("preKeys", pks); put("replace", true); put("signedPreKey", spkJson(s)) })
             secrets = s; api = client
             chats.value = restored; profiles.value = prof; contacts.value = ContactsState()
+            groups.value = restoredGroups; lists.value = restoredLists
             contactsLoaded = false
             me.value = user
             persist(); saveProfiles()
@@ -271,6 +285,7 @@ class Core(private val context: Context) {
         MediaFiles.wipe(context)
         secrets = null; api = null
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
+        groups.value = emptyMap(); lists.value = emptyMap()
         me.value = null; contactsLoaded = false; contactsKnown = false
         signedIn.value = false
     }
@@ -294,8 +309,10 @@ class Core(private val context: Context) {
 
     private fun makeBackup(): BackupPayload? {
         val s = secrets ?: return null
+        val extra = JsonObject(s.backupExtra + mapOf("groups" to GroupInfo.mapTo(groups.value),
+            "groupKeys" to GroupSecrets.mapTo(s.groupKeys), "lists" to BroadcastList.mapTo(lists.value)))
         return BackupPayload(chats.value, s.sessions, s.trusted, s.signedPreKeys, s.oneTimePreKeys, s.profileKey,
-            s.peerProfileKeys, profiles.value[s.username], s.backupExtra)
+            s.peerProfileKeys, profiles.value[s.username], extra)
     }
 
     private fun sealedBackup(): ByteArray? {
@@ -549,7 +566,8 @@ class Core(private val context: Context) {
         val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (o["t"]?.jsonPrimitive?.contentOrNull) {
             "msg" -> handleMessage(o)
-            "hello" -> { refreshContacts(); flushQueued() }
+            "hello" -> { refreshContacts(); refreshGroups(); flushQueued() }
+            "group" -> handleGroupPush(o)
             "sent" -> noteSent(o)
             "error" -> {
                 val parts = o["ref"]?.jsonPrimitive?.contentOrNull?.split("|", limit = 3)
@@ -567,7 +585,7 @@ class Core(private val context: Context) {
                 refreshContacts()
                 if (ev == "request" && new != null) notifier?.invoke("contacts", "طلب إضافة", "@$new يريد إضافتك.")
             }
-            else -> {}   // group, relay (typing), pong: later phases
+            else -> {}   // relay (typing), pong: later phases
         }
     }
 
@@ -580,7 +598,13 @@ class Core(private val context: Context) {
         val type = m["type"]?.jsonPrimitive?.intOrNull ?: return
         val body = m["body"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Prim.unb64(it) }.getOrNull() } ?: return
         val ts = m["ts"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
-        if (type == 4) return   // group (Sender Keys): left on the server, unacknowledged, until phase A4
+        if (type == 4) {
+            // 2.4 group message (Sender Key)
+            handleGroupWire(body, sender, ts)
+            persist()
+            runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
+            return
+        }
         try {
             var wire = body
             var session = s.sessions[sender]
@@ -616,11 +640,16 @@ class Core(private val context: Context) {
     private infix fun ByteArray?.contentEqualsNullable(o: ByteArray?): Boolean =
         if (this == null || o == null) this == null && o == null else contentEquals(o)
 
-    private fun apply(payload: ByteArray, peer: String, date: Long) {
+    private fun isAuthor(m: ChatMessage, peer: String, gid: String?) = if (gid == null) !m.outgoing else m.sender == peer
+
+    /** Applies a decrypted payload. `gid` is set for group messages (Sender Key); otherwise it came over 1:1 PM1. */
+    private fun apply(payload: ByteArray, peer: String, date: Long, gid: String? = null) {
         val p = runCatching { Json.parseToJsonElement(String(payload)).jsonObject }.getOrNull() ?: return
         val kind = p["kind"]?.jsonPrimitive?.contentOrNull ?: return
-        if (contactsKnown && !isContact(peer) && kind !in setOf("gkeys", "sync", "read")) return
-        val c = chats.value[peer] ?: Conversation(peer)
+        // a group member who is not a contact may only send group key material and receipts over 1:1
+        if (gid == null && contactsKnown && !isContact(peer) && kind !in setOf("gkeys", "sync", "read")) return
+        val chat = gid?.let(ChatID::group) ?: peer
+        val c = chats.value[chat] ?: Conversation(chat)
         when (kind) {
             "text", "attachment" -> {
                 val cid = p["cid"]?.jsonPrimitive?.contentOrNull ?: UUID.randomUUID().toString()
@@ -628,53 +657,75 @@ class Core(private val context: Context) {
                 val att = (p["att"] as? JsonObject)?.let(Attachment::fromWire)
                 if (kind == "attachment" && att == null) return
                 val text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(if (att != null) 4000 else 10_000)
-                val msg = ChatMessage(cid, text, false, date, ChatStatus.received,
-                    statusRef = p["sref"]?.jsonPrimitive?.contentOrNull?.take(120)).withAttachment(att)
-                val onScreen = activePeer == peer
-                updateChat(peer) { it.copy(messages = it.messages + msg, unread = if (onScreen) it.unread else it.unread + 1) }
-                if (onScreen) scope.launch { sendRead(peer, listOf(cid)) }
-                else notifier?.invoke(peer, displayName(peer), if (att != null) attachmentLabel(att.kind) + (if (text.isNotEmpty()) ": $text" else "") else text)
+                val msg = ChatMessage(cid, text, false, date, ChatStatus.received, sender = gid?.let { peer },
+                    statusRef = if (gid == null) p["sref"]?.jsonPrimitive?.contentOrNull?.take(120) else null).withAttachment(att)
+                val onScreen = activePeer == chat
+                updateChat(chat) { it.copy(messages = it.messages + msg, unread = if (onScreen) it.unread else it.unread + 1) }
+                if (onScreen) scope.launch { sendRead(chat, listOf(msg)) }
+                else {
+                    val body = if (att != null) attachmentLabel(att.kind) + (if (text.isNotEmpty()) ": $text" else "") else text
+                    notifier?.invoke(chat, chatTitle(chat), if (gid != null) displayName(peer) + ": " + body else body)
+                }
                 if (att != null && att.kind != AttachmentKind.location && att.size <= AUTO_DOWNLOAD_BYTES && shouldAutoDownload(att.kind))
-                    scope.launch { downloadAttachment(cid, peer) }
+                    scope.launch { downloadAttachment(cid, chat) }
             }
-            "profileKey" -> handleProfileKey(p, peer)
+            "profileKey" -> if (gid == null) handleProfileKey(p, peer)
+            "gkeys" -> if (gid == null) handleGroupKeys(p, peer)
             "reaction" -> {
                 val target = p["target"]?.jsonPrimitive?.contentOrNull ?: return
                 val e = p["emoji"]?.jsonPrimitive?.contentOrNull
-                updateMessage(peer, target) { it.copy(reaction = if (e.isNullOrEmpty()) null else e.take(4)) }
+                updateMessage(chat, target) { it.copy(reaction = if (e.isNullOrEmpty()) null else e.take(4)) }
             }
             "edit" -> {
+                // only the original author, within the edit window (+ clock-skew grace)
                 val cid = p["cid"]?.jsonPrimitive?.contentOrNull ?: return
                 val m = c.messages.firstOrNull { it.id == cid } ?: return
-                if (!m.outgoing && m.deleted != true && date - m.date <= EDIT_WINDOW_MS + CLOCK_GRACE_MS)
-                    updateMessage(peer, cid) { it.copy(text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(10_000), edited = true) }
+                if (isAuthor(m, peer, gid) && m.deleted != true && date - m.date <= EDIT_WINDOW_MS + CLOCK_GRACE_MS)
+                    updateMessage(chat, cid) { it.copy(text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(10_000), edited = true) }
             }
             "delete" -> {
+                // the author, or a group admin, within 48 h (+ grace)
                 val cid = p["cid"]?.jsonPrimitive?.contentOrNull ?: return
                 val m = c.messages.firstOrNull { it.id == cid } ?: return
-                if (!m.outgoing && date - m.date <= DELETE_WINDOW_MS + CLOCK_GRACE_MS) {
+                val admin = gid != null && groups.value[gid]?.isAdmin(peer) == true
+                if ((isAuthor(m, peer, gid) || admin) && date - m.date <= DELETE_WINDOW_MS + CLOCK_GRACE_MS) {
                     MediaFiles.delete(context, m.attachment?.localFile)
-                    updateMessage(peer, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null,
+                    updateMessage(chat, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null,
                         extra = JsonObject(it.extra - setOf("attachment", "game", "attachmentPayload"))) }
                 }
             }
             "read" -> {
-                if (p["gid"] != null) return
+                if (gid != null) return
                 val ids = (p["ids"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet() ?: return
+                val g = p["gid"]?.jsonPrimitive?.contentOrNull
+                if (g != null) { markReadBy(peer, ids, ChatID.group(g)); return }   // group receipt, sent pairwise to the author
+                // a receipt also covers every earlier outgoing message, like iMessage
                 val last = c.messages.indexOfLast { it.outgoing && it.id in ids }
-                if (last >= 0) updateChat(peer) { conv ->
-                    conv.copy(messages = conv.messages.mapIndexed { i, x -> if (i <= last && x.outgoing && x.status != ChatStatus.failed) x.copy(status = ChatStatus.read) else x })
+                if (last >= 0) {
+                    updateChat(peer) { conv ->
+                        conv.copy(messages = conv.messages.mapIndexed { i, x -> if (i <= last && x.outgoing && x.status != ChatStatus.failed) x.copy(status = ChatStatus.read) else x })
+                    }
+                } else {
+                    for (l in lists.value.keys) markReadBy(peer, ids, ChatID.list(l))   // a broadcast-list message
                 }
             }
             "call" -> {
-                // calls arrive in phase A3; an invite still leaves a trace so nothing is silently lost
-                if (p["op"]?.jsonPrimitive?.contentOrNull == "invite") {
+                // calls arrive in a later Android phase; an invite still leaves a trace so nothing is silently lost
+                if (gid == null && p["op"]?.jsonPrimitive?.contentOrNull == "invite") {
                     appendSystem(peer, "مكالمة فائتة (المكالمات قادمة في نسخة أندرويد قريبة).", date)
                     notifier?.invoke(peer, displayName(peer), "مكالمة فائتة")
                 }
             }
-            else -> {}   // sync, game, gkeys, status…: later phases
+            else -> {}   // sync, game, status…: later phases
         }
+    }
+
+    private fun markReadBy(peer: String, ids: Set<String>, chat: String) {
+        val c = chats.value[chat] ?: return
+        if (c.messages.none { it.outgoing && it.id in ids && peer !in it.readBy }) return
+        updateChat(chat) { conv -> conv.copy(messages = conv.messages.map { m ->
+            if (m.outgoing && m.id in ids && peer !in m.readBy) m.withExtra("readBy", JsonArray((m.readBy + peer).map { JsonPrimitive(it) })) else m
+        }) }
     }
 
     private fun attachmentLabel(k: AttachmentKind) = when (k) {
@@ -752,7 +803,7 @@ class Core(private val context: Context) {
         var status = ChatStatus.sent
         if (!connected.value) status = ChatStatus.queued
         else try {
-            encryptAndSend(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); put("v", 1) }, chat to cid)
+            transmit(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); put("v", 1) }, cid)
         } catch (e: Exception) { status = if (connected.value) ChatStatus.failed else ChatStatus.queued }
         updateMessage(chat, cid) { if (it.status == ChatStatus.read) it else it.copy(status = status) }
         persist()
@@ -769,9 +820,12 @@ class Core(private val context: Context) {
         if (!ref.startsWith("m|")) return
         val parts = ref.split("|", limit = 3)
         if (parts.size != 3) return
-        val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return
+        // 1:1 replies carry "id"; a group fan-out ("gsend") carries "ids"
+        val got = (o["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?: listOfNotNull(o["id"]?.jsonPrimitive?.contentOrNull)
+        if (got.isEmpty()) return
         updateMessage(parts[1], parts[2]) { msg ->
-            val ids = (msg.extra["serverIds"] as? JsonArray ?: JsonArray(emptyList())) + JsonPrimitive(id)
+            val ids = (msg.extra["serverIds"] as? JsonArray ?: JsonArray(emptyList())) + got.map { JsonPrimitive(it) }
             msg.copy(extra = JsonObject(msg.extra + ("serverIds" to JsonArray(ids))))
         }
     }
@@ -779,18 +833,24 @@ class Core(private val context: Context) {
     fun react(emoji: String?, cid: String, chat: String) = scope.launch {
         updateMessage(chat, cid) { it.copy(reaction = emoji) }
         persist()
-        runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "reaction"); put("target", cid); put("emoji", emoji ?: ""); put("v", 1) }) }
+        runCatching { transmit(chat, buildJsonObject { put("kind", "reaction"); put("target", cid); put("emoji", emoji ?: ""); put("v", 1) }) }
     }
 
     fun canEdit(m: ChatMessage) = m.outgoing && m.deleted != true && !m.hasAttachment && !m.hasGame &&
         System.currentTimeMillis() - m.date <= EDIT_WINDOW_MS
-    fun canDeleteForEveryone(m: ChatMessage) = m.outgoing && m.deleted != true && System.currentTimeMillis() - m.date <= DELETE_WINDOW_MS
+    fun canDeleteForEveryone(m: ChatMessage, chat: String): Boolean {
+        if (m.deleted == true || m.system == true || System.currentTimeMillis() - m.date > DELETE_WINDOW_MS) return false
+        if (m.outgoing) return true
+        // group admins may delete anyone's message
+        val g = ChatID.gid(chat)?.let { groups.value[it] } ?: return false
+        return !g.left && g.isAdmin(me.value ?: "")
+    }
 
     fun edit(cid: String, chat: String, text: String) = scope.launch {
         val t = text.trim(); if (t.isEmpty()) return@launch
         updateMessage(chat, cid) { it.copy(text = t, edited = true) }
         persist()
-        runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "edit"); put("cid", cid); put("text", t); put("v", 1) }) }
+        runCatching { transmit(chat, buildJsonObject { put("kind", "edit"); put("cid", cid); put("text", t); put("v", 1) }) }
     }
 
     fun deleteForMe(cid: String, chat: String) = scope.launch {
@@ -807,7 +867,7 @@ class Core(private val context: Context) {
         MediaFiles.delete(context, m.attachment?.localFile)
         updateMessage(chat, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null, extra = JsonObject(it.extra - setOf("attachment", "game"))) }
         persist()
-        runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "delete"); put("cid", cid); put("v", 1) }) }
+        runCatching { transmit(chat, buildJsonObject { put("kind", "delete"); put("cid", cid); put("v", 1) }) }
     }
 
     fun open(chat: String) = scope.launch {
@@ -815,19 +875,29 @@ class Core(private val context: Context) {
         val unread = chats.value[chat]?.messages?.filter { !it.outgoing && it.status == ChatStatus.received && it.system != true } ?: emptyList()
         updateChat(chat) { c -> c.copy(unread = 0, messages = c.messages.map { if (!it.outgoing && it.status == ChatStatus.received && it.system != true) it.copy(status = ChatStatus.read) else it }) }
         persist()
-        if (unread.isNotEmpty()) sendRead(chat, unread.map { it.id })
+        if (unread.isNotEmpty()) sendRead(chat, unread)
     }
 
     fun close(chat: String) { if (activePeer == chat) activePeer = null }
 
-    private suspend fun sendRead(chat: String, ids: List<String>) {
-        if (chat.startsWith("g:") || chat.startsWith("l:")) return
-        runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "read"); put("ids", JsonArray(ids.map(::JsonPrimitive))) }) }
+    /** Read receipts: 1:1 as before; in groups, pairwise to each author; none in broadcast lists. */
+    private suspend fun sendRead(chat: String, msgs: List<ChatMessage>) {
+        if (ChatID.listId(chat) != null) return
+        val gid = ChatID.gid(chat)
+        if (gid != null) {
+            for ((author, list) in msgs.filter { it.sender != null && it.sender != me.value }.groupBy { it.sender!! })
+                runCatching { encryptAndSend(author, buildJsonObject {
+                    put("kind", "read"); put("gid", gid); put("ids", JsonArray(list.map { JsonPrimitive(it.id) }))
+                }) }
+        } else runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "read"); put("ids", JsonArray(msgs.map { JsonPrimitive(it.id) })) }) }
     }
 
     fun deleteChat(chat: String) = scope.launch {
         chats.value[chat]?.messages?.forEach { MediaFiles.delete(context, it.attachment?.localFile) }
         chats.value = chats.value - chat
+        // a group we already left: forget it completely; a broadcast list goes with its chat
+        ChatID.gid(chat)?.let { g -> if (groups.value[g]?.left != false) { groups.value = groups.value - g; secrets?.groupKeys?.remove(g) } }
+        ChatID.listId(chat)?.let { l -> lists.value = lists.value - l }
         persist()
     }
 
@@ -865,14 +935,14 @@ class Core(private val context: Context) {
                     ?: throw ApiException("no_file", 0)
                 val key = Prim.random(32)
                 val blob = withContext(Dispatchers.Default) { AttachmentSeal.seal(key, data) }
-                val id = ap.uploadBlob(blob, listOf(chat))
+                val id = ap.uploadBlob(blob, recipients(chat), ChatID.gid(chat))
                 a = a.copy(blobId = id, key = key, sha256 = Prim.sha256(blob).toHex())
                 updateMessage(chat, cid) { it.withAttachment(a) }
                 persist()
             }
-            encryptAndSend(chat, buildJsonObject {
+            transmit(chat, buildJsonObject {
                 put("kind", "attachment"); put("cid", cid); put("text", m.text); put("att", a.wire()); put("v", 1)
-            }, chat to cid)
+            }, cid)
             setStatus(chat, cid, ChatStatus.sent)
         } catch (e: Exception) {
             if (!connected.value) { setStatus(chat, cid, ChatStatus.queued); return }
@@ -939,5 +1009,328 @@ class Core(private val context: Context) {
         secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer)
         updateChat(peer) { it.copy(keyChanged = false) }
         persist()
+    }
+
+    // MARK: groups (iOS AppModel+Groups, PROTOCOL.md §Groups)
+
+    private fun j(k: String, v: String) = buildJsonObject { put(k, v) }
+
+    /** Sends a payload to any chat: 1:1 over PM1, a group once with our Sender Key, a list 1:1 to each recipient. */
+    private suspend fun transmit(chat: String, payload: JsonObject, cid: String? = null) {
+        val gid = ChatID.gid(chat)
+        val lid = ChatID.listId(chat)
+        when {
+            gid != null -> groupSend(gid, payload, cid)
+            lid != null -> {
+                val l = lists.value[lid] ?: throw ApiException("not_found", 0)
+                var ok = 0
+                for (u in l.members) if (isContact(u)) {
+                    if (runCatching { encryptAndSend(u, payload, cid?.let { chat to it }) }.isSuccess) ok += 1
+                }
+                val kind = payload["kind"]?.jsonPrimitive?.contentOrNull
+                if (cid != null && (kind == "text" || kind == "attachment")) updateMessage(chat, cid) { it.withExtra("sentTo", JsonPrimitive(ok)) }
+                if (ok == 0) throw ApiException("not_contact", 0)
+            }
+            else -> encryptAndSend(chat, payload, cid?.let { chat to it })
+        }
+    }
+
+    private fun recipients(chat: String): List<String> {
+        ChatID.gid(chat)?.let { g -> return (groups.value[g]?.members ?: emptyList()).map { it.username }.filter { it != me.value } }
+        ChatID.listId(chat)?.let { l -> return (lists.value[l]?.members ?: emptyList()).filter { isContact(it) } }
+        return listOf(chat)
+    }
+
+    private fun setGroup(gid: String, f: (GroupInfo) -> GroupInfo) {
+        val g = groups.value[gid] ?: GroupInfo(gid)
+        groups.value = groups.value + (gid to f(g))
+    }
+
+    suspend fun refreshGroups() {
+        val a = api ?: return
+        val rows = runCatching { a.request("GET", "v1/groups") }.getOrNull()?.get("groups") as? JsonArray ?: return
+        val seen = HashSet<String>()
+        for (e in rows) {
+            val row = e as? JsonObject ?: continue
+            val gid = row["gid"]?.jsonPrimitive?.contentOrNull ?: continue
+            if (gid.length != 32) continue
+            seen.add(gid)
+            val members = (row["members"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(GroupMember::from) } ?: emptyList()
+            val updated = (row["stateUpdated"] as? JsonPrimitive)?.longOrNull ?: 0
+            val stale = updated > (groups.value[gid]?.stateUpdated ?: 0)
+            setGroup(gid) { it.copy(members = members, adminsOnly = row["adminsOnly"]?.jsonPrimitive?.booleanOrNull ?: false, left = false) }
+            val chat = ChatID.group(gid)
+            if (chats.value[chat] == null) updateChat(chat) { it }
+            if (stale && fetchGroupState(gid)) setGroup(gid) { it.copy(stateUpdated = updated) }
+        }
+        // groups we are no longer in stay as read-only chats
+        for ((gid, g) in groups.value) if (gid !in seen && !g.left) { setGroup(gid) { it.copy(left = true) }; secrets?.groupKeys?.remove(gid) }
+        persist(false)
+    }
+
+    /** Downloads and opens the sealed name/photo. False if we don't hold the group key yet. */
+    private suspend fun fetchGroupState(gid: String): Boolean {
+        val a = api ?: return false
+        val key = secrets?.groupKeys?.get(gid)?.groupKey ?: return false
+        return try {
+            val blob = a.getRaw("v1/groups/$gid/state", 30_000)
+            val st = Json.parseToJsonElement(String(GroupCrypto.openState(blob, key, gid))).jsonObject
+            val photo = SwiftJson.data(st["photo"])?.takeIf { it.size <= 1_100_000 }
+            setGroup(gid) { it.copy(name = (st["name"]?.jsonPrimitive?.contentOrNull ?: "مجموعة").take(GroupInfo.MAX_NAME),
+                photo = photo, about = st["about"]?.jsonPrimitive?.contentOrNull?.take(300)) }
+            persist(false)
+            true
+        } catch (e: Exception) { false }
+    }
+
+    private suspend fun putGroupState(gid: String) {
+        val a = api ?: return
+        val g = groups.value[gid] ?: return
+        val key = secrets?.groupKeys?.get(gid)?.groupKey ?: return
+        val plain = buildJsonObject {
+            put("name", g.name); g.photo?.let { put("photo", SwiftJson.data(it)) }; g.about?.let { put("about", it) }; put("v", 1)
+        }.toString().toByteArray()
+        a.request("PUT", "v1/groups/$gid/state", j("blob", Prim.b64(GroupCrypto.sealState(plain, key, gid))))
+    }
+
+    private fun groupSecrets(gid: String): GroupSecrets = secrets?.groupKeys?.getOrPut(gid) { GroupSecrets() } ?: GroupSecrets()
+
+    /** Creates the group on the server, seals its name/photo and hands every member the keys. Returns the chat id. */
+    fun createGroup(name: String, photo: ByteArray?, members: List<String>, result: (String?) -> Unit) = scope.launch {
+        val a = api ?: run { onMain { result(null) }; return@launch }
+        try {
+            val rj = a.request("POST", "v1/groups", buildJsonObject { put("members", JsonArray(members.map { JsonPrimitive(it) })) })
+            val gid = rj["gid"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 0)
+            val gs = groupSecrets(gid)
+            gs.groupKey = Prim.random(32); gs.mine = SenderKey.generate(); gs.sentTo.clear()
+            val mine = me.value ?: ""
+            groups.value = groups.value + (gid to GroupInfo(gid, name.trim().take(GroupInfo.MAX_NAME).ifEmpty { "مجموعة" }, photo,
+                members = listOf(GroupMember(mine, true)) + members.map { GroupMember(it, false) }))
+            val chat = ChatID.group(gid)
+            appendEvent(chat, "أنشأت المجموعة «${groups.value[gid]!!.name}»")
+            persist()
+            putGroupState(gid)
+            distributeKeys(gid, members)
+            onMain { result(chat) }
+        } catch (e: Exception) {
+            lastError.value = (e as? ApiException)?.arabic ?: "تعذّر إنشاء المجموعة."
+            onMain { result(null) }
+        }
+    }
+
+    fun updateGroup(gid: String, name: String, photo: ByteArray?, about: String?, result: (Boolean) -> Unit = {}) = scope.launch {
+        val old = groups.value[gid] ?: return@launch
+        setGroup(gid) { it.copy(name = name.trim().take(GroupInfo.MAX_NAME).ifEmpty { "مجموعة" }, photo = photo, about = about?.trim()?.take(300)?.ifEmpty { null }) }
+        try { putGroupState(gid); persist(); onMain { result(true) } }
+        catch (e: Exception) { groups.value = groups.value + (gid to old); lastError.value = (e as? ApiException)?.arabic; onMain { result(false) } }
+    }
+
+    private suspend fun groupPost(path: String, body: JsonObject? = null): Boolean = try {
+        api?.request("POST", path, body); true
+    } catch (e: Exception) { lastError.value = (e as? ApiException)?.arabic ?: "تعذّر تنفيذ الطلب."; false }
+
+    fun addMembers(gid: String, users: List<String>) = scope.launch {
+        if (groupPost("v1/groups/$gid/members", buildJsonObject { put("add", JsonArray(users.map { JsonPrimitive(it) })) })) refreshGroups()
+    }
+
+    fun removeMember(gid: String, user: String) = scope.launch { groupPost("v1/groups/$gid/remove", j("username", user)) }
+
+    fun setAdmin(gid: String, user: String, on: Boolean) = scope.launch {
+        groupPost("v1/groups/$gid/admin", buildJsonObject { put("username", user); put("admin", on) })
+    }
+
+    fun setAdminsOnly(gid: String, on: Boolean) = scope.launch {
+        if (groupPost("v1/groups/$gid/settings", buildJsonObject { put("adminsOnly", on) })) { setGroup(gid) { it.copy(adminsOnly = on) }; persist(false) }
+    }
+
+    fun leaveGroup(gid: String) = scope.launch {
+        if (!groupPost("v1/groups/$gid/leave")) return@launch
+        setGroup(gid) { it.copy(left = true) }
+        secrets?.groupKeys?.remove(gid)
+        appendEvent(ChatID.group(gid), "غادرت المجموعة")
+        persist()
+    }
+
+    fun canSend(chat: String): Boolean {
+        val gid = ChatID.gid(chat) ?: return true
+        val g = groups.value[gid] ?: return false
+        if (g.left) return false
+        return !g.adminsOnly || g.isAdmin(me.value ?: "")
+    }
+
+    private suspend fun handleGroupPush(o: JsonObject) {
+        val gid = o["gid"]?.jsonPrimitive?.contentOrNull ?: return
+        val event = o["event"]?.jsonPrimitive?.contentOrNull ?: return
+        val by = o["by"]?.jsonPrimitive?.contentOrNull ?: ""
+        val users = (o["users"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
+        val chat = ChatID.group(gid)
+        val mine = me.value ?: ""
+        fun who(u: String) = if (u == mine) "أنت" else displayName(u)
+        refreshGroups()
+        when (event) {
+            "created" -> if (by != mine) {
+                appendEvent(chat, "${who(by)} أضافك إلى المجموعة")
+                notifier?.invoke(chat, chatTitle(chat), "${who(by)} أضافك إلى المجموعة")
+            }
+            "added" -> {
+                appendEvent(chat, "${who(by)} أضاف " + users.joinToString("، ") { who(it) })
+                // new members get our current sender key (and the group key) right away
+                if (mine !in users) distributeKeys(gid, users)
+            }
+            "removed", "left" -> if (mine in users) {
+                setGroup(gid) { it.copy(left = true) }
+                secrets?.groupKeys?.remove(gid)
+                appendEvent(chat, if (event == "left") "غادرت المجموعة" else "${who(by)} أزالك من المجموعة")
+            } else {
+                appendEvent(chat, if (event == "left") "${who(users.firstOrNull() ?: "")} غادر المجموعة" else "${who(by)} أزال " + users.joinToString("، ") { who(it) })
+                rotateAfterRemoval(gid, users)
+            }
+            "promoted" -> appendEvent(chat, "${who(users.firstOrNull() ?: "")} أصبح مشرفًا")
+            "demoted" -> appendEvent(chat, "${who(users.firstOrNull() ?: "")} لم يعد مشرفًا")
+            "settings" -> appendEvent(chat, if (o["adminsOnly"]?.jsonPrimitive?.booleanOrNull == true) "الإرسال للمشرفين فقط" else "يمكن لجميع الأعضاء الإرسال")
+            "state" -> fetchGroupState(gid)
+        }
+        persist()
+    }
+
+    /**
+     * Someone left or was removed: everyone makes a fresh sender key, and the first admin a fresh group key,
+     * so the removed member cannot read anything new.
+     */
+    private suspend fun rotateAfterRemoval(gid: String, removed: List<String>) {
+        val gs = secrets?.groupKeys?.get(gid) ?: return
+        val g = groups.value[gid] ?: return
+        removed.forEach { gs.peers.remove(it) }
+        gs.mine = SenderKey.generate(); gs.sentTo.clear()
+        val firstAdmin = g.members.firstOrNull { it.admin }?.username
+        if (firstAdmin == me.value) gs.groupKey = Prim.random(32)
+        persist(false)
+        if (firstAdmin == me.value) runCatching { putGroupState(gid) }
+        distributeKeys(gid, g.members.map { it.username }.filter { it != me.value })
+    }
+
+    private fun appendEvent(chat: String, text: String) =
+        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(UUID.randomUUID().toString().uppercase(), text, false,
+            System.currentTimeMillis(), ChatStatus.read, system = true)) }
+
+    /** Sends our sender key (and the group key, if we hold it) to members over 1:1 PM1. */
+    private suspend fun distributeKeys(gid: String, users: List<String>) {
+        val gs = secrets?.groupKeys?.get(gid) ?: return
+        if (gs.mine == null) { gs.mine = SenderKey.generate(); gs.sentTo.clear() }
+        val mine = gs.mine ?: return
+        val p = buildJsonObject {
+            put("kind", "gkeys"); put("gid", gid)
+            put("sender", buildJsonObject {
+                put("keyId", mine.keyId); put("chain", Prim.b64(mine.chainKey)); put("iter", mine.iteration); put("sigPub", Prim.b64(mine.sigPub))
+            })
+            gs.groupKey?.let { put("groupKey", Prim.b64(it)) }
+            put("v", 1)
+        }
+        for (u in users) if (u != me.value) {
+            if (runCatching { encryptAndSend(u, p) }.isSuccess && u !in gs.sentTo) gs.sentTo.add(u)
+        }
+        persist(false)
+    }
+
+    private fun handleGroupKeys(p: JsonObject, peer: String) {
+        val gid = p["gid"]?.jsonPrimitive?.contentOrNull ?: return
+        if (gid.length != 32) return
+        groups.value[gid]?.let { if (!it.isMember(peer)) return }
+        val gs = groupSecrets(gid)
+        (p["sender"] as? JsonObject)?.let { d ->
+            val id = (d["keyId"] as? JsonPrimitive)?.longOrNull
+            val ck = d["chain"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Prim.unb64(it) }.getOrNull() }
+            val iter = (d["iter"] as? JsonPrimitive)?.longOrNull
+            val sp = d["sigPub"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Prim.unb64(it) }.getOrNull() }
+            if (id != null && ck != null && iter != null && sp != null && ck.size == 32 && sp.size == 32 && gs.peers[peer]?.keyId != id)
+                gs.peers[peer] = SenderKey(id, ck, iter, sp)
+        }
+        // the group key is accepted from an admin, or from any member if we don't have one yet
+        val kb = p["groupKey"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Prim.unb64(it) }.getOrNull() }
+        if (kb != null && kb.size == 32 && (gs.groupKey == null || groups.value[gid]?.isAdmin(peer) == true)) {
+            val changed = !(gs.groupKey?.contentEquals(kb) ?: false)
+            gs.groupKey = kb
+            if (changed) scope.launch { fetchGroupState(gid) }
+        }
+        persist(false)
+        retryPending(gid, peer)
+        if (groups.value[gid] == null) scope.launch { refreshGroups() }
+    }
+
+    private suspend fun groupSend(gid: String, payload: JsonObject, cid: String?) {
+        val g = groups.value[gid]
+        if (g == null || g.left) throw ApiException("not_member", 0)
+        val gs = groupSecrets(gid)
+        if (gs.mine == null) { gs.mine = SenderKey.generate(); gs.sentTo.clear() }
+        // members who don't hold our current key get it first
+        val missing = g.members.map { it.username }.filter { it != me.value && it !in gs.sentTo }
+        if (missing.isNotEmpty()) distributeKeys(gid, missing)
+        val mine = gs.mine ?: throw PM1Exception("bad key")
+        val gidBytes = GroupCrypto.hexBytes(gid) ?: throw PM1Exception("bad key")
+        val wire = withContext(Dispatchers.Default) { GroupCrypto.seal(payload.toString().toByteArray(), gidBytes, mine) }
+        persist(false)
+        val ref = cid?.let { "m|${ChatID.group(gid)}|$it" } ?: UUID.randomUUID().toString()
+        sendFrame(buildJsonObject { put("t", "gsend"); put("ref", ref); put("gid", gid); put("body", Prim.b64(wire)) })
+    }
+
+    private suspend fun handleGroupWire(wire: ByteArray, sender: String, date: Long) {
+        val h = GroupCrypto.parse(wire) ?: return
+        val gid = h.gid.toHex()
+        val gs = secrets?.groupKeys?.get(gid)
+        val key = gs?.peers?.get(sender)
+        if (gs == null || key == null || key.keyId != h.keyId) {
+            // the sender's key hasn't arrived yet: keep the message until it does
+            val pend = groupSecrets(gid)
+            pend.pending.add(PendingGroupWire(sender, wire, date))
+            if (pend.pending.size > 200) repeat(pend.pending.size - 200) { pend.pending.removeAt(0) }
+            return
+        }
+        try {
+            val plain = withContext(Dispatchers.Default) { GroupCrypto.open(wire, key) }
+            apply(plain, sender, date, gid)
+        } catch (e: Exception) {
+            appendEvent(ChatID.group(gid), "⚠︎ تعذّر فك تشفير رسالة من ${displayName(sender)}.")
+        }
+    }
+
+    private fun retryPending(gid: String, sender: String) {
+        val gs = secrets?.groupKeys?.get(gid) ?: return
+        val mine = gs.pending.filter { it.sender == sender }
+        if (mine.isEmpty()) return
+        gs.pending.removeAll { it.sender == sender }
+        scope.launch { for (p in mine) handleGroupWire(p.wire, p.sender, p.date); persist() }
+    }
+
+    // MARK: broadcast lists (local only)
+
+    fun createList(name: String, members: List<String>): String {
+        val id = UUID.randomUUID().toString().lowercase()
+        val chat = ChatID.list(id)
+        scope.launch {
+            lists.value = lists.value + (id to BroadcastList(id, name.trim().take(GroupInfo.MAX_NAME).ifEmpty { "رسالة جماعية" }, members.take(BroadcastList.MAX_MEMBERS)))
+            updateChat(chat) { it }
+            persist()
+        }
+        return chat
+    }
+
+    fun updateList(id: String, name: String, members: List<String>) = scope.launch {
+        val l = lists.value[id] ?: return@launch
+        lists.value = lists.value + (id to l.copy(name = name.trim().take(GroupInfo.MAX_NAME).ifEmpty { l.name }, members = members.take(BroadcastList.MAX_MEMBERS)))
+        persist()
+    }
+
+    // MARK: names for any chat
+
+    fun chatTitle(chat: String): String {
+        ChatID.gid(chat)?.let { return groups.value[it]?.name ?: "مجموعة" }
+        ChatID.listId(chat)?.let { return lists.value[it]?.name ?: "رسالة جماعية" }
+        return displayName(chat)
+    }
+
+    fun chatSubtitle(chat: String): String {
+        ChatID.gid(chat)?.let { g -> val info = groups.value[g] ?: return "مجموعة"; return if (info.left) "لم تعد عضوًا" else "${info.members.size} أعضاء" }
+        ChatID.listId(chat)?.let { return "${lists.value[it]?.members?.size ?: 0} مستلمين" }
+        return "@$chat"
     }
 }
