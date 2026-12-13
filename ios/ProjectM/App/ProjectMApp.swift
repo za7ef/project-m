@@ -20,7 +20,7 @@ struct ProjectMApp: App {
             .onChange(of: phase) { _, p in
                 guard model.isRegistered else { return }
                 if p == .active { model.connect(); model.autoLocalBackupIfDue() }
-                else if p == .background {
+                else if p == .background, model.call == nil {
                     // final encrypted backup before iOS suspends the app
                     model.autoLocalBackupIfDue()
                     Task { await model.uploadBackupNow(); model.disconnect() }
@@ -66,9 +66,8 @@ struct RootView: View {
             Tab("الرسائل", systemImage: "message.fill") { ChatListView() }
             Tab("جهات الاتصال", systemImage: "person.2.fill") { ContactsView() }
                 .badge(model.contacts.incoming.count)
-            Tab("المكالمات", systemImage: "phone.fill") {
-                ComingSoonView(title: "المكالمات", icon: "phone.fill", text: "المكالمات الصوتية والمرئية المشفّرة قادمة في إصدار لاحق.")
-            }
+            Tab("المكالمات", systemImage: "phone.fill") { CallsView() }
+                .badge(model.unseenMissedCalls)
             Tab("الألعاب", systemImage: "gamecontroller.fill") {
                 ComingSoonView(title: "الألعاب", icon: "gamecontroller.fill", text: "الألعاب الجماعية قادمة في إصدار لاحق.")
             }
@@ -76,6 +75,9 @@ struct RootView: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .overlay(alignment: .top) { UpdateBanner() }
+        .fullScreenCover(isPresented: Binding(get: { model.call != nil }, set: { if !$0 { model.endFromUI() } })) {
+            if let c = model.call { CallView(call: c) }
+        }
     }
 }
 
