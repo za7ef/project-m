@@ -38,3 +38,4 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 
 | 2.8 1:1 video calls (invite media, started source byte, camera 720×1280 portrait 24 fps unmirrored, PiP preview drag/snap/swap, voice↔video, Android PiP, camera FGS) | ✅ 1.5 |
 | In-app updater (GitHub releases android-vX-bN, sha256 digest + signing-cert check, PackageInstaller) | Android-only ✅ 1.6 |
+| 1.6.1: camera rotation fix (ST matrix first, no double sensor rotation), reliable hangup + 10 s media watchdog | Android ✅ 1.6.1 |
