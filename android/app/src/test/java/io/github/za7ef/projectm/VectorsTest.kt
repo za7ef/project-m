@@ -169,5 +169,18 @@ class VectorsTest {
         assertArrayEquals(g.b("state_plain"), GroupCrypto.openState(blob, g.b("state_key"), gid.toHex()))
     }
 
+    /** Phase 2 call media packet: same keys and sealed relay packet as the iPhone ("call" vectors). */
+    @Test fun callPacket() {
+        val c = v.o("call")
+        val secret = c.b("secret"); val id = c.b("call_id"); val header = c.b("header")
+        assertArrayEquals(c.b("key0"), CallCrypto.key(secret, id, 0))
+        assertArrayEquals(c.b("key1"), CallCrypto.key(secret, id, 1))
+        val side = header[17].toInt()
+        val pkt = CallCrypto.seal(CallCrypto.key(secret, id, side), side, c.l("seq"), header, c.l("kind").toInt(), c.b("data"))
+        assertArrayEquals(c.b("packet"), pkt)
+        val o = CallCrypto.open(CallCrypto.key(secret, id, side), pkt)
+        assertEquals(c.l("seq"), o.seq); assertArrayEquals(c.b("data"), o.data)
+    }
+
     private fun String.hex() = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
