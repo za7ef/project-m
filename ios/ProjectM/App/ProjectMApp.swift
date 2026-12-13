@@ -5,6 +5,7 @@ import SwiftUI
 struct ProjectMApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @State private var covered = false
 
     var body: some Scene {
         WindowGroup {
@@ -15,10 +16,16 @@ struct ProjectMApp: App {
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "ar"))
             .font(Theme.body)
-            .tint(Theme.accent)
+            .tint(model.settings.accent.color)
+            .preferredColorScheme(model.settings.theme.scheme)
+            // 2.4: Face ID lock and app-switcher cover
+            .overlay { if model.isRegistered && model.locked { LockScreen().environment(model) } }
+            .overlay { if model.isRegistered && covered && !model.locked { PrivacyCover() } }
             .task { await model.checkForUpdate() }
             .onChange(of: phase) { _, p in
                 guard model.isRegistered else { return }
+                covered = p != .active && model.settings.hideInSwitcher
+                if p == .background, model.settings.appLock, model.call == nil { model.locked = true }
                 if p == .active { model.connect(); model.autoLocalBackupIfDue() }
                 else if p == .background, model.call == nil {
                     // final encrypted backup before iOS suspends the app
@@ -31,7 +38,9 @@ struct ProjectMApp: App {
 }
 
 enum Theme {
-    static let accent = Color(red: 0.04, green: 0.52, blue: 1.0)
+    /// 2.4: the accent is a setting; the app root re-applies it as the tint when it changes.
+    nonisolated(unsafe) static var current = AppSettings()
+    static var accent: Color { current.accent.color }
     // System font (SF Arabic): Apple's own typeface, no third-party font files.
     static let body = Font.body
     static func plex(_ weight: String, _ size: CGFloat, _ style: Font.TextStyle = .body) -> Font {
