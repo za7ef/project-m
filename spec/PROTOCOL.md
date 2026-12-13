@@ -167,3 +167,26 @@ No server change: every game event is a normal E2E payload `{kind:"game", v:1, o
   sender's turn and are legal (recovers moves lost while offline).
 - Chess: full rules, checkmate, stalemate, 50-move, threefold repetition, insufficient material. Engine verified by perft
   (start d3 8902, Kiwipete d2 2039, pos3 d3 2812, pos4 d2 264; unit tests).
+
+
+## 2.8 Presence, video calls, stickers/GIF, chat controls
+
+Presence (server, WS frames): the client sends `presence_cfg {hidden}`; watching a chat sends a watch for that user and the
+server answers `presence {user, online, lastSeen}` (or `{user, hidden:true}`), then pushes changes. Accepted contacts only;
+hiding is reciprocal (a hidden user sees no one's). `last_seen` = last WS disconnect.
+
+Video calls reuse the 2.6 relay video path (kinds 2/3, same keys, same fragmenting, PLI, reports, AIMD):
+- `invite` gains `media: "video"` (`"audio"` otherwise). Old clients ignore it and answer as a voice call.
+- control `2` started gains an optional second byte: `1` screen, `2` camera (absent = screen, as sent by 2.6/2.7).
+- Camera: 1280×720 capture rotated to portrait (rotation byte 1), ≤ 24 fps, the same H.264 encoder; the sent image is
+  unmirrored. Camera and screen share are exclusive on one stream (starting one stops the other).
+- The caller previews while ringing and sends nothing until media flows; the callee's camera starts on answer.
+  Either side can turn the camera on/off at any time (voice ↔ video); stopping sends `3` stopped.
+- CallKit: `supportsVideo`, `CXStartCallAction.isVideo`, `CXCallUpdate.hasVideo`. Remote video can continue in system PiP.
+
+Stickers/GIF: attachment kinds `sticker` (512×512 PNG, shown without a bubble) and `gif` (sent byte-for-byte, never
+re-encoded). Same attachment encryption as 2.1. Clients before 2.8 drop these kinds.
+
+Chat controls (`{kind:"chatctl"}` E2E, 1:1): `disappear {seconds}` (0 = off; applies to messages sent after it),
+`restrict {on}` (no save/export/share on either side), `screenshot` (notice). Mute, lock, wallpaper, theme, star and
+«save to Photos» are local only.
