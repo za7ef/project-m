@@ -29,6 +29,24 @@ struct CallView: View {
             }
             .padding(.horizontal, 24)
         }
+        .overlay(alignment: .top) {
+            if call.remoteSharing && model.screenViewerHidden {
+                Button { model.screenViewerHidden = false } label: {
+                    Label("عرض شاشة \(model.displayName(call.peer))", systemImage: "rectangle.on.rectangle")
+                        .font(Theme.plex("Medium", 14)).padding(.horizontal, 16).padding(.vertical, 10)
+                }
+                .glassEffect(.regular.tint(Theme.accent).interactive(), in: .capsule)
+                .foregroundStyle(.white)
+                .padding(.top, 8)
+            }
+        }
+        .overlay {
+            if call.remoteSharing && !model.screenViewerHidden, let layer = model.screenReceiver?.layer {
+                RemoteScreenView(call: call, layer: layer).transition(.opacity)
+            }
+        }
+        .animation(.smooth, value: call.remoteSharing)
+        .onChange(of: call.remoteSharing) { _, on in if on { model.screenViewerHidden = false } }
         .environment(\.colorScheme, .dark)
     }
 
@@ -66,8 +84,8 @@ struct CallView: View {
                             model.setMuted(!call.muted, fromSystem: false)
                         }
                         RoundButton(icon: "speaker.wave.3.fill", title: "مكبر الصوت", on: call.speaker) { model.toggleSpeaker() }
-                        // video controls arrive in 2b
-                        RoundButton(icon: "video.slash.fill", title: "الكاميرا", disabled: true) {}
+                        // 2.6: screen share (camera video comes later)
+                        ScreenShareButton(call: call)
                     }
                 }
                 RoundButton(icon: "phone.down.fill", title: "إنهاء", tint: .red) { model.endFromUI() }
