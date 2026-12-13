@@ -1,6 +1,7 @@
 // خادم Project M: تسجيل المفاتيح العامة، توزيع حزم المفاتيح، وتخزين الرسائل المشفّرة وتمريرها.
 // مصمَّم ليستوعب المراحل القادمة: نوع "relay" يمرّر إشارات WebRTC (المرحلة 2) ورسائل الألعاب (المرحلة 4) لحظياً دون تخزين.
 import { Store, type PreKey, type SignedPreKey } from "./db";
+import { makeTicket, startRelay, TICKET_TTL_S } from "./relay";
 
 export const PROTOCOL_VERSION = 1;
 const USERNAME_RE = /^[a-z0-9_]{3,24}$/;
@@ -63,14 +64,18 @@ class RateLimiter {
 
 type WsData = { username: string };
 
-export function createServer(opts: { port: number; dbPath: string; hostname?: string }) {
+export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number }) {
   const store = new Store(opts.dbPath);
   const sockets = new Map<string, Set<import("bun").ServerWebSocket<WsData>>>();
-  const registerLimiter = new RateLimiter(10, 3600_000);
+  const registerLimiter = new RateLimiter(opts.registerLimit ?? 10, 3600_000);
   const apiLimiter = new RateLimiter(300, 60_000);
   const loginIpLimiter = new RateLimiter(20, 15 * 60_000);
   const loginUserLimiter = new RateLimiter(10, 15 * 60_000);
   const pepper = store.secret();
+  const relaySecret = pepper + ":relay";
+  const relayPort = opts.relayPort ?? 3478;
+  // pending calls: callId -> caller/callee, so only the invited contact can join as side 1
+  const callInvites = new Map<string, { caller: string; callee: string; at: number }>();
 
   function bearer(req: Request): string | null {
     const m = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(req.headers.get("authorization") || "");
@@ -307,6 +312,26 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         }
       }
 
+      if (url.pathname === "/v1/call/ticket" && req.method === "POST") {
+        // ticket for the UDP media relay; contacts only
+        const b: any = await req.json().catch(() => null);
+        const peer = typeof b?.peer === "string" ? b.peer.toLowerCase() : "";
+        const callIdHex = typeof b?.callId === "string" ? b.callId : "";
+        if (!/^[0-9a-f]{32}$/.test(callIdHex) || !(b.side === 0 || b.side === 1)) return json({ error: "bad_call" }, 400);
+        if (!USERNAME_RE.test(peer) || !store.areContacts(me, peer)) return json({ error: "not_contact" }, 403);
+        const inv = callInvites.get(callIdHex);
+        if (b.side === 0) {
+          if (inv && inv.caller !== me) return json({ error: "bad_call" }, 409);
+          callInvites.set(callIdHex, { caller: me, callee: peer, at: Date.now() });
+        } else if (!inv || inv.caller !== peer || inv.callee !== me) {
+          return json({ error: "bad_call" }, 409);
+        }
+        for (const [k, v] of callInvites) if (v.at < Date.now() - TICKET_TTL_S * 1000) callInvites.delete(k);
+        const expiry = Math.floor(Date.now() / 1000) + TICKET_TTL_S;
+        const ticket = makeTicket(relaySecret, Buffer.from(callIdHex, "hex"), b.side, expiry);
+        return json({ host: opts.relayHost ?? url.hostname, port: relayPort, expiry, ticket: ticket.toString("base64") });
+      }
+
       const bm = /^\/v1\/keys\/([a-z0-9_]{3,24})$/.exec(url.pathname);
       if (bm && req.method === "GET") {
         // حزم المفاتيح لجهات الاتصال المقبولة فقط، حتى لا يستنزف الغرباء المفاتيح المسبقة
@@ -385,10 +410,14 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     },
   });
 
+  const relay = startRelay({ port: relayPort, secret: relaySecret, hostname: opts.hostname });
+
   return {
     server,
     store,
+    relay,
     stop() {
+      relay.then((r) => r.stop());
       clearInterval(purgeTimer);
       server.stop(true);
       store.close();
@@ -400,6 +429,6 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 8080);
   const dbPath = process.env.DB_PATH ?? "./data/projectm.db";
   await Bun.write(dbPath + ".keep", "");
-  createServer({ port, dbPath });
+  createServer({ port, dbPath, relayPort: Number(process.env.RELAY_PORT ?? 3478), relayHost: process.env.RELAY_HOST });
   console.log(`Project M server listening on :${port}`);
 }
