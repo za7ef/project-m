@@ -28,6 +28,7 @@ class Core(private val context: Context) {
         const val EDIT_WINDOW_MS = 30_000L
         const val DELETE_WINDOW_MS = 48 * 3600_000L
         const val CLOCK_GRACE_MS = 60_000L
+        const val DAY_MS = 86_400_000L
         const val MAX_BACKUP_BYTES = 40 * 1024 * 1024
         const val MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024 - 64
         const val AUTO_DOWNLOAD_BYTES = 25 * 1024 * 1024
@@ -52,6 +53,8 @@ class Core(private val context: Context) {
     /** 2.4 groups (server roster + sealed name/photo) and local broadcast lists */
     val groups = MutableStateFlow<Map<String, GroupInfo>>(emptyMap())
     val lists = MutableStateFlow<Map<String, BroadcastList>>(emptyMap())
+    /** 2.5 «التحديثات»: 24-hour statuses (this phone only, never in the backup) */
+    val statuses = MutableStateFlow<List<StatusItem>>(emptyList())
     /** chat currently on screen: no notification, read receipts sent at once */
     @Volatile var activePeer: String? = null
 
@@ -84,6 +87,7 @@ class Core(private val context: Context) {
                 .mapNotNull { (k, v) -> Profile.from(v as? JsonObject)?.let { k to it } }.toMap()
             groups.value = GroupInfo.mapFrom(store.readObject("groups.json"))
             lists.value = BroadcastList.mapFrom(store.readObject("lists.json"))
+            statuses.value = StatusItem.listFrom(runCatching { store.read("statuses.json") }.getOrNull())
             me.value = s.username
             signedIn.value = true
         }
@@ -100,6 +104,7 @@ class Core(private val context: Context) {
         store.write("chats.json", Conversation.mapTo(chats.value))
         store.write("groups.json", GroupInfo.mapTo(groups.value))
         store.write("lists.json", BroadcastList.mapTo(lists.value))
+        store.write("statuses.json", StatusItem.listTo(statuses.value))
         if (backup) scheduleBackup()
     }
 
@@ -285,7 +290,7 @@ class Core(private val context: Context) {
         MediaFiles.wipe(context)
         secrets = null; api = null
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
-        groups.value = emptyMap(); lists.value = emptyMap()
+        groups.value = emptyMap(); lists.value = emptyMap(); statuses.value = emptyList()
         me.value = null; contactsLoaded = false; contactsKnown = false
         signedIn.value = false
     }
@@ -566,7 +571,7 @@ class Core(private val context: Context) {
         val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (o["t"]?.jsonPrimitive?.contentOrNull) {
             "msg" -> handleMessage(o)
-            "hello" -> { refreshContacts(); refreshGroups(); flushQueued() }
+            "hello" -> { refreshContacts(); refreshGroups(); flushQueued(); purgeStatuses(); fetchPendingStatuses() }
             "group" -> handleGroupPush(o)
             "sent" -> noteSent(o)
             "error" -> {
@@ -716,7 +721,8 @@ class Core(private val context: Context) {
                     notifier?.invoke(peer, displayName(peer), "مكالمة فائتة")
                 }
             }
-            else -> {}   // sync, game, status…: later phases
+            "status", "statusSeen", "statusDelete" -> if (gid == null) runCatching { handleStatusPayload(kind, p, peer, date) }
+            else -> {}   // sync, game…: later phases
         }
     }
 
@@ -803,7 +809,7 @@ class Core(private val context: Context) {
         var status = ChatStatus.sent
         if (!connected.value) status = ChatStatus.queued
         else try {
-            transmit(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); put("v", 1) }, cid)
+            transmit(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); m.statusRef?.let { put("sref", it) }; put("v", 1) }, cid)
         } catch (e: Exception) { status = if (connected.value) ChatStatus.failed else ChatStatus.queued }
         updateMessage(chat, cid) { if (it.status == ChatStatus.read) it else it.copy(status = status) }
         persist()
@@ -1333,4 +1339,211 @@ class Core(private val context: Context) {
         ChatID.listId(chat)?.let { return "${lists.value[it]?.members?.size ?: 0} مستلمين" }
         return "@$chat"
     }
+
+    // MARK: 2.5 statuses «التحديثات» (PROTOCOL.md §Statuses)
+
+    val myStatuses: List<StatusItem> get() = statuses.value.filter { it.owner == me.value && !it.expired }.sortedBy { it.created }
+
+    /** Contacts with live statuses, newest first. `muted` picks the «مكتومة» section. */
+    fun statusOwners(muted: Boolean): List<String> {
+        val m = statusMuted()
+        val live = statuses.value.filter { it.owner != me.value && !it.expired && isContact(it.owner) }
+        return live.map { it.owner }.toSet().filter { (it in m) == muted }.sortedByDescending { latestStatus(it) }
+    }
+    fun statusesOf(owner: String) = statuses.value.filter { it.owner == owner && !it.expired }.sortedBy { it.created }
+    fun latestStatus(owner: String) = statusesOf(owner).lastOrNull()?.created ?: 0L
+    fun hasUnseenStatus(owner: String) = statusesOf(owner).any { it.seen != true }
+
+    private val uiPrefs get() = context.getSharedPreferences("pm_ui", Context.MODE_PRIVATE)
+    fun statusMuted(): Set<String> = uiPrefs.getStringSet("statusMuted", emptySet())?.toSet() ?: emptySet()
+    fun toggleStatusMute(owner: String) {
+        val m = statusMuted().toMutableSet(); if (!m.remove(owner)) m.add(owner)
+        uiPrefs.edit().putStringSet("statusMuted", m).apply()
+        statuses.value = statuses.value.toList()   // refresh observers
+    }
+    /** contacts who do not see my new statuses («إخفاء عن») */
+    fun statusExcept(): Set<String> = uiPrefs.getStringSet("statusExcept", emptySet())?.toSet() ?: emptySet()
+    fun setStatusExcept(users: Set<String>) = uiPrefs.edit().putStringSet("statusExcept", users).apply()
+
+    private fun setStatuses(f: (List<StatusItem>) -> List<StatusItem>) { statuses.value = f(statuses.value) }
+
+    fun postTextStatus(text: String, bg: Int, result: (String?) -> Unit) = scope.launch {
+        val t = text.trim()
+        if (t.isEmpty()) { onMain { result(null) }; return@launch }
+        val e = postStatus(StatusKind.text, t, bg, null, null, null)
+        onMain { result(e) }
+    }
+
+    fun postImageStatus(uri: android.net.Uri, caption: String, result: (String?) -> Unit) = scope.launch {
+        val jpeg = withContext(Dispatchers.IO) { MediaPrep.readAll(context, uri)?.let { MediaPrep.image(it, false)?.first } }
+        val e = if (jpeg == null) "تعذّر تجهيز الصورة." else postStatus(StatusKind.image, caption.trim(), null, null, jpeg, "jpg")
+        onMain { result(e) }
+    }
+
+    /** Videos are sent as recorded (no transcode on Android yet); over 30 s or 16 MB is refused. */
+    fun postVideoStatus(uri: android.net.Uri, caption: String, result: (String?) -> Unit) = scope.launch {
+        val dur: Double? = withContext(Dispatchers.IO) {
+            runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try { r.setDataSource(context, uri); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() }
+                finally { r.release() }
+            }.getOrNull()?.let { it / 1000.0 }
+        }
+        val e = if (dur != null && dur > StatusItem.MAX_VIDEO_SECONDS + 0.5) "المقطع أطول من 30 ثانية. قصّه ثم أعد المحاولة."
+        else {
+            val data = withContext(Dispatchers.IO) { MediaPrep.readAll(context, uri, StatusItem.MAX_BYTES.toLong()) }
+            if (data == null) "تعذّر تجهيز المقطع أو حجمه أكبر من 16 ميجابايت." else postStatus(StatusKind.video, caption.trim(), null, dur, data, "mp4")
+        }
+        onMain { result(e) }
+    }
+
+    private suspend fun postStatus(kind: StatusKind, text: String, bg: Int?, duration: Double?, media: ByteArray?, ext: String?): String? {
+        val ap = api ?: return "غير متصل."
+        if (!connected.value) return "غير متصل."
+        val except = statusExcept()
+        val audience = contacts.value.contacts.filter { it !in except }
+        if (audience.isEmpty()) return "لا توجد جهات اتصال يظهر لها التحديث."
+        return try {
+            val plain = StatusCodec.pack(kind, text, bg, duration, media)
+            if (plain.size > StatusItem.MAX_BYTES) return "التحديث أكبر من 16 ميجابايت."
+            val key = Prim.random(32)
+            val blob = withContext(Dispatchers.Default) { AttachmentSeal.seal(key, plain) }
+            val sha = Prim.sha256(blob).toHex()
+            val j = ap.putRaw("v1/statuses?to=" + java.net.URLEncoder.encode(audience.joinToString(","), "UTF-8"), blob)
+            val id = j["id"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
+            val created = j["created"]?.jsonPrimitive?.doubleOrNull ?: throw ApiException("bad_response", 200)
+            val expires = j["expires"]?.jsonPrimitive?.doubleOrNull ?: throw ApiException("bad_response", 200)
+            val file = if (media != null && ext != null) withContext(Dispatchers.IO) { MediaFiles.save(context, media, "status-$id", ext) } else null
+            val item = StatusItem(id, me.value ?: "", created.toLong(), expires.toLong(), key, sha, kind, text.ifEmpty { null }, bg, file, duration,
+                seen = true, audience = audience, viewers = emptyMap())
+            setStatuses { it + item }
+            persist(false)
+            val p = buildJsonObject {
+                put("kind", "status"); put("id", id); put("key", Prim.b64(key)); put("sha256", sha)
+                put("created", created); put("expires", expires); put("v", 1)
+            }
+            for (u in audience) runCatching { encryptAndSend(u, p) }
+            null
+        } catch (e: ApiException) {
+            if (e.code == "too_large") "التحديث أكبر من 16 ميجابايت." else e.arabic
+        } catch (e: Exception) {
+            "تعذّر نشر التحديث."
+        }
+    }
+
+    fun deleteStatus(id: String) = scope.launch {
+        val item = statuses.value.firstOrNull { it.id == id && it.owner == me.value } ?: return@launch
+        setStatuses { l -> l.filter { it.id != id } }
+        MediaFiles.delete(context, item.mediaFile)
+        persist(false)
+        runCatching { api?.request("DELETE", "v1/statuses/$id") }
+        val p = buildJsonObject { put("kind", "statusDelete"); put("id", id); put("v", 1) }
+        for (u in item.audience ?: emptyList()) runCatching { encryptAndSend(u, p) }
+    }
+
+    private fun handleStatusPayload(kind: String, p: JsonObject, peer: String, date: Long) {
+        val id = p["id"]?.jsonPrimitive?.contentOrNull ?: return
+        if (id.length != 32 || !id.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return
+        when (kind) {
+            "status" -> {
+                if (!isContact(peer) || statuses.value.any { it.id == id }) return
+                val key = p["key"]?.jsonPrimitive?.contentOrNull?.let { k -> runCatching { Prim.unb64(k) }.getOrNull() } ?: return
+                val sha = p["sha256"]?.jsonPrimitive?.contentOrNull ?: return
+                if (key.size != 32 || sha.length != 64) return
+                val now = System.currentTimeMillis()
+                // trust the server's clock but never more than 24 h ahead of now
+                val created = p["created"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: date
+                val expires = minOf(p["expires"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: (created + DAY_MS), now + DAY_MS)
+                if (expires <= now) return
+                setStatuses { it + StatusItem(id, peer, minOf(created, now), expires, key, sha) }
+                persist(false)
+                scope.launch { downloadStatus(id) }
+            }
+            "statusSeen" -> {
+                val s = statuses.value.firstOrNull { it.id == id && it.owner == me.value } ?: return
+                if (s.audience?.contains(peer) != true || s.viewers?.containsKey(peer) == true) return
+                setStatuses { l -> l.map { if (it.id == id) it.copy(viewers = (it.viewers ?: emptyMap()) + (peer to date)) else it } }
+                persist(false)
+            }
+            "statusDelete" -> {
+                val s = statuses.value.firstOrNull { it.id == id && it.owner == peer } ?: return
+                MediaFiles.delete(context, s.mediaFile)
+                setStatuses { l -> l.filter { it.id != id } }
+                persist(false)
+            }
+        }
+    }
+
+    /** Opening a status always downloads it. */
+    fun openStatus(id: String) = scope.launch { downloadStatus(id, force = true) }
+
+    /** Text and photos come in at once (photo auto-download rule). */
+    private suspend fun downloadStatus(id: String, force: Boolean = false) {
+        val ap = api ?: return
+        val s = statuses.value.firstOrNull { it.id == id } ?: return
+        val tag = "status-$id"
+        if (s.ready || tag in downloading.value) return
+        if (!force && !shouldAutoDownload(AttachmentKind.image)) return
+        downloading.value = downloading.value + tag
+        try {
+            val blob = ap.getRaw("v1/statuses/$id")
+            val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(s.key, blob, s.sha256) }
+            val u = StatusCodec.unpack(plain) ?: throw IllegalStateException("bad status")
+            var file: String? = null
+            val media = u.media
+            if (media != null) {
+                if (u.kind == StatusKind.image && android.graphics.BitmapFactory.decodeByteArray(media, 0, media.size) == null) throw IllegalStateException("bad image")
+                file = withContext(Dispatchers.IO) { MediaFiles.save(context, media, tag, if (u.kind == StatusKind.video) "mp4" else "jpg") }
+            }
+            setStatuses { l -> l.map { if (it.id == id) it.copy(kind = u.kind, text = u.text, bg = u.bg, duration = u.duration, mediaFile = file, failed = null) else it } }
+            persist(false)
+        } catch (e: ApiException) {
+            // 404: deleted, expired or no longer allowed
+            if (e.status == 404) setStatuses { l -> l.filter { it.id != id } }
+            else setStatuses { l -> l.map { if (it.id == id) it.copy(failed = true) else it } }
+            persist(false)
+        } catch (e: Exception) {
+            setStatuses { l -> l.map { if (it.id == id) it.copy(failed = true) else it } }
+            persist(false)
+        } finally {
+            downloading.value = downloading.value - tag
+        }
+    }
+
+    /** Marks a status as seen and tells its owner (Android always sends read receipts, as in its chats). */
+    fun markStatusSeen(id: String) {
+        val s = statuses.value.firstOrNull { it.id == id } ?: return
+        if (s.owner == me.value || s.seen == true) return
+        setStatuses { l -> l.map { if (it.id == id) it.copy(seen = true) else it } }
+        persist(false)
+        scope.launch { runCatching { encryptAndSend(s.owner, buildJsonObject { put("kind", "statusSeen"); put("id", id); put("v", 1) }) } }
+    }
+
+    /** A reply goes to the owner's 1:1 chat as a normal text with a short label of the status (sref). */
+    fun replyToStatus(item: StatusItem, text: String) = scope.launch {
+        val t = text.trim()
+        if (t.isEmpty()) return@launch
+        val cid = UUID.randomUUID().toString().uppercase()
+        val msg = ChatMessage(cid, t, true, System.currentTimeMillis(), ChatStatus.sending, statusRef = StatusItem.label(item))
+        updateChat(item.owner) { it.copy(messages = it.messages + msg) }
+        persist()
+        deliver(cid, item.owner)
+    }
+
+    fun statusFile(s: StatusItem): java.io.File? = MediaFiles.existing(context, s.mediaFile)
+
+    /** Drops expired statuses (and those of people who are no longer contacts) with their media. */
+    fun purgeStatuses() {
+        val gone = statuses.value.filter { it.expired || (it.owner != me.value && contactsLoaded && !isContact(it.owner)) }
+        if (gone.isEmpty()) return
+        gone.forEach { MediaFiles.delete(context, it.mediaFile) }
+        val ids = gone.map { it.id }.toSet()
+        setStatuses { l -> l.filter { it.id !in ids } }
+        persist(false)
+    }
+
+    private suspend fun fetchPendingStatuses() {
+        for (s in statuses.value.filter { !it.ready && !it.expired && it.owner != me.value }) downloadStatus(s.id)
+    }
+
 }
