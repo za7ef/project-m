@@ -93,9 +93,8 @@ struct RootView: View {
                 .badge(model.contacts.incoming.count)
             Tab("المكالمات", systemImage: "phone.fill") { CallsView() }
                 .badge(model.unseenMissedCalls)
-            Tab("الألعاب", systemImage: "gamecontroller.fill") {
-                ComingSoonView(title: "الألعاب", icon: "gamecontroller.fill", text: "الألعاب الجماعية قادمة في إصدار لاحق.")
-            }
+            Tab("التحديثات", systemImage: "circle.dashed.inset.filled") { StatusTabView() }
+                .badge(model.unseenStatusOwners)
             Tab("الإعدادات", systemImage: "gearshape.fill") { SettingsView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
