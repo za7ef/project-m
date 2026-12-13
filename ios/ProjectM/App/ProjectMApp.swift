@@ -19,9 +19,10 @@ struct ProjectMApp: App {
             .task { await model.checkForUpdate() }
             .onChange(of: phase) { _, p in
                 guard model.isRegistered else { return }
-                if p == .active { model.connect() }
+                if p == .active { model.connect(); model.autoLocalBackupIfDue() }
                 else if p == .background {
                     // final encrypted backup before iOS suspends the app
+                    model.autoLocalBackupIfDue()
                     Task { await model.uploadBackupNow(); model.disconnect() }
                 }
             }
