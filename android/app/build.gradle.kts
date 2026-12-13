@@ -1,0 +1,72 @@
+// Copyright © 2026 za7ef
+// Dependencies: Google (AndroidX, Compose) and JetBrains (Kotlin) libraries only, all Apache-2.0.
+// No Firebase, no Google Play Services, no third-party code.
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Set by CI at build time (versions are bumped only when building).
+val appVersionName = System.getenv("PM_VERSION_NAME") ?: "1.0"
+val appVersionCode = (System.getenv("PM_VERSION_CODE") ?: "1").toInt()
+
+android {
+    namespace = "io.github.za7ef.projectm"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "io.github.za7ef.projectm"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("PM_KEYSTORE_FILE")
+            if (ks != null) {
+                storeFile = file(ks)
+                storePassword = System.getenv("PM_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PM_KEY_ALIAS")
+                keyPassword = System.getenv("PM_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (System.getenv("PM_KEYSTORE_FILE") != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true; buildConfig = true }
+    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    lint { abortOnError = false; checkReleaseBuilds = true }
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
+}
+
+dependencies {
+    val bom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(bom)
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
+    testImplementation("junit:junit:4.13.2")
+}
