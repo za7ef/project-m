@@ -51,6 +51,10 @@ final class ActiveCall {
     var level: Float = 0
     var peerRinging = false     // the other phone confirmed it is ringing
     var outcome: CallOutcome?
+    // 2.6 screen share
+    var sharing = false          // we are sending our screen
+    var remoteSharing = false    // the other side is sending theirs
+    var remoteRotation: UInt8 = 1
 
     init(callId: Data, peer: String, outgoing: Bool, secret: Data) {
         self.callId = callId; self.peer = peer; self.outgoing = outgoing; self.secret = secret

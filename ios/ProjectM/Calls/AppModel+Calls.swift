@@ -59,8 +59,25 @@ extension AppModel {
         let r = MediaRelay(host: host, port: UInt16(port), callId: c.callId, side: side, expiry: UInt32(expiry), ticket: ticket, secret: c.secret)
         // runs on the relay queue: touch only the thread-safe sink, then hop to the main actor for UI state
         let sink = callSink
+        // 2.6 screen share: both directions exist for the whole call
+        let rx = ScreenReceiver()
+        rx.sendCtl = { [weak r] d in r?.send(.videoCtl, d) }
+        rx.onActive = { [weak c] on in Task { @MainActor in c?.remoteSharing = on } }
+        rx.onRotation = { [weak c] rot in Task { @MainActor in c?.remoteRotation = rot } }
+        let tx = ScreenSender(relay: r)
+        tx.onState = { [weak c] on in Task { @MainActor in c?.sharing = on } }
+        sink.screenRx = rx; sink.screenTx = tx
+        screenReceiver = rx; screenSender = tx
         r.onPacket = { kind, _, data in
-            if kind == .opus { sink.audio?.play(data) }
+            switch kind {
+            case .opus: sink.audio?.play(data)
+            case .video: sink.screenRx?.fragment(data)
+            case .videoCtl:
+                // PLI and reports are for our sender; start/stop are about the other side's stream
+                if let op = data.first, op == ScreenWire.pli || op == ScreenWire.report { sink.screenTx?.control(data) }
+                else { sink.screenRx?.control(data) }
+            case .hello: sink.screenRx?.tick()
+            }
             if !sink.connected {
                 sink.connected = true
                 Task { @MainActor [weak self] in self?.mediaArrived(c) }
@@ -247,6 +264,7 @@ extension AppModel {
         guard call === c, c.phase == .connecting else { return }
         c.phase = .active
         c.connectedAt = Date()
+        screenSender?.listen()      // the broadcast extension may connect from now on
         callTimer?.cancel()
         if c.outgoing { callKit.reportConnected(c.uuid) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -267,6 +285,8 @@ extension AppModel {
         callTimer?.cancel(); callTimer = nil
         callAudio?.stop(); callAudio = nil
         callSink.audio = nil; callSink.connected = false
+        screenSender?.close(); screenSender = nil
+        callSink.screenTx = nil; callSink.screenRx = nil; screenReceiver = nil
         callRelay?.stop(); callRelay = nil
         callAudioActive = false
         // harmless if CallKit already ended it; needed when we fail before CallKit hears about it
@@ -278,6 +298,18 @@ extension AppModel {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
             if self.call === c { self.call = nil }
+        }
+    }
+
+    // MARK: 2.6 screen share
+
+    func stopScreenShare() { screenSender?.stopSharing() }
+
+    /// Fallback when the broadcast extension isn't installed: shares Project M's own screen only.
+    func startInAppScreenShare() {
+        guard let tx = screenSender, call?.phase == .active else { return }
+        tx.startInApp { ok in
+            Task { @MainActor [weak self] in if !ok { self?.lastError = "تعذّر بدء مشاركة الشاشة." } }
         }
     }
 
@@ -297,6 +329,8 @@ extension AppModel {
 /// Shared between the main actor and the relay queue.
 final class CallSink: @unchecked Sendable {
     var audio: CallAudio?
+    var screenTx: ScreenSender?
+    var screenRx: ScreenReceiver?
     var connected = false
 }
 

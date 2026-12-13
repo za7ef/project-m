@@ -5,7 +5,7 @@ import Foundation
 import Network
 
 final class MediaRelay: @unchecked Sendable {
-    enum Kind: UInt8 { case hello = 0, opus = 1 }
+    enum Kind: UInt8 { case hello = 0, opus = 1, video = 2, videoCtl = 3 }   // 2.6: screen share
 
     private let conn: NWConnection
     private let header: Data
@@ -15,6 +15,8 @@ final class MediaRelay: @unchecked Sendable {
     private let queue = DispatchQueue(label: "pm.relay")
     private var seq: UInt64 = 0
     private var lastSeq: UInt64 = 0
+    private var lastAudioSeq: UInt64 = 0
+    private var window: UInt64 = 0           // bit i = lastSeq - i already seen (64-packet replay window)
     private var timer: DispatchSourceTimer?
     /// Called on the relay queue for every authentic packet from the other side.
     var onPacket: ((Kind, UInt64, Data) -> Void)?
@@ -53,11 +55,37 @@ final class MediaRelay: @unchecked Sendable {
             guard let self else { return }
             if let data, data.count > CallCrypto.headerSize,
                case let (s, seq, k, payload)? = try? CallCrypto.open(key: recvKey, packet: data), s == 1 - side,
-               seq > lastSeq, let kind = Kind(rawValue: k) {
-                lastSeq = seq                    // late or replayed packets are dropped
+               let kind = Kind(rawValue: k), accept(seq) {
+                // 2.6: video fragments can arrive out of order, so a sliding window replaces "seq > last"
+                if kind == .opus { if seq <= lastAudioSeq { return receive() }; lastAudioSeq = seq }   // audio: late = dropped, as before
                 onPacket?(kind, seq, payload)
             }
             if err == nil { receive() }
+        }
+    }
+
+    /// Anti-replay with reordering: newer than anything seen, or within the last 64 and not seen before.
+    private func accept(_ seq: UInt64) -> Bool {
+        if seq > lastSeq {
+            let shift = seq - lastSeq
+            window = shift >= 64 ? 1 : (window << shift) | 1
+            lastSeq = seq
+            return true
+        }
+        let back = lastSeq - seq
+        guard back < 64, window & (UInt64(1) << back) == 0 else { return false }
+        window |= UInt64(1) << back
+        return true
+    }
+
+    /// Several packets at once (a video frame's fragments), sealed in order on the relay queue.
+    func sendBatch(_ kind: Kind, _ parts: [Data]) {
+        queue.async { [self] in
+            for d in parts {
+                seq += 1
+                guard let pkt = try? CallCrypto.seal(key: sendKey, side: side, seq: seq, header: header, kind: kind.rawValue, data: d) else { continue }
+                conn.send(content: pkt, completion: .idempotent)
+            }
         }
     }
 
