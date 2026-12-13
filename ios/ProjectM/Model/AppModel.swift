@@ -41,6 +41,16 @@ final class AppModel {
     var downloading: Set<String> = []
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
+    // 2.4
+    var groups: [String: GroupInfo] = LocalStore.loadJSON([String: GroupInfo].self, LocalStore.groupsURL) ?? [:]
+    var lists: [String: BroadcastList] = LocalStore.loadJSON([String: BroadcastList].self, LocalStore.listsURL) ?? [:]
+    var settings: AppSettings = LocalStore.loadJSON(AppSettings.self, LocalStore.settingsURL) ?? AppSettings() {
+        didSet { Theme.current = settings; LocalStore.saveJSON(settings, LocalStore.settingsURL); scheduleBackup() }
+    }
+    var typing: [String: [String: Date]] = [:]     // chat -> who is typing -> until
+    var onCellular = false
+    var locked = false
+    @ObservationIgnored var lastTypingSent: [String: Date] = [:]
     @ObservationIgnored let profileImageCache = ProfileImageCache()
     var unseenMissedCalls: Int { callLog.prefix(while: { $0.seen != true }).filter { $0.outcome == .missed }.count }
     func markCallsSeen() {
@@ -59,6 +69,8 @@ final class AppModel {
     init() {
         secrets = LocalStore.loadSecrets()
         callKit.model = self
+        Theme.current = settings
+        locked = settings.appLock
         if let s = secrets, let url = URL(string: s.serverURL) { api = APIClient(base: url, token: s.token) }
         startPathMonitor()
     }
@@ -67,6 +79,8 @@ final class AppModel {
     private func startPathMonitor() {
         let m = NWPathMonitor()
         m.pathUpdateHandler = { [weak self] path in
+            let cellular = path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi)
+            Task { @MainActor in self?.onCellular = cellular }
             guard path.status == .satisfied else { return }
             Task { @MainActor in
                 guard let self, self.isRegistered, !self.stopped, self.socket == nil else { return }
@@ -92,6 +106,8 @@ final class AppModel {
     func persist() {
         if let secrets { LocalStore.saveSecrets(secrets) }
         LocalStore.saveChats(chats)
+        LocalStore.saveJSON(groups, LocalStore.groupsURL)
+        LocalStore.saveJSON(lists, LocalStore.listsURL)
         scheduleBackup()
     }
 
@@ -222,6 +238,10 @@ final class AppModel {
                 s.profileKey = b.profileKey
                 s.peerProfileKeys = b.peerProfileKeys
                 if let mine = b.myProfile { profiles[user] = mine; LocalStore.saveProfiles(profiles) }
+                groups = b.groups ?? [:]
+                lists = b.lists ?? [:]
+                s.groupKeys = b.groupKeys
+                if let st = b.settings { settings = st }
                 s.sessions = b.sessions
                 s.trusted = b.trusted
                 // keep old private prekeys so messages queued while logged out still decrypt
@@ -242,6 +262,7 @@ final class AppModel {
             persist()
             connect()
             await refreshContacts()
+            await refreshGroups()
             // contacts without a restored session get a fresh one, so their next message decrypts
             for peer in contacts.contacts where s.sessions[peer] == nil { await resync(peer) }
         } catch let e as APIError where e.code == "bad_credentials" {
@@ -259,7 +280,7 @@ final class AppModel {
         resetLocal()
     }
 
-    private func resetLocal() {
+    func resetLocal() {
         backupTask?.cancel()
         disconnect()
         LocalStore.wipe()
@@ -267,6 +288,9 @@ final class AppModel {
         chats = [:]
         callLog = []
         profiles = [:]
+        groups = [:]
+        lists = [:]
+        typing = [:]
         contactsLoaded = false
         contacts = ContactsState()
         contactsKnown = false
@@ -332,7 +356,8 @@ final class AppModel {
         guard let s = secrets, let key = s.vaultKey else { return nil }
         var payload = BackupPayload(chats: chats, sessions: s.sessions, trusted: s.trusted,
                                     signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys, calls: callLog,
-                                    profileKey: s.profileKey, peerProfileKeys: s.peerProfileKeys, myProfile: profiles[s.username])
+                                    profileKey: s.profileKey, peerProfileKeys: s.peerProfileKeys, myProfile: profiles[s.username],
+                                    groups: groups, groupKeys: s.groupKeys, lists: lists, settings: settings)
         var sealed = try Self.sealBackup(payload, key: key, username: s.username)
         while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
             for (k, c) in payload.chats where c.messages.count > 50 {
@@ -544,7 +569,7 @@ final class AppModel {
         }
     }
 
-    private func sendFrame(_ obj: [String: Any]) async throws {
+    func sendFrame(_ obj: [String: Any]) async throws {
         guard let socket else { throw APIError(code: "disconnected", status: 0) }
         let d = try JSONSerialization.data(withJSONObject: obj)
         try await socket.send(.string(String(decoding: d, as: UTF8.self)))
@@ -584,7 +609,11 @@ final class AppModel {
         case "msg": handleMessage(obj)
         case "hello":
             await refreshContacts()
+            await refreshGroups()
             await flushQueued()
+        case "sent": noteSent(obj)
+        case "group": await handleGroupPush(obj)
+        case "relay": handleRelay(obj)
         case "contact":
             if obj["event"] as? String == "renamed", let old = obj["old"] as? String, let new = obj["username"] as? String {
                 migratePeer(from: old, to: new)
@@ -601,6 +630,13 @@ final class AppModel {
         guard var s = secrets, let id = m["id"] as? String, let sender = m["sender"] as? String,
               let type = m["type"] as? Int, let b64 = m["body"] as? String, let body = Data(base64Encoded: b64) else { return }
         let ts = Date(timeIntervalSince1970: Double(m["ts"] as? Int ?? 0) / 1000)
+        if type == 4 {
+            // 2.4 group message (Sender Key)
+            handleGroupWire(body, from: sender, date: ts)
+            persist()
+            Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
+            return
+        }
         do {
             var wire = body
             var session = s.sessions[sender]
@@ -643,22 +679,31 @@ final class AppModel {
         Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
     }
 
-    private func apply(payload: Data, from peer: String, date: Date) {
+    /// Applies a decrypted payload. `gid` is set for group messages (Sender Key); otherwise it came over 1:1 PM1.
+    func apply(payload: Data, from peer: String, date: Date, gid: String? = nil) {
         guard let p = try? JSONSerialization.jsonObject(with: payload) as? [String: Any], let kind = p["kind"] as? String else { return }
-        var c = chats[peer] ?? Conversation(peer: peer)
+        // a group member who is not a contact may only send group key material and receipts over 1:1
+        if gid == nil, contactsKnown, !isContact(peer), !["gkeys", "sync", "read"].contains(kind) { return }
+        let chat = gid.map(ChatID.group) ?? peer
+        var c = chats[chat] ?? Conversation(peer: chat)
         switch kind {
         case "text":
             let cid = p["cid"] as? String ?? UUID().uuidString
             guard !c.messages.contains(where: { $0.id == cid }) else { return }
-            c.messages.append(ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(10000)), outgoing: false, date: date, status: .received))
-            if activePeer != peer { c.unread += 1 } else { Task { await sendRead(peer: peer, ids: [cid]) } }
+            var m = ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(10000)), outgoing: false, date: date, status: .received)
+            if gid != nil { m.sender = peer }
+            c.messages.append(m)
+            if activePeer != chat { c.unread += 1 } else { chats[chat] = c; Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case "profileKey":
             handleProfileKey(p, from: peer)
             return
+        case "gkeys":
+            handleGroupKeys(p, from: peer)
+            return
         case "attachment":
-            chats[peer] = c
-            receiveAttachment(p, from: peer, date: date)
+            chats[chat] = c
+            receiveAttachment(p, from: peer, chat: chat, date: date)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             return
         case "reaction":
@@ -666,23 +711,69 @@ final class AppModel {
                 let e = p["emoji"] as? String
                 c.messages[i].reaction = (e?.isEmpty ?? true) ? nil : String(e!.prefix(4))
             }
+        case "edit":
+            // only the original author, within the edit window (+ clock-skew grace)
+            if let cid = p["cid"] as? String, let i = c.messages.firstIndex(where: { $0.id == cid }),
+               isAuthor(c.messages[i], peer: peer, gid: gid), c.messages[i].deleted != true,
+               date.timeIntervalSince(c.messages[i].date) <= Self.editWindow + Self.clockGrace {
+                c.messages[i].text = String((p["text"] as? String ?? "").prefix(10000))
+                c.messages[i].edited = true
+            }
+        case "delete":
+            // the author, or a group admin, within 48 h (+ grace)
+            if let cid = p["cid"] as? String, let i = c.messages.firstIndex(where: { $0.id == cid }),
+               isAuthor(c.messages[i], peer: peer, gid: gid) || (gid.flatMap { groups[$0] }?.isAdmin(peer) ?? false),
+               date.timeIntervalSince(c.messages[i].date) <= Self.deleteWindow + Self.clockGrace {
+                MediaStore.delete(c.messages[i].attachment?.localFile)
+                c.messages[i].attachment = nil
+                c.messages[i].text = ""
+                c.messages[i].deleted = true
+                c.messages[i].edited = nil
+                c.messages[i].reaction = nil
+            }
         case "sync":
             return  // empty message that only starts a fresh session
         case "call":
             handleCallSignal(p, from: peer)
             return
         case "read":
-            // ids are the sender-side message ids ("cid"). A receipt also covers every earlier outgoing message, like iMessage.
             let ids = Set(p["ids"] as? [String] ?? [])
+            if let g = p["gid"] as? String {
+                // group receipt, sent pairwise to the author
+                markReadBy(peer, ids: ids, chat: ChatID.group(g))
+                return
+            }
+            // ids are the sender-side message ids ("cid"). A receipt also covers every earlier outgoing message, like iMessage.
             if let last = c.messages.lastIndex(where: { $0.outgoing && ids.contains($0.id) }) {
                 for i in 0...last where c.messages[i].outgoing && c.messages[i].status != .failed { c.messages[i].status = .read }
+            } else {
+                // a broadcast-list message read by this recipient
+                for l in lists.keys { markReadBy(peer, ids: ids, chat: ChatID.list(l)) }
             }
         default: break
         }
-        chats[peer] = c
+        chats[chat] = c
     }
 
-    private func appendSystem(to peer: String, _ text: String, date: Date) {
+    static let editWindow: TimeInterval = 30
+    static let deleteWindow: TimeInterval = 48 * 3600
+    static let clockGrace: TimeInterval = 60
+
+    func isAuthor(_ m: ChatMessage, peer: String, gid: String?) -> Bool {
+        gid == nil ? !m.outgoing : m.sender == peer
+    }
+
+    func markReadBy(_ peer: String, ids: Set<String>, chat: String) {
+        guard var c = chats[chat] else { return }
+        var changed = false
+        for i in c.messages.indices where c.messages[i].outgoing && ids.contains(c.messages[i].id) {
+            var r = c.messages[i].readBy ?? []
+            if !r.contains(peer) { r.append(peer); c.messages[i].readBy = r; changed = true }
+        }
+        if changed { chats[chat] = c }
+    }
+
+    func appendSystem(to peer: String, _ text: String, date: Date) {
         chats[peer, default: Conversation(peer: peer)].messages.append(
             ChatMessage(id: UUID().uuidString, text: "⚠︎ " + text, outgoing: false, date: date, status: .received))
     }
@@ -691,7 +782,7 @@ final class AppModel {
 
     var activePeer: String?
 
-    func encryptAndSend(peer: String, payload: [String: Any]) async throws {
+    func encryptAndSend(peer: String, payload: [String: Any], track: (String, String)? = nil) async throws {
         guard var s = secrets, let api else { return }
         var sess: PM1Session
         if let existing = s.sessions[peer] {
@@ -710,7 +801,8 @@ final class AppModel {
         s.sessions[peer] = sess
         secrets = s
         persist()
-        try await sendFrame(["t": "send", "ref": UUID().uuidString, "to": peer, "type": type, "body": wire.base64EncodedString()])
+        let ref = track.map { "m|\($0.0)|\($0.1)" } ?? UUID().uuidString
+        try await sendFrame(["t": "send", "ref": ref, "to": peer, "type": type, "body": wire.base64EncodedString()])
     }
 
     /// Starts a fresh session with a contact (at most once a minute per contact).
@@ -721,61 +813,146 @@ final class AppModel {
         try? await encryptAndSend(peer: peer, payload: ["kind": "sync", "v": 1])
     }
 
-    func send(_ text: String, to peer: String) async {
+    func send(_ text: String, to chat: String) async {
         let cid = UUID().uuidString
         let msg = ChatMessage(id: cid, text: text, outgoing: true, date: Date(), status: .sending)
-        chats[peer, default: Conversation(peer: peer)].messages.append(msg)
+        chats[chat, default: Conversation(peer: chat)].messages.append(msg)
+        lastTypingSent[chat] = nil
         persist()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        await deliver(cid: cid, to: peer)
+        await deliver(cid: cid, to: chat)
     }
 
-    func retry(cid: String, to peer: String) async {
-        if chats[peer]?.messages.first(where: { $0.id == cid })?.attachment != nil { await deliverAttachment(cid: cid, to: peer, plain: nil) }
-        else { await deliver(cid: cid, to: peer) }
+    func retry(cid: String, to chat: String) async {
+        if chats[chat]?.messages.first(where: { $0.id == cid })?.attachment != nil { await deliverAttachment(cid: cid, to: chat, plain: nil) }
+        else { await deliver(cid: cid, to: chat) }
     }
 
-    private func deliver(cid: String, to peer: String) async {
-        guard let text = chats[peer]?.messages.first(where: { $0.id == cid })?.text else { return }
+    func deliver(cid: String, to chat: String) async {
+        guard let text = chats[chat]?.messages.first(where: { $0.id == cid })?.text else { return }
         var status = ChatStatus.sent
         if !connected {
             status = .queued   // sent automatically on reconnect
         } else {
-            do { try await encryptAndSend(peer: peer, payload: ["kind": "text", "text": text, "cid": cid, "v": 1]) }
+            do { try await transmit(chat: chat, payload: ["kind": "text", "text": text, "cid": cid, "v": 1], cid: cid) }
             catch { status = connected ? .failed : .queued }
         }
         // never downgrade: a read receipt can arrive before this await returns
-        if let i = chats[peer]?.messages.firstIndex(where: { $0.id == cid }), chats[peer]?.messages[i].status != .read {
-            chats[peer]?.messages[i].status = status
+        if let i = chats[chat]?.messages.firstIndex(where: { $0.id == cid }), chats[chat]?.messages[i].status != .read {
+            chats[chat]?.messages[i].status = status
         }
         persist()
     }
 
-    func react(_ emoji: String?, to cid: String, peer: String) async {
-        if let i = chats[peer]?.messages.firstIndex(where: { $0.id == cid }) { chats[peer]?.messages[i].reaction = emoji }
+    /// Sends one payload to a chat: 1:1 over PM1, a group over its Sender Key, a broadcast list as 1:1 to each recipient.
+    /// `cid` lets the server ids of our copies be remembered (for «حذف لدى الجميع»).
+    func transmit(chat: String, payload: [String: Any], cid: String? = nil) async throws {
+        if let gid = ChatID.gid(chat) {
+            try await groupSend(gid: gid, payload: payload, cid: cid)
+        } else if let lid = ChatID.listId(chat) {
+            guard let l = lists[lid] else { throw APIError(code: "not_found", status: 0) }
+            var ok = 0
+            for u in l.members where isContact(u) {
+                if (try? await encryptAndSend(peer: u, payload: payload, track: cid.map { (chat, $0) })) != nil { ok += 1 }
+            }
+            if let cid, payload["kind"] as? String == "text" || payload["kind"] as? String == "attachment" {
+                updateMessage(cid, chat) { $0.sentTo = ok }
+            }
+            if ok == 0 { throw APIError(code: "not_contact", status: 0) }
+        } else {
+            try await encryptAndSend(peer: chat, payload: payload, track: cid.map { (chat, $0) })
+        }
+    }
+
+    func react(_ emoji: String?, to cid: String, peer chat: String) async {
+        if let i = chats[chat]?.messages.firstIndex(where: { $0.id == cid }) { chats[chat]?.messages[i].reaction = emoji }
         UISelectionFeedbackGenerator().selectionChanged()
         persist()
-        try? await encryptAndSend(peer: peer, payload: ["kind": "reaction", "target": cid, "emoji": emoji ?? ""])
+        try? await transmit(chat: chat, payload: ["kind": "reaction", "target": cid, "emoji": emoji ?? ""])
     }
 
-    func open(peer: String) {
-        activePeer = peer
-        let unreadIds = chats[peer]?.messages.filter { !$0.outgoing && $0.status == .received }.map(\.id) ?? []
-        chats[peer]?.unread = 0
-        if !unreadIds.isEmpty {
-            for id in unreadIds { if let i = chats[peer]?.messages.firstIndex(where: { $0.id == id }) { chats[peer]?.messages[i].status = .read } }
-            Task { await sendRead(peer: peer, ids: unreadIds) }
+    // MARK: edit and delete (2.4)
+
+    func canEdit(_ m: ChatMessage) -> Bool {
+        m.outgoing && m.attachment == nil && m.deleted != true && m.system != true && Date().timeIntervalSince(m.date) <= Self.editWindow
+    }
+
+    func canDeleteForEveryone(_ m: ChatMessage, chat: String) -> Bool {
+        guard m.deleted != true, m.system != true, Date().timeIntervalSince(m.date) <= Self.deleteWindow else { return false }
+        if m.outgoing { return true }
+        // group admins may delete anyone's message
+        if let gid = ChatID.gid(chat), let g = groups[gid], let me = secrets?.username { return g.isAdmin(me) && !g.left }
+        return false
+    }
+
+    func edit(cid: String, chat: String, text: String) async {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let m = chats[chat]?.messages.first(where: { $0.id == cid }), canEdit(m) else { return }
+        updateMessage(cid, chat) { $0.text = t; $0.edited = true }
+        try? await transmit(chat: chat, payload: ["kind": "edit", "cid": cid, "text": t, "v": 1])
+    }
+
+    func deleteForMe(cid: String, chat: String) {
+        guard let i = chats[chat]?.messages.firstIndex(where: { $0.id == cid }) else { return }
+        MediaStore.delete(chats[chat]?.messages[i].attachment?.localFile)
+        chats[chat]?.messages.remove(at: i)
+        persist()
+    }
+
+    func deleteForEveryone(cid: String, chat: String) async {
+        guard let m = chats[chat]?.messages.first(where: { $0.id == cid }), canDeleteForEveryone(m, chat: chat) else { return }
+        // drop our copies that were not delivered yet, and the attachment if we uploaded it
+        if m.outgoing, let ids = m.serverIds, !ids.isEmpty { try? await sendFrame(["t": "unsend", "ids": ids]) }
+        if m.outgoing, let blob = m.attachment?.blobId { _ = try? await api?.request("DELETE", "v1/blobs/\(blob)") }
+        try? await transmit(chat: chat, payload: ["kind": "delete", "cid": cid, "v": 1])
+        updateMessage(cid, chat) {
+            MediaStore.delete($0.attachment?.localFile)
+            $0.attachment = nil; $0.text = ""; $0.deleted = true; $0.edited = nil; $0.reaction = nil
+        }
+    }
+
+    func open(peer chat: String) {
+        activePeer = chat
+        let unread = chats[chat]?.messages.filter { !$0.outgoing && $0.status == .received && $0.system != true } ?? []
+        chats[chat]?.unread = 0
+        if !unread.isEmpty {
+            for m in unread { if let i = chats[chat]?.messages.firstIndex(where: { $0.id == m.id }) { chats[chat]?.messages[i].status = .read } }
+            Task { await sendRead(chat: chat, ids: unread.map { ($0.id, $0.sender ?? chat) }) }
         }
         persist()
     }
 
-    private func sendRead(peer: String, ids: [String]) async {
-        try? await encryptAndSend(peer: peer, payload: ["kind": "read", "ids": ids])
+    /// Read receipts: 1:1 as before; in groups, pairwise to each author. Off in settings = none sent.
+    func sendRead(chat: String, ids: [(String, String)]) async {
+        guard settings.readReceipts, ChatID.listId(chat) == nil else { return }
+        if let gid = ChatID.gid(chat) {
+            let me = secrets?.username
+            for (author, list) in Dictionary(grouping: ids, by: { $0.1 }) where author != me {
+                try? await encryptAndSend(peer: author, payload: ["kind": "read", "gid": gid, "ids": list.map(\.0)])
+            }
+        } else {
+            try? await encryptAndSend(peer: chat, payload: ["kind": "read", "ids": ids.map(\.0)])
+        }
+    }
+
+    /// The server's "sent" reply carries the ids of our queued copies; remember them for «حذف لدى الجميع».
+    func noteSent(_ obj: [String: Any]) {
+        guard let ref = obj["ref"] as? String, ref.hasPrefix("m|") else { return }
+        let parts = ref.split(separator: "|", maxSplits: 2).map(String.init)
+        guard parts.count == 3 else { return }
+        let ids = (obj["ids"] as? [String]) ?? ((obj["id"] as? String).map { [$0] } ?? [])
+        guard !ids.isEmpty, let i = chats[parts[1]]?.messages.firstIndex(where: { $0.id == parts[2] }) else { return }
+        chats[parts[1]]?.messages[i].serverIds = (chats[parts[1]]?.messages[i].serverIds ?? []) + ids
     }
 
     func deleteChat(_ peer: String) {
         for m in chats[peer]?.messages ?? [] { MediaStore.delete(m.attachment?.localFile) }
-        chats.removeValue(forKey: peer); persist()
+        let wp = chats[peer]?.wallpaper?.photoFile
+        chats.removeValue(forKey: peer)
+        deleteWallpaperFileIfUnused(wp)
+        // a group we already left: forget it completely
+        if let gid = ChatID.gid(peer), groups[gid]?.left ?? true { groups.removeValue(forKey: gid); secrets?.groupKeys?.removeValue(forKey: gid) }
+        persist()
     }
 
     // MARK: safety

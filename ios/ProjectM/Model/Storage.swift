@@ -32,6 +32,8 @@ struct Secrets: Codable {
     var uid: String?
     var peerUids: [String: String]?     // handle -> uid, to follow contacts' handle changes
     var handlePromptDismissed: Bool?
+    // 2.4: group keys (Sender Keys + group state key), gid hex -> keys
+    var groupKeys: [String: GroupSecrets]?
 }
 
 /// Local backup file: "PMB1" | u8 username length | username | sealed backup (same format as the server copy).
@@ -66,6 +68,11 @@ struct BackupPayload: Codable {
     var profileKey: Data? = nil        // 2.2+
     var peerProfileKeys: [String: Data]? = nil
     var myProfile: Profile? = nil
+    // 2.4+
+    var groups: [String: GroupInfo]? = nil
+    var groupKeys: [String: GroupSecrets]? = nil
+    var lists: [String: BroadcastList]? = nil
+    var settings: AppSettings? = nil
 }
 
 struct ContactsState: Equatable, Codable {
@@ -85,6 +92,14 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var status: ChatStatus
     var reaction: String?
     var attachment: Attachment?    // 2.1+: optional so older chats and backups decode
+    // 2.4
+    var sender: String?            // group messages: who wrote it (nil = 1:1 or our own)
+    var readBy: [String]?          // groups and broadcast lists: who read our message
+    var sentTo: Int?               // broadcast lists: how many recipients it reached
+    var edited: Bool?
+    var deleted: Bool?             // «تم حذف هذه الرسالة»
+    var serverIds: [String]?       // ids of our queued copies, so «حذف لدى الجميع» can drop undelivered ones
+    var system: Bool?              // group events («فلان أضاف فلان»)
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -93,6 +108,7 @@ struct Conversation: Codable, Identifiable, Equatable {
     var messages: [ChatMessage] = []
     var unread: Int = 0
     var keyChanged: Bool = false
+    var wallpaper: Wallpaper?      // 2.4: per-chat override of the default wallpaper
     var lastDate: Date { messages.last?.date ?? .distantPast }
 }
 
@@ -206,5 +222,6 @@ enum LocalStore {
         try? FileManager.default.removeItem(at: chatsURL)
         try? FileManager.default.removeItem(at: callsURL)
         MediaStore.wipe()
+        wipeExtras()
     }
 }
