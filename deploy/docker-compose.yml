@@ -1,0 +1,17 @@
+# Project M — خادم Oracle Always Free
+# المتطلب: متغير البيئة DOMAIN (مثال: 140-238-1-2.sslip.io) لشهادة HTTPS مجانية تلقائية من Let's Encrypt.
+services:
+  api:
+    build: ../server
+    restart: unless-stopped
+    volumes: [ "pmdata:/data" ]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: [ "80:80", "443:443" ]
+    command: caddy reverse-proxy --from ${DOMAIN} --to api:8080
+    volumes: [ "caddydata:/data" ]
+  # المرحلة 2: coturn للمكالمات خلف الشبكات الصعبة (يُفعَّل لاحقاً)
+volumes:
+  pmdata: {}
+  caddydata: {}
