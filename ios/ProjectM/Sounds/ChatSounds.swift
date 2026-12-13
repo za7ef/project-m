@@ -45,40 +45,51 @@ final class ChatSounds {
         if !player.isPlaying { player.play() }
     }
 
-    /// ~0.2 s of band-limited noise whose brightness sweeps upward, with a soft attack and a quick tail: a light "fff-sh".
+    /// 2.8.1: iMessage-like send whoosh, synthesized (no Apple audio). 0.25 s of airy noise through a band-pass whose
+    /// centre rises 700 → 2800 Hz (exponential, accelerating at the end = slight pitch rise). Q tightens 0.9 → 3.5 over
+    /// the last 30 % so the tail turns from "air" into a soft pitched "fwip". The level swells to ~75 % and then falls
+    /// fast. No oscillator tone, nothing above ~4 kHz. Peak-normalised to 0.11 (≈ −18 dB below 2.8).
     nonisolated static func makeSwoosh(_ f: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let sr = f.sampleRate, n = Int(sr * 0.2)
+        let sr = f.sampleRate, n = Int(sr * 0.25)
         guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)), let out = b.floatChannelData?[0] else { return nil }
         b.frameLength = AVAudioFrameCount(n)
         var seed: UInt32 = 0x9E3779B9
-        var lp = 0.0, lp2 = 0.0
+        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+        var peak = 0.0
         for i in 0..<n {
             let t = Double(i) / Double(n)
             seed = seed &* 1_664_525 &+ 1_013_904_223
-            let noise = Double(Int32(bitPattern: seed)) / Double(Int32.max)
-            // one-pole low-pass whose cutoff rises from ~600 Hz to ~5 kHz, then high-pass by subtracting a slower one
-            let cut = 600 + 4400 * t * t
-            let a = 1 - exp(-2 * Double.pi * cut / sr)
-            lp += a * (noise - lp)
-            lp2 += 0.02 * (lp - lp2)
-            let env = min(1, t / 0.25) * pow(1 - t, 1.6)
-            out[i] = Float((lp - lp2) * env * 0.9)
+            let x = Double(Int32(bitPattern: seed)) / Double(Int32.max)
+            let fc = 700 * pow(2800.0 / 700.0, pow(t, 1.6))
+            let q = t < 0.7 ? 0.9 : 0.9 + 2.6 * (t - 0.7) / 0.3
+            let w = 2 * Double.pi * fc / sr
+            let alpha = sin(w) / (2 * q)
+            let y = (alpha * x - alpha * x2 + 2 * cos(w) * y1 - (1 - alpha) * y2) / (1 + alpha)
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            // swell (raised cosine to 75 %), then a quick soft cut-off for the "fwip"
+            let env = t < 0.75 ? 0.5 - 0.5 * cos(Double.pi * t / 0.75) : pow(cos(0.5 * Double.pi * (t - 0.75) / 0.25), 1.5)
+            // the tighter Q at the end lowers the band-pass energy; lift it so the fwip is heard
+            let v = y * env * (1 + 0.6 * max(0, t - 0.7) / 0.3)
+            peak = max(peak, abs(v))
+            out[i] = Float(v)
         }
+        if peak > 0 { let g = Float(0.11 / peak); for i in 0..<n { out[i] *= g } }
         return b
     }
 
-    /// ~70 ms sine dropping from 950 Hz to 520 Hz with a fast decay and a tiny click-free attack: a soft "pop".
+    /// 2.8.1 softer receive pop: 60 ms sine 680 → 440 Hz, 6 ms attack, smooth decay, half the old level.
     nonisolated static func makePop(_ f: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let sr = f.sampleRate, n = Int(sr * 0.07)
+        let sr = f.sampleRate, n = Int(sr * 0.06)
         guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)), let out = b.floatChannelData?[0] else { return nil }
         b.frameLength = AVAudioFrameCount(n)
         var phase = 0.0
         for i in 0..<n {
             let t = Double(i) / Double(n)
-            let freq = 520 + 430 * exp(-t * 6)
+            let freq = 440 + 240 * exp(-t * 5)
             phase += 2 * Double.pi * freq / sr
-            let env = min(1, Double(i) / (sr * 0.003)) * exp(-t * 7)
-            out[i] = Float(sin(phase) * env * 0.5)
+            let attack = min(1, Double(i) / (sr * 0.006))
+            let env = (0.5 - 0.5 * cos(Double.pi * attack)) * pow(1 - t, 2.2)
+            out[i] = Float(sin(phase) * env * 0.25)
         }
         return b
     }
