@@ -48,6 +48,8 @@ final class AppModel {
         didSet { Theme.current = settings; LocalStore.saveJSON(settings, LocalStore.settingsURL); scheduleBackup() }
     }
     var typing: [String: [String: Date]] = [:]     // chat -> who is typing -> until
+    // 2.5
+    var statuses: [StatusItem] = LocalStore.loadJSON([StatusItem].self, LocalStore.statusesURL) ?? []
     var onCellular = false
     var locked = false
     @ObservationIgnored var lastTypingSent: [String: Date] = [:]
@@ -108,6 +110,7 @@ final class AppModel {
         LocalStore.saveChats(chats)
         LocalStore.saveJSON(groups, LocalStore.groupsURL)
         LocalStore.saveJSON(lists, LocalStore.listsURL)
+        LocalStore.saveJSON(statuses, LocalStore.statusesURL)
         scheduleBackup()
     }
 
@@ -290,6 +293,7 @@ final class AppModel {
         profiles = [:]
         groups = [:]
         lists = [:]
+        statuses = []
         typing = [:]
         contactsLoaded = false
         contacts = ContactsState()
@@ -611,6 +615,8 @@ final class AppModel {
             await refreshContacts()
             await refreshGroups()
             await flushQueued()
+            purgeStatuses()
+            await fetchPendingStatuses()
         case "sent": noteSent(obj)
         case "group": await handleGroupPush(obj)
         case "relay": handleRelay(obj)
@@ -684,6 +690,8 @@ final class AppModel {
         guard let p = try? JSONSerialization.jsonObject(with: payload) as? [String: Any], let kind = p["kind"] as? String else { return }
         // a group member who is not a contact may only send group key material and receipts over 1:1
         if gid == nil, contactsKnown, !isContact(peer), !["gkeys", "sync", "read"].contains(kind) { return }
+        // 2.5 statuses never land in a chat
+        if gid == nil, ["status", "statusSeen", "statusDelete"].contains(kind) { handleStatusPayload(kind, p, from: peer, date: date); return }
         let chat = gid.map(ChatID.group) ?? peer
         var c = chats[chat] ?? Conversation(peer: chat)
         switch kind {
@@ -692,6 +700,7 @@ final class AppModel {
             guard !c.messages.contains(where: { $0.id == cid }) else { return }
             var m = ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(10000)), outgoing: false, date: date, status: .received)
             if gid != nil { m.sender = peer }
+            if gid == nil, let r = p["sref"] as? String { m.statusRef = String(r.prefix(120)) }   // reply to one of our statuses
             c.messages.append(m)
             if activePeer != chat { c.unread += 1 } else { chats[chat] = c; Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }
             UINotificationFeedbackGenerator().notificationOccurred(.success)

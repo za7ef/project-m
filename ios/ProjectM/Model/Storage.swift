@@ -100,6 +100,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var deleted: Bool?             // «تم حذف هذه الرسالة»
     var serverIds: [String]?       // ids of our queued copies, so «حذف لدى الجميع» can drop undelivered ones
     var system: Bool?              // group events («فلان أضاف فلان»)
+    // 2.5
+    var statusRef: String?         // a reply to a status: short label of what was replied to
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
