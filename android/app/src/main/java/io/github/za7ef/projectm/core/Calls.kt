@@ -82,16 +82,20 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     private var rx: ScreenReceiver? = null
     private var tx: ScreenSender? = null
     @Volatile private var mediaConnected = false
+    /** last authentic relay packet (both apps send HELLO every second, so silence = the link is gone) */
+    @Volatile private var lastPacketAt = 0L
+    private var watchdog: Job? = null
     private var ringtone: Ringtone? = null
 
     private fun update(f: (CallState) -> CallState) { state.value?.let { state.value = f(it) } }
 
-    private suspend fun signal(c: Active, op: String, extra: JsonObject? = null) {
+    private suspend fun signal(c: Active, op: String, extra: JsonObject? = null) = withContext(NonCancellable) {
         val p = buildJsonObject {
             put("kind", "call"); put("op", op); put("id", c.idHex); put("ts", System.currentTimeMillis()); put("v", 1)
             extra?.forEach { (k, v) -> put(k, v) }
         }
         runCatching { signalOut(c.peer, p) }
+        Unit
     }
 
     private fun arm(ms: Long, fire: suspend () -> Unit) {
@@ -143,17 +147,22 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             onCamera = { on -> scope.launch(Dispatchers.Main) { if (cur === c) { update { it.copy(cameraOn = on) }; serviceControl?.invoke(true) } } }
         }
         rx = receiver; tx = sender
-        r.onPacket = { kind, _, data ->
+        r.onPacket = onPacket@{ kind, _, data ->
             when (kind) {
                 MediaRelay.OPUS -> audio?.play(data)
                 MediaRelay.VIDEO -> receiver.fragment(data)
                 MediaRelay.VIDEO_CTL -> {
                     // PLI and reports are for our sender; start/stop are about the other side's stream
                     val op = data.firstOrNull()?.toInt()
+                    if (op == ScreenWire.BYE && data.size == 1) {
+                        scope.launch(Dispatchers.Main) { if (cur === c) remoteEnded(c) }
+                        return@onPacket
+                    }
                     if (op == ScreenWire.PLI || op == ScreenWire.REPORT) sender.control(data) else receiver.control(data)
                 }
                 MediaRelay.HELLO -> receiver.tick()
             }
+            lastPacketAt = System.currentTimeMillis()
             if (!mediaConnected) { mediaConnected = true; scope.launch(Dispatchers.Main) { mediaArrived(c) } }
         }
         mediaConnected = false
@@ -164,11 +173,15 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     // MARK: incoming signaling (from Core.apply, main-safe)
 
     fun handleSignal(p: JsonObject, peer: String) {
-        val op = p.str("op") ?: return
-        val idHex = p.str("id")?.lowercase() ?: return
+        val op = when (val o = p.str("op")?.lowercase() ?: return) { "hangup", "bye", "ended" -> "end"; else -> o }
+        val idHex = p.str("id")?.lowercase()?.replace("-", "") ?: return
         if (idHex.length != 32) return
         val ts = (p["ts"] as? JsonPrimitive)?.longOrNull ?: 0L
-        val c = cur?.takeIf { it.peer == peer && it.idHex == idHex }
+        val exact = cur?.takeIf { it.peer == peer && it.idHex == idHex }
+        // 2.8.2: an ending op with another id still ends the call with this peer
+        val c = exact ?: cur?.takeIf { it.peer == peer && op in setOf("end", "cancel", "decline", "busy") }
+        val answered = state.value?.phase == CallPhase.connecting || state.value?.phase == CallPhase.active
+        if (c != null && answered && op in setOf("cancel", "decline", "busy")) { remoteEnded(c); return }
         when (op) {
             "invite" -> {
                 val secret = p.str("secret")?.let { runCatching { Prim.unb64(it) }.getOrNull() } ?: return
@@ -206,7 +219,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 if (c != null && !c.outgoing && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, "مكالمة فائتة")
                 else if (c == null && log.value.none { it.id == idHex }) logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed))
             }
-            "end" -> if (c != null) finish(if (state.value?.connectedAt == null) CallOutcome.failed else CallOutcome.completed, "انتهت المكالمة")
+            "end" -> if (c != null) remoteEnded(c)
         }
     }
 
@@ -233,11 +246,60 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
 
     fun hangUp() {
         val c = cur ?: run { state.value = null; return }
-        when (state.value?.phase) {
+        val st = state.value
+        val (op, outcome, reason) = when (st?.phase) {
             CallPhase.ended -> { state.value = null; return }
-            CallPhase.calling -> { scope.launch { signal(c, "cancel") }; finish(CallOutcome.cancelled, "أُلغيت المكالمة") }
-            CallPhase.incoming -> { scope.launch { signal(c, "decline") }; finish(CallOutcome.declined, "رُفضت المكالمة") }
-            else -> { scope.launch { signal(c, "end") }; finish(if (state.value?.connectedAt == null) CallOutcome.cancelled else CallOutcome.completed, "انتهت المكالمة") }
+            CallPhase.calling -> Triple("cancel", CallOutcome.cancelled, "أُلغيت المكالمة")
+            CallPhase.incoming -> Triple("decline", CallOutcome.declined, "رُفضت المكالمة")
+            else -> Triple("end", if (st?.connectedAt == null) CallOutcome.cancelled else CallOutcome.completed, "انتهت المكالمة")
+        }
+        sendBye(c, op) { finish(outcome, reason) }
+    }
+
+    /**
+     * The end/cancel/decline signal goes out over the encrypted signaling path FIRST (same payload as iOS:
+     * kind "call", op, id = 32 hex, ts ms, v 1), then once more after 2 s in case the first was lost while the
+     * connection was busy. The other side ignores a repeat (no current call with that id).
+     */
+    private fun sendBye(c: Active, op: String, reason: String? = null, then: () -> Unit) {
+        audio?.muted = true
+        val extra = reason?.let { buildJsonObject { put("reason", it) } }
+        // relay bye at once (the peer ends within a packet), socket closes ~150 ms later
+        val r = relay; relay = null
+        r?.sendByeAndStop()
+        // the E2E signal on the app-lifetime scope, awaited (max 3 s) BEFORE media teardown
+        scope.launch(NonCancellable) {
+            withTimeoutOrNull(3_000) { signal(c, op, extra) }
+            withContext(Dispatchers.Main) { then() }
+            delay(2_000)
+            withTimeoutOrNull(5_000) { signal(c, op, extra) }
+        }
+    }
+
+    /** The other side hung up (E2E signal or relay bye). Ringing → missed. */
+    private fun remoteEnded(c: Active) {
+        when (state.value?.phase) {
+            null, CallPhase.ended -> {}
+            CallPhase.incoming -> finish(CallOutcome.missed, "مكالمة فائتة")
+            else -> finish(if (state.value?.connectedAt == null) CallOutcome.failed else CallOutcome.completed, "انتهت المكالمة")
+        }
+    }
+
+    /** While connected: no relay packet for 10 s → «انقطع الاتصال» (catches an end signal that never arrived). */
+    private fun startWatchdog(c: Active) {
+        watchdog?.cancel()
+        lastPacketAt = System.currentTimeMillis()
+        watchdog = scope.launch {
+            while (true) {
+                delay(2_000)
+                if (cur !== c || state.value?.phase != CallPhase.active) return@launch
+                if (System.currentTimeMillis() - lastPacketAt > 10_000) {
+                    withContext(Dispatchers.Main) {
+                        if (cur === c && state.value?.phase == CallPhase.active) sendBye(c, "end", "timeout") { finish(CallOutcome.completed, "انقطع الاتصال") }
+                    }
+                    return@launch
+                }
+            }
         }
     }
 
@@ -269,6 +331,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         if (cur !== c || state.value?.phase != CallPhase.connecting) return
         update { it.copy(phase = CallPhase.active, connectedAt = System.currentTimeMillis()) }
         timer?.cancel()
+        startWatchdog(c)
         vibrate(40)
         val st = state.value ?: return
         if (st.cameraOn) tx?.goLive()
@@ -281,6 +344,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val st = state.value ?: return
         if (st.phase == CallPhase.ended) return
         timer?.cancel(); timer = null
+        watchdog?.cancel(); watchdog = null
         ring(false); ringNotifier?.invoke(null)
         audio?.stop(); audio = null
         tx?.close(); tx = null

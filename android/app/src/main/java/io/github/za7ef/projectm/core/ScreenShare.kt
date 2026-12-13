@@ -25,6 +25,8 @@ object ScreenWire {
     const val CHUNK = 1200
     const val MAX_UNIT = 1_500_000
     const val PLI = 1; const val STARTED = 2; const val STOPPED = 3; const val REPORT = 4
+    /** 2.8.2: relay bye (1 byte), the call is over */
+    const val BYE = 5
     /** 2.8: optional second byte of `started` (absent = screen, as sent by 2.6/2.7) */
     const val SRC_SCREEN = 1; const val SRC_CAMERA = 2
     const val CONFIG = 1; const val FRAME = 2

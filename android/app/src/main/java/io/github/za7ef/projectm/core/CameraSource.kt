@@ -64,6 +64,17 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
     @Volatile var live = false
     private var lastSent = 0L
     private val stM = FloatArray(16)
+    private var srcW = 1280; private var srcH = 720
+    private var frameNo = 0L
+    /** degrees the screen is turned away from its natural orientation, signed by lens facing (front +, back −) */
+    @Volatile private var extraRotation = 0
+
+    private fun displayDelta(): Int {
+        val rot = runCatching { ctx.display?.rotation }.getOrNull()
+            ?: runCatching { ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY).rotation }.getOrNull() ?: 0
+        val deg = when (rot) { Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0 }
+        return if (front) (360 - deg) % 360 else deg
+    }
 
     fun start(front: Boolean) = h.post {
         this.front = front
@@ -149,18 +160,22 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
     }
 
     /**
-     * Texture matrix: ST (buffer) · rotate by the sensor angle (raw sensor → upright, unmirrored) · optional mirror ·
-     * center crop to the output aspect. All about the texture center.
+     * Texture matrix. Camera2 already bakes the sensor orientation (and, for the front camera, a mirror) into the
+     * SurfaceTexture transform for the device's natural (portrait) orientation, so ST comes FIRST and no sensor
+     * rotation is added on top (1.6 added it again → image 90° sideways). Then, about the texture center:
+     * only the display-rotation difference when the screen is turned, the un-mirror for the sent front image
+     * (`unmirror`), and a center crop to the output aspect without stretching.
      */
-    private fun texMatrix(w: Int, hh: Int, mirror: Boolean): FloatArray {
-        val srcAspect = 720f / 1280f                // upright camera image (portrait)
+    private fun texMatrix(w: Int, hh: Int, unmirror: Boolean): FloatArray {
+        val upright = if (extraRotation % 180 == 0) srcW to srcH else srcH to srcW
+        val srcAspect = upright.second.toFloat() / upright.first.toFloat()   // the buffer is landscape; ST turns it portrait
         val outAspect = if (hh > 0) w.toFloat() / hh else srcAspect
         val sx = if (outAspect > srcAspect) 1f else outAspect / srcAspect
         val sy = if (outAspect > srcAspect) srcAspect / outAspect else 1f
         val a = FloatArray(16); Matrix.setIdentityM(a, 0)
         Matrix.translateM(a, 0, 0.5f, 0.5f, 0f)
-        Matrix.rotateM(a, 0, sensor.toFloat(), 0f, 0f, 1f)
-        if (mirror) Matrix.scaleM(a, 0, -1f, 1f, 1f)
+        if (extraRotation != 0) Matrix.rotateM(a, 0, extraRotation.toFloat(), 0f, 0f, 1f)
+        if (unmirror) Matrix.scaleM(a, 0, -1f, 1f, 1f)
         Matrix.scaleM(a, 0, sx, sy, 1f)
         Matrix.translateM(a, 0, -0.5f, -0.5f, 0f)
         val out = FloatArray(16); Matrix.multiplyMM(out, 0, stM, 0, a, 0)
@@ -184,15 +199,16 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
         EGL14.eglMakeCurrent(dpy, pbuf, pbuf, eglCtx)
         runCatching { s.updateTexImage() }.onFailure { return }
         s.getTransformMatrix(stM)
+        if (++frameNo % 30 == 1L) extraRotation = displayDelta()
         val ts = s.timestamp
         if (prevSurf != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(dpy, prevSurf, prevSurf, eglCtx)) {
-            render(prevW, prevH, texMatrix(prevW, prevH, front))
+            render(prevW, prevH, texMatrix(prevW, prevH, false))
             EGL14.eglSwapBuffers(dpy, prevSurf)
         }
         val now = System.nanoTime()
         if (live && now - lastSent >= 1_000_000_000L / FPS - 4_000_000L && EGL14.eglMakeCurrent(dpy, encSurf, encSurf, eglCtx)) {
             lastSent = now
-            render(outW, outH, texMatrix(outW, outH, false))
+            render(outW, outH, texMatrix(outW, outH, front))
             EGLExt.eglPresentationTimeANDROID(dpy, encSurf, ts)
             EGL14.eglSwapBuffers(dpy, encSurf)
         }
@@ -210,8 +226,10 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
         sensor = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         // largest 16:9 output ≤ 1280×720 for the SurfaceTexture
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val size = map?.getOutputSizes(SurfaceTexture::class.java)
-            ?.filter { it.width <= 1280 && it.height <= 720 && it.width * 9 == it.height * 16 }?.maxByOrNull { it.width }
+        val sizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width <= 1280 && it.height <= 1280 }
+        val size = sizes.filter { it.width * 9 == it.height * 16 }.maxByOrNull { it.width }
+            ?: sizes.minWithOrNull(compareBy<android.util.Size>({ Math.abs(it.width.toFloat() / it.height - 16f / 9f) }, { -it.width }))
+        srcW = maxOf(size?.width ?: 1280, size?.height ?: 720); srcH = minOf(size?.width ?: 1280, size?.height ?: 720)
         st?.setDefaultBufferSize(size?.width ?: 1280, size?.height ?: 720)
         val ranges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
         val fps: Range<Int>? = ranges.filter { it.upper in FPS..30 }.minWithOrNull(compareBy<Range<Int>>({ it.upper }, { -it.lower }))
