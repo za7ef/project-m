@@ -64,6 +64,11 @@ struct SettingsView: View {
                         Text("هذا الحساب أُنشئ دون كلمة مرور. عيّن كلمة مرور لتتمكن من تسجيل الدخول لاحقًا واستعادة جهات الاتصال والمحادثات.")
                     }
                 }
+                Section {
+                    NavigationLink { AppearanceSettingsView() } label: { Label("المظهر", systemImage: "paintpalette") }
+                    NavigationLink { PrivacySettingsView() } label: { Label("الخصوصية", systemImage: "hand.raised.fill") }
+                    NavigationLink { ChatsSettingsView() } label: { Label("المحادثات", systemImage: "bubble.left.and.bubble.right") }
+                }
                 Section("الأمان") {
                     Label("تشفير من طرف لطرف: X3DH + Double Ratchet", systemImage: "lock.fill")
                     Label("المفاتيح الخاصة محفوظة في سلسلة المفاتيح على هذا الجهاز فقط", systemImage: "key.fill")
@@ -86,6 +91,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("الإعدادات")
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .sheet(isPresented: $showPassword) { PasswordSheet(hasPassword: model.secrets?.vaultKey != nil) }
             .confirmationDialog("تسجيل الخروج؟", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("تسجيل الخروج", role: .destructive) { Task { await model.logout() } }

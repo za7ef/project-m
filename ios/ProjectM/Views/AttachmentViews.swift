@@ -27,7 +27,7 @@ struct AttachmentContent: View {
             }
             if !message.text.isEmpty {
                 Text(message.text).font(Theme.plex("Regular", 17))
-                    .foregroundStyle(message.outgoing ? .white : .primary)
+                    .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
                     .padding(.horizontal, 8).padding(.bottom, 4)
             }
         }
@@ -95,7 +95,7 @@ struct AttachmentContent: View {
                     .font(Theme.plex("Regular", 12)).opacity(0.75)
             }
         }
-        .foregroundStyle(message.outgoing ? .white : .primary)
+        .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
         .padding(6)
         .frame(maxWidth: 250, alignment: .leading)
         .contentShape(.rect)
@@ -140,7 +140,7 @@ struct VoiceNoteView: View {
             .frame(height: 28)
             Text(CallView.duration(a.duration ?? 0)).font(Theme.plex("Medium", 12)).monospacedDigit()
         }
-        .foregroundStyle(message.outgoing ? .white : .primary)
+        .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
         .padding(.horizontal, 4)
     }
 }

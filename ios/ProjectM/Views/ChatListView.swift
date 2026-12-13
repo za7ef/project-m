@@ -6,10 +6,13 @@ struct ChatListView: View {
     @State private var search = ""
     @State private var path: [String] = []
     @State private var showNew = false
+    @State private var showNewGroup = false
+    @State private var showNewList = false
+    @State private var confirmGroupDelete: String?
 
     var filtered: [Conversation] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return model.sortedChats.filter { q.isEmpty || ($0.peer.contains(q.hasPrefix("@") ? String(q.dropFirst()) : q) || model.displayName($0.peer).localizedCaseInsensitiveContains(q)) }
+        return model.sortedChats.filter { q.isEmpty || ($0.peer.contains(q.hasPrefix("@") ? String(q.dropFirst()) : q) || model.chatTitle($0.peer).localizedCaseInsensitiveContains(q)) }
     }
 
     var body: some View {
@@ -22,7 +25,7 @@ struct ChatListView: View {
                         .listRowSeparator(.hidden, edges: c.id == filtered.first?.id ? .top : [])
                         .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + 10 + 12 + 50 + 12 }
                         .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { withAnimation { model.deleteChat(c.peer) } } label: {
+                            Button(role: .destructive) { delete(c.peer) } label: {
                                 Label("حذف", systemImage: "trash")
                             }
                         }
@@ -37,9 +40,14 @@ struct ChatListView: View {
             }
             .searchable(text: $search, prompt: "بحث")
             .navigationTitle("الرسائل")
+            .scrollEdgeEffectStyle(.soft, for: .all)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "square.and.pencil") }
+                    Menu {
+                        Button("محادثة جديدة", systemImage: "bubble.left") { showNew = true }
+                        Button("مجموعة جديدة", systemImage: "person.3") { showNewGroup = true }
+                        Button("رسالة جماعية", systemImage: "megaphone") { showNewList = true }
+                    } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("محادثة جديدة")
                 }
                 ToolbarItem(placement: .topBarLeading) {
@@ -50,6 +58,21 @@ struct ChatListView: View {
                 }
             }
             .navigationDestination(for: String.self) { ChatView(peer: $0) }
+            .sheet(isPresented: $showNewGroup) {
+                NewGroupView { chat in showNewGroup = false; path.append(chat) }
+            }
+            .sheet(isPresented: $showNewList) {
+                NewListView { chat in showNewList = false; path.append(chat) }
+            }
+            .confirmationDialog("مغادرة المجموعة وحذف المحادثة؟", isPresented: Binding(get: { confirmGroupDelete != nil }, set: { if !$0 { confirmGroupDelete = nil } }),
+                                titleVisibility: .visible, presenting: confirmGroupDelete) { chat in
+                Button("مغادرة وحذف", role: .destructive) {
+                    Task {
+                        if let gid = ChatID.gid(chat) { await model.leaveGroup(gid) }
+                        model.deleteChat(chat)
+                    }
+                }
+            }
             .sheet(isPresented: $showNew) {
                 NewChatSheet { peer in
                     showNew = false
@@ -57,6 +80,13 @@ struct ChatListView: View {
                 }
             }
         }
+    }
+
+    /// A group we're still in has to be left first (otherwise it comes back on the next sync).
+    func delete(_ chat: String) {
+        if let gid = ChatID.gid(chat), !(model.groups[gid]?.left ?? true) { confirmGroupDelete = chat; return }
+        if let lid = ChatID.listId(chat) { withAnimation { model.deleteList(lid) }; return }
+        withAnimation { model.deleteChat(chat) }
     }
 }
 
@@ -66,21 +96,36 @@ struct ChatRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(conversation.unread > 0 ? Theme.accent : .clear).frame(width: 10, height: 10)
-            PeerAvatar(peer: conversation.peer)
-            VStack(alignment: .leading, spacing: 3) {
+            ChatAvatar(chat: conversation.peer, size: compact ? 40 : 50)
+            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
                 HStack(spacing: 6) {
-                    Text(model.displayName(conversation.peer)).font(Theme.plex("SemiBold", 17)).lineLimit(1)
+                    Text(model.chatTitle(conversation.peer)).font(Theme.plex("SemiBold", compact ? 16 : 17)).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(conversation.lastDate == .distantPast ? "" : Self.stamp(conversation.lastDate))
                         .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
                 }
-                Text(conversation.messages.last?.preview ?? " ")
-                    .font(Theme.plex("Regular", 15)).foregroundStyle(.secondary).lineLimit(2)
+                if model.isTyping(conversation.peer) {
+                    Text(model.typingNames(conversation.peer)).font(Theme.plex("Regular", 15)).foregroundStyle(Theme.accent).lineLimit(1)
+                } else if model.settings.showPreview {
+                    Text(previewLine).font(Theme.plex("Regular", 15)).foregroundStyle(.secondary).lineLimit(compact ? 1 : 2)
+                }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, compact ? 1 : 4)
+    }
+
+    var compact: Bool { model.settings.density == .compact }
+
+    /// Groups: «الاسم: الرسالة».
+    var previewLine: String {
+        guard let m = conversation.messages.last else { return " " }
+        if ChatID.gid(conversation.peer) != nil, m.system != true, m.deleted != true {
+            let who = m.outgoing ? "أنت" : m.sender.map(model.displayName) ?? ""
+            if !who.isEmpty { return who + ": " + m.preview }
+        }
+        return m.preview
     }
 
     /// iMessage style: today → time, yesterday → «أمس», this week → weekday, older → date.

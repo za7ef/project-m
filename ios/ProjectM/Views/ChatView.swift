@@ -22,6 +22,14 @@ struct ChatView: View {
     @State private var startingRecord = false
     @State private var locator = OneShotLocation()
     @AppStorage("sendOriginalMedia") private var sendOriginal = false
+    // 2.4
+    @State private var editing: ChatMessage?
+    @State private var deleting: ChatMessage?
+    @State private var showGroupInfo = false
+    @State private var showListInfo = false
+    var gid: String? { ChatID.gid(peer) }
+    var listId: String? { ChatID.listId(peer) }
+    var isDirect: Bool { ChatID.isDirect(peer) }
 
     static let reactions = ["❤️", "👍", "👎", "😂", "‼️", "❓"]
 
@@ -37,7 +45,11 @@ struct ChatView: View {
                 ToolbarItem(placement: .topBarTrailing) { callButton }
                 ToolbarItem(placement: .principal) { headerButton }
             }
-            .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer) }
+            .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer).scrollEdgeEffectStyle(.soft, for: .all) }
+            .sheet(isPresented: $showGroupInfo) { if let gid { GroupInfoView(gid: gid).scrollEdgeEffectStyle(.soft, for: .all) } }
+            .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
+            .background { ChatWallpaper(chat: peer).ignoresSafeArea() }
+            .modifier(DeleteDialog(message: $deleting, chat: peer))
             .modifier(attachmentPickers)
             .onAppear { model.open(peer: peer) }
             .onDisappear { model.activePeer = nil }
@@ -75,10 +87,11 @@ struct ChatView: View {
         return LazyVStack(spacing: 4) {
             // only in a new/empty chat; gone once the first message is sent or received
             if messages.isEmpty { encryptionCapsule }
-            if conversation.keyChanged { KeyChangedCard(peer: peer) }
+            if conversation.keyChanged && isDirect { KeyChangedCard(peer: peer) }
             ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
                 messageRow(i, m, messages: messages, lastOutgoing: lastOutgoing)
             }
+            if model.isTyping(peer) { TypingBubble(label: gid == nil ? nil : model.typingNames(peer)).id("typing") }
         }
         .padding(.horizontal, 12)
         .animation(.smooth(duration: 0.3), value: messages.count)
@@ -90,11 +103,13 @@ struct ChatView: View {
             Text(m.date.formatted(date: .abbreviated, time: .shortened))
                 .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
         }
-        let last = i == messages.count - 1 || messages[i + 1].outgoing != m.outgoing
-        BubbleRow(message: m, tail: last, peer: peer)
+        let last = i == messages.count - 1 || messages[i + 1].outgoing != m.outgoing || messages[i + 1].sender != m.sender
+        let first = i == 0 || messages[i - 1].outgoing != m.outgoing || messages[i - 1].sender != m.sender || messages[i - 1].system == true
+        BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
+                  onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 })
             .id(m.id)
             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-        if m.outgoing && i == lastOutgoing {
+        if m.outgoing && (i == lastOutgoing || listId != nil) && m.system != true {
             StatusLine(message: m, peer: peer)
         }
     }
@@ -108,19 +123,34 @@ struct ChatView: View {
         .padding(.horizontal, 12).padding(.vertical, 5)
         .glassEffect(.regular, in: .capsule)
         .padding(.vertical, 12)
-        .onTapGesture { showSafety = true }
+        .onTapGesture { openInfo() }
+    }
+
+    func openInfo() {
+        if gid != nil { showGroupInfo = true } else if listId != nil { showListInfo = true } else { showSafety = true }
     }
 
     /// Composer for contacts. Uses the cached contacts list, so being offline never hides it.
     @ViewBuilder var bottomBar: some View {
-        if model.isContact(peer) || !model.contactsKnown {
+        if !isDirect || model.isContact(peer) || !model.contactsKnown {
             VStack(spacing: 6) {
                 if !model.connected { offlineBanner }
-                inputBar
+                if let editing { EditingBar(message: editing) { self.editing = nil; draft = "" } }
+                if gid != nil { MentionSuggestions(chat: peer, draft: $draft) }
+                if model.canSend(in: peer) { inputBar } else { groupLockedBar }
             }
         } else {
             notContactBar
         }
+    }
+
+    var groupLockedBar: some View {
+        let left = gid.flatMap { model.groups[$0] }?.left ?? true
+        return Label(left ? "لم تعد عضوًا في هذه المجموعة." : "الإرسال في هذه المجموعة للمشرفين فقط.", systemImage: left ? "person.crop.circle.badge.xmark" : "megaphone")
+            .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
+            .padding(14)
+            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     var offlineBanner: some View {
@@ -134,7 +164,7 @@ struct ChatView: View {
     }
 
     @ViewBuilder var callButton: some View {
-        if model.isContact(peer) {
+        if isDirect && model.isContact(peer) {
             Button { model.startCall(to: peer) } label: { Image(systemName: "phone.fill") }
                 .accessibilityLabel("اتصال صوتي")
                 .disabled(model.call != nil || !model.connected)
@@ -142,13 +172,16 @@ struct ChatView: View {
     }
 
     var headerButton: some View {
-        Button { showSafety = true } label: {
-            VStack(spacing: 1) {
-                PeerAvatar(peer: peer, size: 36)
-                Text(model.displayName(peer)).font(Theme.plex("Medium", 12)).foregroundStyle(.primary).lineLimit(1)
-                Text("@" + peer).font(Theme.plex("Regular", 10)).foregroundStyle(.secondary).lineLimit(1)
+        Button { openInfo() } label: {
+            HStack(spacing: 8) {
+                ChatAvatar(chat: peer, size: 30)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.chatTitle(peer)).font(Theme.plex("SemiBold", 14)).foregroundStyle(.primary).lineLimit(1)
+                    Text(model.chatSubtitle(peer)).font(Theme.plex("Regular", 11))
+                        .foregroundStyle(model.isTyping(peer) ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(HierarchicalShapeStyle.secondary)).lineLimit(1)
+                }
             }
-            .accessibilityLabel("الملف الشخصي لـ \(model.displayName(peer))")
+            .accessibilityLabel("معلومات \(model.chatTitle(peer))")
         }
     }
 
@@ -193,21 +226,14 @@ struct ChatView: View {
                     RecordingStrip(recorder: recorder, cancelling: cancelRecording)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 } else {
-                    TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .focused($focused)
+                    composerField
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 16).padding(.vertical, 11)
                 }
                 ZStack {
                     // send (when there is text)
-                    Button {
-                        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !text.isEmpty else { return }
-                        draft = ""
-                        Task { await model.send(text, to: peer) }
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
+                    Button { submit() } label: {
+                        Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill")
                             .font(.system(size: 30))
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, Theme.accent)
@@ -245,6 +271,35 @@ struct ChatView: View {
             .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
+    }
+
+    @ViewBuilder var composerField: some View {
+        if model.settings.enterToSend {
+            // Settings → المحادثات → «الإرسال بزر الإدخال»: return sends
+            TextField("رسالة مشفّرة", text: $draft)
+                .submitLabel(.send)
+                .onSubmit { submit() }
+                .focused($focused)
+                .onChange(of: draft) { _, t in if !t.isEmpty { model.userTyping(in: peer) } }
+        } else {
+            TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($focused)
+                .onChange(of: draft) { _, t in if !t.isEmpty { model.userTyping(in: peer) } }
+        }
+    }
+
+    func submit() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        draft = ""
+        if let e = editing {
+            editing = nil
+            Task { await model.edit(cid: e.id, chat: peer, text: text) }
+        } else {
+            Task { await model.send(text, to: peer) }
+        }
+        if model.settings.enterToSend { focused = true }
     }
 
     func finishRecording() {
@@ -407,23 +462,59 @@ struct BubbleRow: View {
     let message: ChatMessage
     let tail: Bool
     let peer: String
+    var showSender = false
+    var onEdit: (ChatMessage) -> Void = { _ in }
+    var onDelete: (ChatMessage) -> Void = { _ in }
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
+
+    var fill: Color { message.outgoing ? model.settings.sentColor.color : model.settings.receivedFill(scheme) }
+    var textColor: Color { message.outgoing ? model.settings.sentColor.textColor : model.settings.receivedText(scheme) }
 
     /// Screen side of the tail: the bubble's outer edge. In RTL sent bubbles sit on the left, received on the right.
     var tailOnRight: Bool { (direction == .rightToLeft) != message.outgoing }
 
     @ViewBuilder var content: some View {
-        if message.attachment != nil {
-            AttachmentContent(message: message, peer: peer).padding(4)
-        } else {
-            Text(message.text)
-                .font(Theme.plex("Regular", 17))
-                .foregroundStyle(message.outgoing ? .white : .primary)
-                .padding(.horizontal, 14).padding(.vertical, 9)
+        VStack(alignment: .leading, spacing: 2) {
+            if showSender, let s = message.sender {
+                Text(model.displayName(s)).font(Theme.plex("SemiBold", 12))
+                    .foregroundStyle(Theme.avatarGradients[abs(s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Theme.avatarGradients.count][1])
+                    .padding(.horizontal, 14).padding(.top, 7)
+            }
+            if message.deleted == true {
+                Label("تم حذف هذه الرسالة", systemImage: "nosign")
+                    .font(Theme.plex("Regular", model.settings.textSize - 2)).italic()
+                    .foregroundStyle(textColor.opacity(0.75))
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+            } else if message.attachment != nil {
+                AttachmentContent(message: message, peer: peer).padding(4)
+            } else {
+                Text(MentionText.render(message.text, members: model.mentionables(peer), me: model.me, color: textColor))
+                    .font(Theme.plex("Regular", model.settings.textSize))
+                    .foregroundStyle(textColor)
+                    .padding(.horizontal, 14).padding(.top, showSender ? 0 : 9).padding(.bottom, message.edited == true ? 2 : 9)
+            }
+            if message.edited == true && message.deleted != true {
+                Text("مُعدّلة").font(Theme.plex("Regular", 11)).foregroundStyle(textColor.opacity(0.7))
+                    .padding(.horizontal, 14).padding(.bottom, 7)
+            }
         }
     }
 
     var body: some View {
+        if message.system == true {
+            Text(message.text)
+                .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .glassEffect(.regular, in: .capsule)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+        } else {
+            bubble
+        }
+    }
+
+    var bubble: some View {
         HStack {
             // RTL: the first child sits on the right. Sent messages go on the left, as in iOS Arabic.
             if message.outgoing { Spacer(minLength: 60) }
@@ -432,7 +523,7 @@ struct BubbleRow: View {
                 .padding(tailOnRight == (direction == .rightToLeft) ? .leading : .trailing, BubbleShape.tailWidth)  // padding edges follow RTL; the tail side is in screen space
                 .background {
                     BubbleShape(tail: tail, tailOnRight: tailOnRight)
-                        .fill(message.outgoing ? AnyShapeStyle(Theme.accent.gradient) : AnyShapeStyle(Color(.secondarySystemFill)))
+                        .fill(message.outgoing ? AnyShapeStyle(fill.gradient) : AnyShapeStyle(fill))
                         .flipsForRightToLeftLayoutDirection(false)
                 }
                 .overlay(alignment: message.outgoing ? .topLeading : .topTrailing) {
@@ -443,20 +534,7 @@ struct BubbleRow: View {
                             .transition(.scale)
                     }
                 }
-                .contextMenu {
-                    ControlGroup {
-                        ForEach(ChatView.reactions, id: \.self) { e in
-                            Button(e) { Task { await model.react(message.reaction == e ? nil : e, to: message.id, peer: peer) } }
-                        }
-                    }
-                    if !message.text.isEmpty {
-                        Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
-                    }
-                    if let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
-                    if message.status == .failed {
-                        Button("إعادة الإرسال", systemImage: "arrow.clockwise") { Task { await model.retry(cid: message.id, to: peer) } }
-                    }
-                }
+                .contextMenu { if message.deleted != true { menu } else { deleteOnly } }
                 .opacity(message.status == .sending || message.status == .queued ? 0.7 : 1)
             if !message.outgoing { Spacer(minLength: 60) }
         }
@@ -464,24 +542,68 @@ struct BubbleRow: View {
         .padding(.top, message.reaction == nil ? 0 : 12)
         .padding(.bottom, tail ? 6 : 0)
     }
+
+    @ViewBuilder var deleteOnly: some View {
+        Button("حذف", systemImage: "trash", role: .destructive) { onDelete(message) }
+    }
+
+    @ViewBuilder var menu: some View {
+        ControlGroup {
+            ForEach(ChatView.reactions, id: \.self) { e in
+                Button(e) { Task { await model.react(message.reaction == e ? nil : e, to: message.id, peer: peer) } }
+            }
+        }
+        if !message.text.isEmpty {
+            Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+        }
+        if let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
+        if message.status == .failed {
+            Button("إعادة الإرسال", systemImage: "arrow.clockwise") { Task { await model.retry(cid: message.id, to: peer) } }
+        }
+        if model.canEdit(message) {
+            Button("تعديل", systemImage: "pencil") { onEdit(message) }
+        }
+        Button("حذف", systemImage: "trash", role: .destructive) { onDelete(message) }
+    }
 }
 
 struct StatusLine: View {
+    @Environment(AppModel.self) private var model
     let message: ChatMessage
     let peer: String
+    @State private var showReaders = false
+
+    /// Groups: «قرأها ٣» (tap for names). Lists: «أُرسلت إلى ٥ · قرأها ٢». Read receipts off: no «تمت القراءة».
+    var multi: String? {
+        let read = message.readBy?.count ?? 0
+        if ChatID.listId(peer) != nil, message.status != .sending, message.status != .queued, message.status != .failed {
+            let sent = "أُرسلت إلى \(message.sentTo ?? 0)"
+            return model.settings.readReceipts && read > 0 ? sent + " · قرأها \(read)" : sent
+        }
+        if ChatID.gid(peer) != nil, message.status == .sent || message.status == .read {
+            return model.settings.readReceipts && read > 0 ? "قرأها \(read)" : "تم الإرسال"
+        }
+        return nil
+    }
+
     var body: some View {
         HStack {
             Group {
-                switch message.status {
+                if let multi {
+                    Button(multi) { if (message.readBy?.count ?? 0) > 0 { showReaders = true } }.buttonStyle(.plain)
+                } else if message.status == .read && !model.settings.readReceipts {
+                    Text("تم الإرسال")
+                } else { switch message.status {
                 case .sending: Text("جارٍ الإرسال…")
                 case .queued: Text("بانتظار الاتصال")
                 case .sent: Text("تم الإرسال")
                 case .read: Text("تمت القراءة")
                 case .failed: Text("لم يتم الإرسال — اضغط مطولًا لإعادة المحاولة").foregroundStyle(.red)
                 case .received: EmptyView()
-                }
+                } }
             }
             .font(Theme.plex("Medium", 11)).foregroundStyle(.secondary)
+            .popover(isPresented: $showReaders) { ReadersList(users: message.readBy ?? []).presentationCompactAdaptation(.popover) }
             Spacer()
         }
         .environment(\.layoutDirection, .leftToRight)
