@@ -581,3 +581,29 @@ test("2.5 statuses: audience only, contacts only, delete, revoke on remove, expi
   expect((await fetch(base + "/v1/statuses/" + r2.id, { method: "DELETE", headers: { authorization: "Bearer " + ts[0] } })).status).toBe(200);
   expect((await get(ts[2], r2.id)).status).toBe(404);
 });
+
+test("2.8 presence: contacts only, online/last seen, reciprocal hiding", async () => {
+  const tP = "p".repeat(43), tQ = "q".repeat(43), tR = "r".repeat(43);
+  await reg("pres_p", tP); await reg("pres_q", tQ); await reg("pres_r", tR);
+  const rq = (tok: string, action: string, u: string) => fetch(base + "/v1/contacts/" + action, { method: "POST", headers: { authorization: "Bearer " + tok }, body: JSON.stringify({ username: u }) });
+  await rq(tP, "request", "pres_q"); await rq(tQ, "accept", "pres_p");
+  const p = await ws(tP); await p.next("hello");
+  // a stranger gets nothing
+  p.sock.send(JSON.stringify({ t: "presence", sub: "pres_r" }));
+  p.sock.send(JSON.stringify({ t: "presence", sub: "pres_q" }));
+  const first = await p.next("presence");
+  expect(first).toEqual({ t: "presence", user: "pres_q", online: false, lastSeen: null });
+  const q = await ws(tQ); await q.next("hello");
+  expect((await p.next("presence")).online).toBe(true);
+  q.sock.close();
+  const off = await p.next("presence");
+  expect(off.online).toBe(false);
+  expect(typeof off.lastSeen).toBe("number");
+  // P hides: P can't see Q either
+  p.sock.send(JSON.stringify({ t: "presence_cfg", hidden: true }));
+  expect((await p.next("presence")).hidden).toBe(true);
+  p.sock.send(JSON.stringify({ t: "presence_cfg", hidden: false }));
+  expect((await p.next("presence")).online).toBe(false);
+  p.sock.close();
+});
+
