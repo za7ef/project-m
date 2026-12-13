@@ -1,0 +1,5 @@
+ios/ProjectM.xcodeproj/
+ios/build/
+server/data/
+*.db*
+.DS_Store
