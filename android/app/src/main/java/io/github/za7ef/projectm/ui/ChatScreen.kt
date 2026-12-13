@@ -83,6 +83,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var showSafety by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    val startCall = rememberCallStarter(core)
     val groups by core.groups.collectAsStateWithLifecycle()
     val lists by core.lists.collectAsStateWithLifecycle()
     val direct = ChatID.isDirect(peer)
@@ -223,7 +224,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         }
     }, overlay = {
         ChatHeader(core, peer, connected, groups.hashCode() + lists.hashCode(), back, onInfo = { if (direct) showSafety = true else showInfo = true },
-            onCall = { Toast.makeText(ctx, "المكالمات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() })
+            onCall = { startCall(peer) })
     })
 
     if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })

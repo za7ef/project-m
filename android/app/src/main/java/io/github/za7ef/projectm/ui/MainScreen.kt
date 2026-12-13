@@ -78,7 +78,7 @@ private fun Tabs(core: Core, tab: Tab, select: (Tab) -> Unit, update: UpdateInfo
             when (t) {
                 Tab.chats -> ChatListScreen(core, update, compose = { select(Tab.contacts) }, open = open)
                 Tab.contacts -> ContactsScreen(core, open)
-                Tab.calls -> ComingSoon(Tab.calls.title, "المكالمات الصوتية المشفّرة قادمة في إصدار أندرويد قريب.")
+                Tab.calls -> CallsScreen(core)
                 Tab.updates -> UpdatesScreen(core)
                 Tab.settings -> SettingsScreen(core, update)
             }
@@ -86,8 +86,9 @@ private fun Tabs(core: Core, tab: Tab, select: (Tab) -> Unit, update: UpdateInfo
     }, overlay = {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             val statuses by core.statuses.collectAsStateWithLifecycle()
+            val callLog by core.calls.log.collectAsStateWithLifecycle()
             val unseen = remember(statuses, contacts) { core.statusOwners(false).count { core.hasUnseenStatus(it) } }
-            val badges = mapOf(Tab.chats to chats.values.sumOf { it.unread }, Tab.contacts to contacts.incoming.size, Tab.updates to unseen)
+            val badges = mapOf(Tab.chats to chats.values.sumOf { it.unread }, Tab.contacts to contacts.incoming.size, Tab.updates to unseen, Tab.calls to callLog.let { core.calls.unseenMissed })
             GlassTabBar(tab, badges, select)
         }
     })

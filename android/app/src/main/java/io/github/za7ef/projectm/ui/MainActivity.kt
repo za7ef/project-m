@@ -35,7 +35,10 @@ class MainActivity : ComponentActivity() {
                         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
-                if (signedIn) MainScreen(core, pendingChat) else AuthScreen(core)
+                if (signedIn) androidx.compose.foundation.layout.Box {
+                    MainScreen(core, pendingChat)
+                    CallOverlay(core)
+                } else AuthScreen(core)
             }
         }
     }
