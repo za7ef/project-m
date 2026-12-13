@@ -19,9 +19,6 @@ struct SettingsView: View {
                             }
                         }.padding(.vertical, 6)
                     }
-                    Section("الخادم") {
-                        Text(s.serverURL).font(.system(.footnote, design: .monospaced)).environment(\.layoutDirection, .leftToRight)
-                    }
                 }
                 Section("الأمان") {
                     Label("تشفير من طرف لطرف: X3DH + Double Ratchet", systemImage: "lock.fill")

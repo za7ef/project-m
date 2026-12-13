@@ -4,13 +4,12 @@ import UIKit
 
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
-    @State private var server = ""
     @State private var username = ""
     @State private var busy = false
     @State private var accepted = false
 
     var valid: Bool {
-        username.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil && server.count > 8 && accepted
+        username.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil && accepted
     }
 
     var body: some View {
@@ -26,7 +25,6 @@ struct OnboardingView: View {
                         .multilineTextAlignment(.center).foregroundStyle(.secondary)
 
                     VStack(spacing: 12) {
-                        field("عنوان الخادم", text: $server, placeholder: "https://example.sslip.io", keyboard: .URL)
                         field("اسم المستخدم", text: $username, placeholder: "a-z 0-9 _", keyboard: .asciiCapable)
                     }
                     HStack(spacing: 16) {
@@ -40,7 +38,7 @@ struct OnboardingView: View {
                     }
                     Button {
                         busy = true
-                        Task { await model.register(server: server, username: username); busy = false }
+                        Task { await model.register(username: username); busy = false }
                     } label: {
                         Group { if busy { ProgressView() } else { Text("إنشاء الحساب").font(Theme.plex("SemiBold", 17)) } }
                             .frame(maxWidth: .infinity, minHeight: 30)
