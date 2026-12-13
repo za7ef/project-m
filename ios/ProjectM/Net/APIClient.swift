@@ -18,6 +18,10 @@ struct APIError: Error, LocalizedError {
         case "too_large": return "الملف أكبر من الحد المسموح (100 ميجابايت)."
         case "quota": return "امتلأت مساحة المرفقات المعلّقة (1 جيجابايت). انتظر حتى يستلمها الطرف الآخر."
         case "blob_gone": return "لم يعد الملف متاحًا على الخادم."
+        case "not_member": return "لست عضوًا في هذه المجموعة."
+        case "not_admin": return "هذا الإجراء للمشرفين فقط."
+        case "admins_only": return "الإرسال في هذه المجموعة للمشرفين فقط."
+        case "too_many_members": return "الحد الأقصى 256 عضوًا."
         default: return "تعذّر الاتصال بالخادم (\(code))."
         }
     }
@@ -62,9 +66,10 @@ final class APIClient {
     }
 
     /// Raw upload/download for encrypted attachments (long timeouts, ciphertext only).
-    func uploadBlob(_ data: Data, to recipients: [String]) async throws -> String {
+    func uploadBlob(_ data: Data, to recipients: [String], gid: String? = nil) async throws -> String {
         var comps = URLComponents(url: base.appendingPathComponent("v1/blobs"), resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "to", value: recipients.joined(separator: ","))]
+        if let gid { comps.queryItems?.append(URLQueryItem(name: "gid", value: gid)) }
         var req = URLRequest(url: comps.url!, timeoutInterval: 600)
         req.httpMethod = "PUT"
         req.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
