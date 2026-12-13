@@ -68,14 +68,14 @@ struct BackupPayload: Codable {
     var myProfile: Profile? = nil
 }
 
-struct ContactsState: Equatable {
+struct ContactsState: Equatable, Codable {
     var contacts: [String] = []
     var incoming: [String] = []
     var outgoing: [String] = []
     var blocked: [String] = []
 }
 
-enum ChatStatus: String, Codable { case sending, sent, failed, received, read }
+enum ChatStatus: String, Codable { case sending, sent, failed, received, read, queued }   // queued: waiting for the connection
 
 struct ChatMessage: Codable, Identifiable, Equatable {
     var id: String                 // cid: shared between both sides
@@ -184,7 +184,23 @@ enum LocalStore {
         var rv = URLResourceValues(); rv.isExcludedFromBackup = true; try? url.setResourceValues(rv)
     }
 
+    // cached contacts list, so an offline launch still knows who is a contact
+    static var contactsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("contacts.json") }
+
+    static func loadContacts() -> ContactsState? {
+        guard let d = try? Data(contentsOf: contactsURL) else { return nil }
+        return try? JSONDecoder().decode(ContactsState.self, from: d)
+    }
+
+    static func saveContacts(_ c: ContactsState) {
+        guard let d = try? JSONEncoder().encode(c) else { return }
+        var url = contactsURL
+        try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var rv = URLResourceValues(); rv.isExcludedFromBackup = true; try? url.setResourceValues(rv)
+    }
+
     static func wipe() {
+        try? FileManager.default.removeItem(at: contactsURL)
         try? FileManager.default.removeItem(at: profilesURL)
         Keychain.delete(account: "secrets")
         try? FileManager.default.removeItem(at: chatsURL)

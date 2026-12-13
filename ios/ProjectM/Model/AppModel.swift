@@ -1,6 +1,7 @@
 // Copyright © 2026 za7ef
 import CryptoKit
 import Foundation
+import Network
 import Observation
 import UIKit
 
@@ -15,7 +16,10 @@ final class AppModel {
     var connected = false
     var lastError: String?
     var update: UpdateInfo?
-    var contacts = ContactsState()
+    var contacts = LocalStore.loadContacts() ?? ContactsState()
+    /// true once a contacts list exists (cached or fetched); before that the composer is never hidden
+    var contactsKnown = LocalStore.loadContacts() != nil
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
     var backupStatus: String?
 
     var api: APIClient?
@@ -56,6 +60,31 @@ final class AppModel {
         secrets = LocalStore.loadSecrets()
         callKit.model = self
         if let s = secrets, let url = URL(string: s.serverURL) { api = APIClient(base: url, token: s.token) }
+        startPathMonitor()
+    }
+
+    /// Reconnect as soon as the network comes back (Wi-Fi/cellular switch, airplane mode off).
+    private func startPathMonitor() {
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in
+                guard let self, self.isRegistered, !self.stopped, self.socket == nil else { return }
+                self.reconnectDelay = 1
+                self.connect()
+            }
+        }
+        m.start(queue: DispatchQueue(label: "pm.path"))
+        pathMonitor = m
+    }
+
+    /// Sends everything that waited for the connection, oldest first.
+    func flushQueued() async {
+        let pending = chats.values.flatMap { c in c.messages.filter { $0.outgoing && ($0.status == .queued || $0.status == .sending) }.map { (c.peer, $0) } }
+            .sorted { $0.1.date < $1.1.date }
+        for (peer, m) in pending where connected {
+            await retry(cid: m.id, to: peer)
+        }
     }
 
     // MARK: persistence
@@ -240,6 +269,7 @@ final class AppModel {
         profiles = [:]
         contactsLoaded = false
         contacts = ContactsState()
+        contactsKnown = false
         api = nil
     }
 
@@ -435,6 +465,8 @@ final class AppModel {
         let before = Set(contacts.contacts)
         contacts = ContactsState(contacts: names("contacts"), incoming: names("incoming"),
                                  outgoing: names("outgoing"), blocked: names("blocked"))
+        contactsKnown = true
+        LocalStore.saveContacts(contacts)
         await contactsChanged(added: Set(contacts.contacts).subtracting(before), removed: before.subtracting(contacts.contacts),
                               initial: !contactsLoaded)
         contactsLoaded = true
@@ -550,7 +582,9 @@ final class AppModel {
               let t = obj["t"] as? String else { return }
         switch t {
         case "msg": handleMessage(obj)
-        case "hello": await refreshContacts()
+        case "hello":
+            await refreshContacts()
+            await flushQueued()
         case "contact":
             if obj["event"] as? String == "renamed", let old = obj["old"] as? String, let new = obj["username"] as? String {
                 migratePeer(from: old, to: new)
@@ -704,7 +738,12 @@ final class AppModel {
     private func deliver(cid: String, to peer: String) async {
         guard let text = chats[peer]?.messages.first(where: { $0.id == cid })?.text else { return }
         var status = ChatStatus.sent
-        do { try await encryptAndSend(peer: peer, payload: ["kind": "text", "text": text, "cid": cid, "v": 1]) } catch { status = .failed }
+        if !connected {
+            status = .queued   // sent automatically on reconnect
+        } else {
+            do { try await encryptAndSend(peer: peer, payload: ["kind": "text", "text": text, "cid": cid, "v": 1]) }
+            catch { status = connected ? .failed : .queued }
+        }
         // never downgrade: a read receipt can arrive before this await returns
         if let i = chats[peer]?.messages.firstIndex(where: { $0.id == cid }), chats[peer]?.messages[i].status != .read {
             chats[peer]?.messages[i].status = status
