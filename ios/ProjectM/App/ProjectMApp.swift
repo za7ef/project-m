@@ -1,0 +1,111 @@
+// Copyright © 2026 za7ef
+import SwiftUI
+
+@main
+struct ProjectMApp: App {
+    @State private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                if model.isRegistered { RootView() } else { OnboardingView() }
+            }
+            .environment(model)
+            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.locale, Locale(identifier: "ar"))
+            .font(Theme.body)
+            .tint(Theme.accent)
+            .task { await model.checkForUpdate() }
+            .onChange(of: phase) { _, p in
+                guard model.isRegistered else { return }
+                if p == .active { model.connect() } else if p == .background { model.disconnect() }
+            }
+        }
+    }
+}
+
+enum Theme {
+    static let accent = Color(red: 0.04, green: 0.52, blue: 1.0)
+    // System font (SF Arabic): Apple's own typeface, no third-party font files.
+    static let body = Font.body
+    static func plex(_ weight: String, _ size: CGFloat, _ style: Font.TextStyle = .body) -> Font {
+        let w: Font.Weight = ["Bold": .bold, "SemiBold": .semibold, "Medium": .medium][weight] ?? .regular
+        return .system(size: size, weight: w)
+    }
+    static let avatarGradients: [[Color]] = [
+        [Color(red: 1, green: 0.62, blue: 0.42), Color(red: 1, green: 0.37, blue: 0.38)],
+        [Color(red: 0.48, green: 0.84, blue: 0.66), Color(red: 0.18, green: 0.71, blue: 0.49)],
+        [Color(red: 0.62, green: 0.66, blue: 1), Color(red: 0.36, green: 0.42, blue: 1)],
+        [Color(red: 1, green: 0.83, blue: 0.42), Color(red: 1, green: 0.69, blue: 0)],
+        [Color(red: 0.85, green: 0.6, blue: 1), Color(red: 0.62, green: 0.32, blue: 0.95)],
+    ]
+}
+
+struct Avatar: View {
+    let name: String
+    var size: CGFloat = 50
+    var body: some View {
+        let g = Theme.avatarGradients[abs(name.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Theme.avatarGradients.count]
+        Circle()
+            .fill(LinearGradient(colors: g, startPoint: .top, endPoint: .bottom))
+            .frame(width: size, height: size)
+            .overlay(Text(String(name.prefix(1)).uppercased()).font(Theme.plex("SemiBold", size * 0.4)).foregroundStyle(.white))
+    }
+}
+
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        TabView {
+            Tab("الرسائل", systemImage: "message.fill") { ChatListView() }
+            Tab("المكالمات", systemImage: "phone.fill") {
+                ComingSoonView(title: "المكالمات", icon: "phone.fill", text: "المكالمات الصوتية والمرئية المشفّرة قادمة في إصدار لاحق.")
+            }
+            Tab("الألعاب", systemImage: "gamecontroller.fill") {
+                ComingSoonView(title: "الألعاب", icon: "gamecontroller.fill", text: "الألعاب الجماعية قادمة في إصدار لاحق.")
+            }
+            Tab("الإعدادات", systemImage: "gearshape.fill") { SettingsView() }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .top) { UpdateBanner() }
+    }
+}
+
+struct ComingSoonView: View {
+    let title: String, icon: String, text: String
+    var body: some View {
+        NavigationStack {
+            ContentUnavailableView {
+                Label(title, systemImage: icon)
+            } description: { Text(text) }
+            .navigationTitle(title)
+        }
+    }
+}
+
+struct UpdateBanner: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        if let u = model.update {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("تحديث جديد متوفر").font(Theme.plex("SemiBold", 17))
+                Text("الإصدار \(u.version) (Build \(u.build))").font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
+                if !u.notes.isEmpty {
+                    Text("ما الجديد: " + u.notes).font(Theme.plex("Regular", 14)).lineLimit(4)
+                }
+                GlassEffectContainer {
+                    HStack {
+                        Button("لاحقًا") { withAnimation(.smooth) { model.update = nil } }.buttonStyle(.glass)
+                        Button("تحديث") { openURL(u.url) }.buttonStyle(.glassProminent)
+                    }
+                }
+            }
+            .padding(18)
+            .glassEffect(.regular, in: .rect(cornerRadius: 26))
+            .padding()
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
