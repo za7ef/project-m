@@ -65,6 +65,70 @@ test("auth required", async () => {
   expect((await fetch(base + "/v1/keys/bob")).status).toBe(401);
 });
 
+const post = (tok: string, path: string, username: string) =>
+  fetch(base + "/v1/contacts/" + path, { method: "POST", headers: { authorization: "Bearer " + tok }, body: JSON.stringify({ username }) });
+const list = async (tok: string) => (await fetch(base + "/v1/contacts", { headers: { authorization: "Bearer " + tok } })).json();
+const tokC = "c".repeat(43);
+
+test("strangers cannot fetch keys or message", async () => {
+  const h = { authorization: "Bearer " + tokA };
+  expect((await fetch(base + "/v1/keys/bob", { headers: h })).status).toBe(403);
+  const a = await ws(tokA);
+  await a.next("hello");
+  a.sock.send(JSON.stringify({ t: "send", ref: "s1", to: "bob", type: 3, body: b64("x") }));
+  expect((await a.next("error")).error).toBe("not_contact");
+  a.sock.send(JSON.stringify({ t: "relay", ref: "s2", to: "bob", kind: "call", body: b64("x") }));
+  expect((await a.next("error")).error).toBe("not_contact");
+  a.sock.close();
+  expect(srv.store.pendingCount("bob")).toBe(0);
+});
+
+test("request, live event, accept", async () => {
+  const b = await ws(tokB);
+  await b.next("hello");
+  expect((await (await post(tokA, "request", "Bob")).json()).state).toBe("pending");
+  const ev = await b.next("contact");
+  expect(ev).toEqual({ t: "contact", event: "request", username: "alice" });
+  expect((await list(tokA)).outgoing.map((x: any) => x.username)).toEqual(["bob"]);
+  expect((await list(tokB)).incoming.map((x: any) => x.username)).toEqual(["alice"]);
+  expect((await post(tokB, "accept", "alice")).status).toBe(200);
+  expect((await list(tokA)).contacts.map((x: any) => x.username)).toEqual(["bob"]);
+  expect((await list(tokB)).contacts.map((x: any) => x.username)).toEqual(["alice"]);
+  expect((await list(tokA)).outgoing).toEqual([]);
+  b.sock.close();
+  expect((await post(tokA, "accept", "bob")).status).toBe(404); // لا يوجد طلب
+  expect((await post(tokA, "request", "alice")).status).toBe(400); // النفس
+  expect((await post(tokA, "request", "nobody")).status).toBe(404);
+});
+
+test("reject is silent, block hides, mutual request auto-accepts, remove cuts", async () => {
+  expect((await reg("carol", tokC)).status).toBe(200);
+  // رفض صامت
+  await post(tokC, "request", "alice");
+  await post(tokA, "reject", "carol");
+  expect((await list(tokA)).incoming).toEqual([]);
+  expect((await list(tokC)).outgoing.map((x: any) => x.username)).toEqual(["alice"]);
+  // إلغاء ثم طلب متبادل
+  await post(tokC, "cancel", "alice");
+  expect((await list(tokC)).outgoing).toEqual([]);
+  await post(tokA, "request", "carol");
+  expect((await (await post(tokC, "request", "alice")).json()).state).toBe("contact");
+  expect(srv.store.areContacts("alice", "carol")).toBe(true);
+  // إزالة
+  await post(tokC, "remove", "alice");
+  expect(srv.store.areContacts("alice", "carol")).toBe(false);
+  expect(srv.store.areContacts("carol", "alice")).toBe(false);
+  // الحظر: طلب carol يبدو معلّقًا لها ولا يظهر عند alice
+  await post(tokA, "block", "carol");
+  expect((await (await post(tokC, "request", "alice")).json()).state).toBe("pending");
+  expect((await list(tokA)).incoming).toEqual([]);
+  expect((await list(tokA)).blocked.map((x: any) => x.username)).toEqual(["carol"]);
+  expect((await post(tokA, "request", "carol")).status).toBe(409);
+  await post(tokA, "unblock", "carol");
+  expect((await list(tokA)).blocked).toEqual([]);
+  await post(tokC, "cancel", "alice");
+});
+
 test("bundle consumes one-time prekeys", async () => {
   const h = { authorization: "Bearer " + tokA };
   const b1 = await (await fetch(base + "/v1/keys/bob", { headers: h })).json();
@@ -105,6 +169,11 @@ test("offline store-and-forward then ack", async () => {
 
   a.sock.send(JSON.stringify({ t: "send", ref: "r4", to: "nobody", type: 3, body: b64("x") }));
   expect((await a.next("error")).error).toBe("no_such_user");
+  // بعد الإزالة يُرفض الإرسال من الخادم
+  await post(tokB, "remove", "alice");
+  a.sock.send(JSON.stringify({ t: "send", ref: "r5", to: "bob", type: 2, body: b64("x") }));
+  expect((await a.next("error")).error).toBe("not_contact");
+  expect((await a.next("contact")).event).toBe("removed");
   a.sock.close();
   b.sock.close();
 });
@@ -119,3 +188,110 @@ test("ws rejects bad token", async () => {
   const r = await fetch(base + "/v1/ws", { headers: { authorization: "Bearer " + "z".repeat(43), upgrade: "websocket" } });
   expect(r.status).toBe(401);
 });
+
+// ---- كلمة المرور والجلسات والنسخ الاحتياطي (1.2) ----
+const key32 = (c: string) => Buffer.alloc(32, c).toString("base64");
+const salt16 = Buffer.alloc(16, 7).toString("base64");
+function regPw(username: string, key: string) {
+  return fetch(base + "/v1/register", {
+    method: "POST",
+    body: JSON.stringify({
+      username, registrationId: 0, identityKey: b64("id-" + username),
+      signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [{ id: 1, pub: b64("pk") }],
+      auth: { key, salt: salt16, iterations: 600000 }, keyBlob: b64("sealed-identity"),
+    }),
+  });
+}
+const login = (username: string, authKey: string) =>
+  fetch(base + "/v1/login", { method: "POST", body: JSON.stringify({ username, authKey }) });
+const authed = (tok: string, path: string, method = "GET", body?: unknown) =>
+  fetch(base + path, { method, headers: { authorization: "Bearer " + tok }, body: body ? JSON.stringify(body) : undefined });
+
+test("password sign-up, login, logout, contacts survive", async () => {
+  const r = await (await regPw("dave", key32("d"))).json();
+  expect(r.token.length).toBeGreaterThan(30);
+  expect((await regPw("dave", key32("d"))).status).toBe(409);
+  // المعاملات: ملح حقيقي للحساب، وملح مزيّف ثابت لغير الموجود
+  const p = await (await fetch(base + "/v1/login/params/dave")).json();
+  expect(p).toEqual({ salt: salt16, iterations: 600000 });
+  const f1 = await (await fetch(base + "/v1/login/params/ghost")).json();
+  const f2 = await (await fetch(base + "/v1/login/params/ghost")).json();
+  expect(f1.salt).toBe(f2.salt);
+  expect(f1.iterations).toBe(600000);
+  // جهة اتصال قبل الخروج
+  await post(r.token, "request", "alice");
+  await post(tokA, "accept", "dave");
+  // الخروج يبطل الرمز
+  expect((await authed(r.token, "/v1/logout", "POST")).status).toBe(200);
+  expect((await authed(r.token, "/v1/contacts")).status).toBe(401);
+  // كلمة مرور خاطئة
+  expect((await login("dave", key32("x"))).status).toBe(401);
+  expect((await login("ghost", key32("x"))).status).toBe(401);
+  // دخول صحيح يعيد المفتاح المختوم وجهات الاتصال
+  const l = await (await login("Dave", key32("d"))).json();
+  expect(l.keyBlob).toBe(b64("sealed-identity"));
+  expect(l.hasBackup).toBe(false);
+  expect((await (await authed(l.token, "/v1/contacts")).json()).contacts.map((x: any) => x.username)).toEqual(["alice"]);
+  // المفاتيح المسبقة تُستبدل بعد الدخول
+  await authed(l.token, "/v1/keys", "PUT", { preKeys: [{ id: 50, pub: b64("n1") }, { id: 51, pub: b64("n2") }], replace: true });
+  expect((await (await authed(l.token, "/v1/keys/count")).json()).preKeyCount).toBe(2);
+});
+
+test("backup put/get/delete and size limit", async () => {
+  const l = await (await login("dave", key32("d"))).json();
+  expect((await authed(l.token, "/v1/backup")).status).toBe(404);
+  expect((await authed(l.token, "/v1/backup", "PUT", { blob: b64("enc-chats") })).status).toBe(200);
+  expect((await (await authed(l.token, "/v1/backup")).json()).blob).toBe(b64("enc-chats"));
+  expect((await (await login("dave", key32("d"))).json()).hasBackup).toBe(true);
+  const big = "A".repeat(12 * 1024 * 1024 + 4);
+  expect((await authed(l.token, "/v1/backup", "PUT", { blob: big })).status).toBe(413);
+  expect((await authed(l.token, "/v1/backup", "DELETE")).status).toBe(200);
+  expect((await authed(l.token, "/v1/backup")).status).toBe(404);
+});
+
+test("password change requires old key, kills other sessions and backup", async () => {
+  const s1 = (await (await login("dave", key32("d"))).json()).token;
+  const s2 = (await (await login("dave", key32("d"))).json()).token;
+  await authed(s1, "/v1/backup", "PUT", { blob: b64("old") });
+  const body = { auth: { key: key32("n"), salt: Buffer.alloc(16, 9).toString("base64"), iterations: 600000 }, keyBlob: b64("resealed") };
+  expect((await authed(s1, "/v1/account/password", "PUT", { ...body, oldAuthKey: key32("x") })).status).toBe(401);
+  expect((await authed(s1, "/v1/account/password", "PUT", { ...body, oldAuthKey: key32("d") })).status).toBe(200);
+  expect((await authed(s1, "/v1/contacts")).status).toBe(200);
+  expect((await authed(s2, "/v1/contacts")).status).toBe(401);
+  expect((await authed(s1, "/v1/backup")).status).toBe(404);
+  expect((await login("dave", key32("d"))).status).toBe(401);
+  expect((await (await login("dave", key32("n"))).json()).keyBlob).toBe(b64("resealed"));
+});
+
+test("legacy 1.1 token accounts still work and can set a password", async () => {
+  const tok = "e".repeat(43);
+  expect((await reg("erin", tok)).status).toBe(200);
+  expect((await authed(tok, "/v1/contacts")).status).toBe(200);
+  const body = { auth: { key: key32("e"), salt: salt16, iterations: 600000 }, keyBlob: b64("k") };
+  const pr = await authed(tok, "/v1/account/password", "PUT", body);
+  expect(pr.status).toBe(200);
+  expect((await login("erin", key32("e"))).status).toBe(200);
+});
+
+test("old database is migrated", async () => {
+  const { Database } = await import("bun:sqlite");
+  const path = "/tmp/pm-migrate-" + Date.now() + ".db";
+  const old = new Database(path);
+  old.exec(`CREATE TABLE users (username TEXT PRIMARY KEY, token_hash TEXT NOT NULL, registration_id INTEGER NOT NULL,
+    identity_key TEXT NOT NULL, spk_id INTEGER NOT NULL, spk_pub TEXT NOT NULL, spk_sig TEXT NOT NULL, created_at INTEGER NOT NULL);
+    INSERT INTO users VALUES ('olduser','abc',0,'k',1,'p','s',1);`);
+  old.close();
+  const { Store } = await import("../src/db");
+  const st = new Store(path);
+  expect(st.userByTokenHash("abc")).toBe("olduser");
+  expect(st.authOf("olduser")!.auth_hash).toBeNull();
+  st.close();
+  for (const x of ["", "-wal", "-shm"]) await Bun.file(path + x).exists() && (await import("fs")).unlinkSync(path + x);
+});
+
+test("login is rate limited per username", async () => {
+  let last = 0;
+  for (let i = 0; i < 12; i++) last = (await login("dave", key32("z"))).status;
+  expect(last).toBe(429);
+});
+
