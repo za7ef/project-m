@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 // Copyright © 2026 za7ef
 // Attachment bubbles and viewers, like iOS AttachmentViews.swift / LocationViews.swift:
 // photo/video tiles (240 wide, blurred thumbnail until downloaded), file rows, voice notes with a waveform,
