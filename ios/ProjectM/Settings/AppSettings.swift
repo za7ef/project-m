@@ -78,6 +78,9 @@ struct AppSettings: Codable, Equatable {
     var hideInSwitcher = false
     // المحادثات
     var enterToSend = false
+    // 2.5 التحديثات
+    var statusExcept: [String] = []          // contacts who don't see my statuses
+    var statusMuted: [String] = []           // contacts whose statuses go to «مكتومة»
     var autoPhoto: AutoDownload = .always
     var autoVoice: AutoDownload = .always
     var autoVideo: AutoDownload = .wifi
@@ -103,6 +106,8 @@ struct AppSettings: Codable, Equatable {
         appLock = (try? c.decode(Bool.self, forKey: .appLock)) ?? d.appLock
         hideInSwitcher = (try? c.decode(Bool.self, forKey: .hideInSwitcher)) ?? d.hideInSwitcher
         enterToSend = (try? c.decode(Bool.self, forKey: .enterToSend)) ?? d.enterToSend
+        statusExcept = (try? c.decode([String].self, forKey: .statusExcept)) ?? []
+        statusMuted = (try? c.decode([String].self, forKey: .statusMuted)) ?? []
         autoPhoto = (try? c.decode(AutoDownload.self, forKey: .autoPhoto)) ?? d.autoPhoto
         autoVoice = (try? c.decode(AutoDownload.self, forKey: .autoVoice)) ?? d.autoVoice
         autoVideo = (try? c.decode(AutoDownload.self, forKey: .autoVideo)) ?? d.autoVideo
@@ -133,6 +138,6 @@ extension LocalStore {
         var rv = URLResourceValues(); rv.isExcludedFromBackup = true; try? u.setResourceValues(rv)
     }
     static func wipeExtras() {
-        for u in [settingsURL, groupsURL, listsURL] { try? FileManager.default.removeItem(at: u) }
+        for u in [settingsURL, groupsURL, listsURL, statusesURL] { try? FileManager.default.removeItem(at: u) }
     }
 }
