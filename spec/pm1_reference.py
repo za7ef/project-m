@@ -231,6 +231,41 @@ def call_vectors():
             "packet": b64(pkt)}
 
 
+# ---- المرفقات: مفتاح عشوائي لكل ملف، والخادم يخزّن النص المشفّر فقط ----
+ATT_AAD = b"ProjectM_Attachment_v1"
+
+
+def att_seal(key: bytes, nonce: bytes, plain: bytes) -> bytes:
+    return nonce + AESGCM(key).encrypt(nonce, plain, ATT_AAD)
+
+
+def att_open(key: bytes, blob: bytes, sha256_hex: str) -> bytes:
+    if hashlib.sha256(blob).hexdigest() != sha256_hex:
+        raise ValueError("digest")
+    return AESGCM(key).decrypt(blob[:12], blob[12:], ATT_AAD)
+
+
+def att_vectors():
+    key, nonce, plain = bytes([0x55]) * 32, bytes([0x66]) * 12, b"\xff\xd8 tiny jpeg"
+    blob = att_seal(key, nonce, plain)
+    digest = hashlib.sha256(blob).hexdigest()
+    assert att_open(key, blob, digest) == plain
+    return {"key": b64(key), "nonce": b64(nonce), "plain": b64(plain), "blob": b64(blob), "sha256": digest}
+
+
+# ---- الملف الشخصي (2.2): مفتاح ملف شخصي لكل مستخدم يُشارك مع جهات الاتصال داخل PM1 ----
+def profile_seal(key: bytes, nonce: bytes, username: str, plain: bytes) -> bytes:
+    return nonce + AESGCM(key).encrypt(nonce, plain, b"ProjectM_Profile_v1|" + username.encode())
+
+
+def profile_vectors():
+    key, nonce = bytes([0x77]) * 32, bytes([0x88]) * 12
+    plain = '{"name":"قمر 🌙","status":"متاح","v":1}'.encode()
+    blob = profile_seal(key, nonce, "deathgun", plain)
+    assert AESGCM(key).decrypt(blob[:12], blob[12:], b"ProjectM_Profile_v1|deathgun") == plain
+    return {"key": b64(key), "nonce": b64(nonce), "username": "deathgun", "plain": b64(plain), "blob": b64(blob)}
+
+
 def vault_vectors():
     pw, salt, user = "كلمة سر Project M 2026", bytes(range(1, 17)), "alice"
     master, auth, vk = vault_keys(pw, salt)
@@ -279,6 +314,8 @@ def make_vectors():
         "safety_number": safety_number(alice.blob, b"alice", bob.blob, b"bob"),
         "vault": vault_vectors(),
         "call": call_vectors(),
+        "attachment": att_vectors(),
+        "profile": profile_vectors(),
         "hkdf_check": b64(hkdf(b"\x0b" * 22, bytes(range(13)), bytes(range(0xf0, 0xfa)), 42)),
     }
 

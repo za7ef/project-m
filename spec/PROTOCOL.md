@@ -60,3 +60,29 @@ X25519، وEd25519، وHKDF-SHA256، وHMAC-SHA256، وAES-256-GCM، وSHA-512.
 - `ticket = HMAC-SHA256(server_secret, "PMRelay1"|callId|side|expiry)[0..16]`.
 - `key_side = HKDF(ikm=secret, salt=callId, info="ProjectM_CallKey_v1"|side, 32)`، والـnonce `side|000|seq`، والـAAD رأس المرحّل (38 بايت). kind: 0 نبضة، 1 إطار Opus (20ms، 48kHz أحادي).
 - المتجهات في `pm1_vectors.json` تحت `call`.
+
+## المرفقات (2.1)
+- المرسل ينشئ مفتاحًا عشوائيًا (32 بايت) لكل ملف: `blob = nonce(12) | AES-256-GCM(key, nonce, plain, AAD="ProjectM_Attachment_v1") | tag(16)`، و`sha256 = SHA-256(blob)`.
+- `PUT /v1/blobs?to=<u1,u2>` (جسم خام، حتى 100MB، جهات اتصال فقط، حصة 1GB معلّقة لكل مرسل) → `{id}`. `GET /v1/blobs/:id` للمستلمين فقط وما داموا جهات اتصال. `POST /v1/blobs/:id/done` بعد التنزيل؛ يُحذف الملف حين ينزّله الجميع، أو بعد 30 يومًا، أو عند الإزالة أو الحظر.
+- الحمولة: `{"kind":"attachment","cid","text"(تعليق),"att":{kind:image|video|file|voice|location,id,key,sha256,mime,size,name?,w?,h?,dur?,thumb?(JPEG صغير),wave?(64 بايت),lat?,lon?,place?}}`. الموقع بلا ملف.
+- المتجهات في `pm1_vectors.json` تحت `attachment`.
+
+## الملف الشخصي (2.2)
+
+- لكل مستخدم مفتاح ملف شخصي عشوائي 32 بايت (profileKey) على الجهاز وداخل النسخة الاحتياطية.
+- blob = nonce(12) | AES-256-GCM(profileKey, JSON {name, status, photo(JPEG 512px base64), v}, AAD "ProjectM_Profile_v1|<username>") | tag(16).
+- `PUT /v1/profile` (جسم خام، حتى 1.5MB)، `DELETE /v1/profile`، `GET /v1/profile/<username>` لصاحبه وجهات اتصاله فقط، وإلا 404.
+- المفتاح يُرسل داخل PM1: `{"kind":"profileKey","key":"<b64>","v":1}` لكل جهة اتصال مقبولة، وبعد كل تعديل يُعاد الإرسال فيجلب المستلم النسخة الجديدة.
+- عند الإزالة أو الحظر: مفتاح جديد، رفع النسخة من جديد، وإرسال المفتاح للباقين فقط.
+- الطلبات المعلّقة لا ترى إلا اسم المستخدم. اللقب حتى 32 حرفًا والحالة حتى 140.
+
+## اسم الدخول والمعرّف (2.3)
+
+- `username` في كل الواجهات = المعرّف العام (@handle). اسم الدخول (`login`، `^[a-z0-9_.]{3,32}$`) خاص، والخادم يحفظ HMAC-SHA256(pepper, "login:"+login) فقط.
+- لكل حساب `uid` داخلي ثابت (32 hex). `/v1/contacts` يعيد `uid` لجهات الاتصال والطلبات المرسلة والمحظورين؛ العميل يحفظ handle→uid ويتتبع التغيير.
+- التسجيل: `POST /v1/register {username: handle, login, auth, keyBlob, ...}` → 409 `login_taken` أو `username_taken` (يشمل المحجوز). بدون `login` يُعتبر login = username (العملاء الأقدم).
+- الدخول: `POST /v1/login/params {login}` (ملح مزيّف ثابت لغير الموجود)، ثم `POST /v1/login {login, authKey}` → `{username, uid, token, keyBlob, hasBackup}`. الحقل القديم `username` و`GET /v1/login/params/<name>` ما زالا مقبولين ويعاملان كاسم دخول.
+- `GET /v1/handle/<h>` → `{available}` (60/دقيقة لكل IP). `GET /v1/account` → `{username, uid, handleChangedAt, nextHandleChangeAt}`.
+- `PUT /v1/account/handle {handle, keyBlob}`: مرة كل 14 يومًا (429 `too_soon`)، keyBlob مختوم من جديد بالمعرّف الجديد (AAD)، إعادة تسمية في معاملة واحدة لكل الجداول، حذف النسخة الاحتياطية (مختومة بالمعرّف القديم)، حجز القديم 14 يومًا، وإرسال `{t:"contact", event:"renamed", username, old, uid}` لجهات الاتصال ومرسلي الطلبات.
+- بعد التغيير يعيد العميل رفع الملف الشخصي (AAD بالمعرّف) والنسخة الاحتياطية، ويرسل مفتاح الملف الشخصي لجهات الاتصال ليعيدوا الجلب.
+- ملف .pmbackup قديم بمعرّف سابق: يُفتح بالمعرّف المكتوب داخله، ومفتاح الخزنة يثبت ملكية الحساب.
