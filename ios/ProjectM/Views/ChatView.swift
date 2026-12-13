@@ -154,6 +154,9 @@ struct ChatView: View {
             if mine, let last = conversation.messages.last, last.status == .sending || last.status == .queued, last.system != true {
                 flyingText = last.attachment == nil
                 flyingID = last.id
+                let id = last.id
+                // safety for every kind: nothing stays offset or scaled
+                Task { try? await Task.sleep(for: .milliseconds(900)); if flyingID == id { flyingID = nil } }
             }
             if settling { jumpToBottom() }
             else if atBottom || mine { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
@@ -214,7 +217,8 @@ struct ChatView: View {
                       onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 },
                       onBubbleFrame: ghost?.id == m.id ? { r in ghostTarget(r) } : nil)
                 .opacity(ghost?.id == m.id ? 0 : 1)       // the real row shows once the ghost lands on it
-                .modifier(SendFlight(active: flyingID == m.id, fromY: fieldTop, text: flyingText) {
+                // 2.8.1: text rows are animated by the ghost only (b11 also offset the row, so the ghost's target moved = landing jump)
+                .modifier(SendFlight(active: flyingID == m.id && !flyingText, fromY: fieldTop, text: flyingText) {
                     if flyingID == m.id { flyingID = nil }
                 })
             if m.outgoing && (i == lastOutgoing || listId != nil) && m.system != true {
@@ -247,15 +251,17 @@ struct ChatView: View {
         g.to = r
         if first {
             ghost = g
-            withAnimation(.spring(duration: 0.35, bounce: 0.12)) { ghost?.landed = true }
+            // one smooth spring, no bounce (no overshoot past the landing spot)
+            withAnimation(.spring(duration: 0.38, bounce: 0)) { ghost?.landed = true }
             let id = g.id
             Task {
-                try? await Task.sleep(for: .milliseconds(380))
+                try? await Task.sleep(for: .milliseconds(420))
                 var t = Transaction(); t.disablesAnimations = true
                 withTransaction(t) { if ghost?.id == id { ghost = nil } }
             }
         } else if g.to != ghost?.to {
-            withAnimation(.spring(duration: 0.25)) { ghost?.to = r }
+            // later layout passes (keyboard, scroll pin) retarget inside the same flight without a second spring
+            withAnimation(.spring(duration: 0.38, bounce: 0)) { ghost?.to = r }
         }
     }
 
@@ -269,6 +275,9 @@ struct ChatView: View {
                     .frame(width: r.width, height: r.height)
                     .position(x: r.midX, y: r.midY)
             }
+            // 2.8.1: global frames are physical; in the RTL environment .position mirrored x (ghost went right, then
+            // the real row appeared on the left = jump). The overlay runs in LTR so x maps 1:1 to the screen.
+            .environment(\.layoutDirection, .leftToRight)
             .allowsHitTesting(false)
         }
     }
@@ -592,6 +601,22 @@ struct ChatView: View {
         }
     }
 
+    /// 2.8.1 iMessage start: a bubble already sized to the text, sitting on the field (bottom-aligned to its text line),
+    /// with its LEFT edge where sent bubbles land (list inset 12). The flight is then almost purely vertical.
+    func ghostStart(_ text: String) -> CGRect {
+        let size = model.settings.textSize
+        let screenW = fieldFrame.maxX + 70            // field ends ~70 pt before the right edge (mic button)
+        let maxBubble = screenW - 24 - 60             // list insets + the row's minimum spacer
+        let textMax = maxBubble - 28 - BubbleShape.tailWidth
+        let font = UIFont.systemFont(ofSize: size)
+        let b = (text as NSString).boundingRect(with: CGSize(width: textMax, height: 10_000),
+                                                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                attributes: [.font: font], context: nil)
+        let w = min(maxBubble, ceil(b.width) + 28 + BubbleShape.tailWidth)
+        let h = ceil(b.height) + 18
+        return CGRect(x: 12, y: fieldFrame.maxY - h, width: w, height: h)
+    }
+
     func submit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -603,7 +628,7 @@ struct ChatView: View {
             let cid = UUID().uuidString
             if !reduceMotion && fieldFrame.width > 0 {
                 var t = Transaction(); t.disablesAnimations = true
-                withTransaction(t) { ghost = SendGhost(id: cid, text: text, from: fieldFrame) }
+                withTransaction(t) { ghost = SendGhost(id: cid, text: text, from: ghostStart(text)) }
                 // safety: never leave a ghost (and a hidden row) behind
                 Task { try? await Task.sleep(for: .milliseconds(900)); if ghost?.id == cid { ghost = nil } }
             }
@@ -892,6 +917,9 @@ struct BubbleRow: View {
     var onEdit: (ChatMessage) -> Void = { _ in }
     var onDelete: (ChatMessage) -> Void = { _ in }
     var onBubbleFrame: ((CGRect) -> Void)? = nil       // 2.8 send ghost target
+    @State private var bubbleFrame: CGRect = .zero     // 2.8.1 long-press menu
+    @State private var showMenu = false
+    @State private var showInfo = false
     @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
 
@@ -975,31 +1003,39 @@ struct BubbleRow: View {
         }
     }
 
-    var bubble: some View {
-        HStack {
-            // RTL: the first child sits on the right. Sent messages go on the left, as in iOS Arabic.
-            if message.outgoing { Spacer(minLength: 60) }
-            content
-                // room for the tail on the outer side (sent sits on the left in Arabic, received on the right)
-                // the row below is RTL, so the physical right edge is `.leading`
-                .padding(tailOnRight ? .leading : .trailing, isSticker ? 0 : BubbleShape.tailWidth)
-                .background {
-                    if !isSticker {
-                        BubbleShape(tail: tail, tailOnRight: tailOnRight)
-                            .fill(message.outgoing ? AnyShapeStyle(fill.gradient) : AnyShapeStyle(fill))
-                            .flipsForRightToLeftLayoutDirection(false)
-                    }
+    /// The drawn bubble alone (no gestures/overlays). Laid out in LTR so every edge is PHYSICAL; the text inside stays RTL.
+    /// 2.8.1: b11 put the tail inset and the shape on the inner side because the RTL environment flipped `.leading`.
+    /// Physical table: sent → left of screen, tail bottom-LEFT; received → right, tail bottom-RIGHT.
+    var styledBubble: some View {
+        content
+            .environment(\.layoutDirection, .rightToLeft)
+            .padding(tailOnRight ? .trailing : .leading, isSticker ? 0 : BubbleShape.tailWidth)
+            .background {
+                if !isSticker {
+                    BubbleShape(tail: tail, tailOnRight: tailOnRight)
+                        .fill(message.outgoing ? AnyShapeStyle(fill.gradient) : AnyShapeStyle(fill))
                 }
-                // 2.8: nothing inside (map snapshots, photos) can ever draw past the bubble's outline
-                .mask { if isSticker { Rectangle() } else { BubbleShape(tail: tail, tailOnRight: tailOnRight).flipsForRightToLeftLayoutDirection(false) } }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onBubbleFrame?($0) }
+            }
+            // nothing inside (map snapshots, photos) can ever draw past the bubble's outline
+            .mask { if isSticker { Rectangle() } else { BubbleShape(tail: tail, tailOnRight: tailOnRight) } }
+            .environment(\.layoutDirection, .leftToRight)
+    }
+
+    var bubble: some View {
+        HStack(spacing: 0) {
+            // physical LTR row: sent on the left, received on the right (Arabic iMessage layout)
+            if !message.outgoing { Spacer(minLength: 60) }
+            styledBubble
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
+                    bubbleFrame = f
+                    onBubbleFrame?(f)
+                }
                 .overlay {
                     if current {
                         BubbleShape(tail: tail, tailOnRight: tailOnRight).stroke(Color.yellow, lineWidth: 2)
-                            .flipsForRightToLeftLayoutDirection(false)
                     }
                 }
-                .overlay(alignment: message.outgoing ? .topLeading : .topTrailing) {
+                .overlay(alignment: message.outgoing ? .topTrailing : .topLeading) {   // the inner top corner
                     if let r = message.reaction {
                         Text(r).font(.system(size: 14)).padding(5)
                             .glassEffect(.regular, in: .circle)
@@ -1007,13 +1043,56 @@ struct BubbleRow: View {
                             .transition(.scale)
                     }
                 }
-                .contextMenu { if message.deleted != true { menu } else { deleteOnly } }
-                .opacity(message.status == .sending || message.status == .queued ? 0.7 : 1)
-            if !message.outgoing { Spacer(minLength: 60) }
+                .opacity(showMenu ? 0 : (message.status == .sending || message.status == .queued ? 0.7 : 1))
+                .contentShape(.rect)
+                // 2.8.1: own iMessage-style menu (reaction capsule + lifted preview + actions) instead of .contextMenu
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.35).onEnded { _ in openMenu() })
+                .sensoryFeedback(.impact(weight: .medium), trigger: showMenu) { _, on in on }
+            if message.outgoing { Spacer(minLength: 60) }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, .leftToRight)
         .padding(.top, message.reaction == nil ? 0 : 12)
         .padding(.bottom, tail ? 6 : 0)
+        .fullScreenCover(isPresented: $showMenu) {
+            MessageMenuOverlay(frame: bubbleFrame, outgoing: message.outgoing, current: message.reaction,
+                               showReactions: message.deleted != true && message.system != true && message.status != .failed,
+                               onReact: { e in Task { await model.react(message.reaction == e ? nil : e, to: message.id, peer: peer) } },
+                               close: { closeMenu() }) {
+                styledBubble
+            } actions: {
+                if message.deleted != true { menu } else { deleteOnly }
+            }
+            .presentationBackground(.clear)
+        }
+        .alert("معلومات الرسالة", isPresented: $showInfo) { Button("حسنًا", role: .cancel) {} } message: { Text(infoText) }
+    }
+
+    func openMenu() {
+        guard message.system != true else { return }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { showMenu = true }
+    }
+
+    func closeMenu() {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { showMenu = false }
+    }
+
+    var infoText: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "ar"); f.dateStyle = .medium; f.timeStyle = .short
+        var lines = [(message.outgoing ? "أُرسلت: " : "وصلت: ") + f.string(from: message.date)]
+        if message.outgoing {
+            switch message.status {
+            case .read: lines.append("الحالة: تمت القراءة")
+            case .failed: lines.append("الحالة: فشل الإرسال")
+            case .sending, .queued: lines.append("الحالة: قيد الإرسال")
+            default: lines.append("الحالة: تم الإرسال")
+            }
+        }
+        if let n = message.readBy?.count, n > 0 { lines.append("قرأها \(n)") }
+        if let a = message.attachment { lines.append("الحجم: " + ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)) }
+        if message.edited == true { lines.append("مُعدّلة") }
+        return lines.joined(separator: "\n")
     }
 
     @ViewBuilder var deleteOnly: some View {
@@ -1021,11 +1100,6 @@ struct BubbleRow: View {
     }
 
     @ViewBuilder var menu: some View {
-        ControlGroup {
-            ForEach(ChatView.reactions, id: \.self) { e in
-                Button(e) { Task { await model.react(message.reaction == e ? nil : e, to: message.id, peer: peer) } }
-            }
-        }
         if !message.text.isEmpty, message.game == nil {
             Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         }
@@ -1046,6 +1120,9 @@ struct BubbleRow: View {
         }
         if model.canEdit(message) {
             Button("تعديل", systemImage: "pencil") { onEdit(message) }
+        }
+        if message.system != true {
+            Button("معلومات", systemImage: "info.circle") { showInfo = true }
         }
         Button("حذف", systemImage: "trash", role: .destructive) { onDelete(message) }
     }
@@ -1165,6 +1242,16 @@ struct SendFlight: ViewModifier {
     @State private var rowY: CGFloat = 0
     @State private var landed = false
 
+    func fly() {
+        landed = false
+        Task { @MainActor in
+            await Task.yield()          // one frame at the composer, then fly
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.18)) { landed = true }
+            try? await Task.sleep(for: .milliseconds(400))
+            done()
+        }
+    }
+
     func body(content: Content) -> some View {
         let flying = active && !landed
         let dy = flying && !reduceMotion && fromY > 0 && rowY > 0 ? max(0, fromY - rowY) : 0
@@ -1174,17 +1261,11 @@ struct SendFlight: ViewModifier {
             .scaleEffect(x: flying && !reduceMotion ? (text ? 1.04 : 0.6) : 1,
                          y: flying && !reduceMotion ? (text ? 0.9 : 0.6) : 1,
                          anchor: .bottomLeading)
-            .opacity(flying && (reduceMotion || !text) ? 0 : 1)
-            .onAppear {
-                guard active else { return }
-                landed = false
-                Task { @MainActor in
-                    await Task.yield()          // one frame at the composer, then fly
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.18)) { landed = true }
-                    try? await Task.sleep(for: .milliseconds(400))
-                    done()
-                }
-            }
+            .opacity(flying && reduceMotion ? 0 : 1)     // 2.8.1: media is never hidden, only risen and scaled
+            // 2.8.1: the row usually exists BEFORE it becomes active (the id is set in onChange after insertion),
+            // so b11's onAppear-only trigger never fired and media rows stayed invisible. Trigger on both.
+            .onAppear { if active { fly() } }
+            .onChange(of: active) { _, on in if on { fly() } else { landed = true } }
     }
 }
 
@@ -1216,25 +1297,21 @@ struct SendGhostView: View {
     let textColor: Color
     let textSize: CGFloat
 
+    // 2.8.1: the ghost is the final bubble from frame 0 (same font, padding, tail), so the text is visible at once
+    // and there is no style swap or jump on landing. Only its frame animates.
     var body: some View {
         Text(text)
-            .font(Theme.plex("Regular", landed ? textSize : 17))
-            .foregroundStyle(landed ? textColor : Color.primary)
+            .font(Theme.plex("Regular", textSize))
+            .foregroundStyle(textColor)
             .multilineTextAlignment(.leading)
-            // field: 16 pt side inset, text on the right; bubble: 14 pt inset past the tail (sent tail is on the left)
-            .padding(.leading, landed ? 14 : 16)
-            .padding(.trailing, landed ? 14 + BubbleShape.tailWidth : 16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: landed ? .center : .leading)
+            .environment(\.layoutDirection, .rightToLeft)     // Arabic text, as in the real bubble
+            .padding(.horizontal, 14)
+            .padding(.leading, BubbleShape.tailWidth)          // sent tail is on the physical left
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial).opacity(landed ? 0 : 1)
-                    BubbleShape(tail: true, tailOnRight: false)
-                        .fill(fill.gradient)
-                        .flipsForRightToLeftLayoutDirection(false)
-                        .opacity(landed ? 1 : 0)
-                }
+                BubbleShape(tail: true, tailOnRight: false).fill(fill.gradient)
             }
-            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.layoutDirection, .leftToRight)
             .clipped()
     }
 }
