@@ -44,6 +44,7 @@ struct ProfileEditView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
 
             Section {
