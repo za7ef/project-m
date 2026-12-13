@@ -63,5 +63,17 @@
   }
  ],
  "safety_number": "010765499239751325653294468126142870591894462074506158751872",
+ "vault": {
+  "password": "كلمة سر Project M 2026",
+  "salt": "AQIDBAUGBwgJCgsMDQ4PEA==",
+  "iterations": 600000,
+  "username": "alice",
+  "master": "hkSbEv5ZAKqNrV4v52jwPybfAgeC6hOTtLOJGyiNlTw=",
+  "auth_key": "bEBWdyadGh1Vt581VHLdsGcA/LbfRVoBKgjIPeOkSrs=",
+  "vault_key": "iAQf5E+StddyeUGijCdpy+HkFdNKKzMHDYlRwPCqPgU=",
+  "id_plain": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg==",
+  "id_nonce": "KioqKioqKioqKioq",
+  "id_blob": "KioqKioqKioqKioqFSZ5IRYfmQFGYWKOZGiWXYtnoW+mwgvcYGxjAdfaBOq/g+Doms5JDpt1dhX1Y+AkWa9ngSk75Kx1uMoEQhXWgaZHXPIVsSs3iNGDFUe371c="
+ },
  "hkdf_check": "PLJfJfqs1XqQQ09k0DYvKi0tCpDPGlpMXbAtVuzExb80AHII1biHGFhl"
 }

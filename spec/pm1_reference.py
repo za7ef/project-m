@@ -35,6 +35,9 @@ class DH:
         self.priv = self.k.private_bytes(**RAWP)
         self.pub = self.k.public_key().public_bytes(**RAW)
 
+    def __reduce__(self):  # يسمح بحفظ الحالة في اختبار النسخ الاحتياطي
+        return (DH, (self.priv,))
+
     def dh(self, pub: bytes) -> bytes:
         return self.k.exchange(X25519PublicKey.from_public_bytes(pub))
 
@@ -167,6 +170,42 @@ def safety_number(blob_a, user_a, blob_b, user_b):
 def b64(x): return base64.b64encode(x).decode()
 
 
+# ---- خزنة الحساب (1.2): كلمة المرور -> مفتاح مصادقة + مفتاح تشفير ----
+VAULT_ITER = 600_000
+INFO_AUTH = b"ProjectM_Auth_v1"
+INFO_VAULT = b"ProjectM_Vault_v1"
+
+
+def vault_keys(password: str, salt: bytes, iterations: int = VAULT_ITER):
+    """PBKDF2-HMAC-SHA256 (NFC UTF-8) ثم HKDF لمفتاحين مستقلين. الخادم يرى auth_key فقط."""
+    import unicodedata
+    master = hashlib.pbkdf2_hmac("sha256", unicodedata.normalize("NFC", password).encode(), salt, iterations, 32)
+    return master, hkdf(master, b"\0" * 32, INFO_AUTH, 32), hkdf(master, b"\0" * 32, INFO_VAULT, 32)
+
+
+def vault_aad(kind: str, username: str) -> bytes:
+    return b"ProjectM_" + kind.encode() + b"_v1|" + username.encode()
+
+
+def vault_seal(key: bytes, kind: str, username: str, pt: bytes, nonce: bytes) -> bytes:
+    return nonce + AESGCM(key).encrypt(nonce, pt, vault_aad(kind, username))
+
+
+def vault_open(key: bytes, kind: str, username: str, blob: bytes) -> bytes:
+    return AESGCM(key).decrypt(blob[:12], blob[12:], vault_aad(kind, username))
+
+
+def vault_vectors():
+    pw, salt, user = "كلمة سر Project M 2026", bytes(range(1, 17)), "alice"
+    master, auth, vk = vault_keys(pw, salt)
+    ident = bytes([1]) * 32 + bytes([2]) * 32  # ik_dh_priv || ik_sig_priv لأليس
+    blob = vault_seal(vk, "IdBlob", user, ident, bytes([0x2A]) * 12)
+    assert vault_open(vk, "IdBlob", user, blob) == ident
+    return {"password": pw, "salt": b64(salt), "iterations": VAULT_ITER, "username": user,
+            "master": b64(master), "auth_key": b64(auth), "vault_key": b64(vk),
+            "id_plain": b64(ident), "id_nonce": b64(bytes([0x2A]) * 12), "id_blob": b64(blob)}
+
+
 def make_vectors():
     S = lambda i: bytes([i]) * 32  # مفاتيح خاصة ثابتة للمتجهات
     alice = Identity(S(1), S(2)); bob = Identity(S(3), S(4))
@@ -202,6 +241,7 @@ def make_vectors():
         "x3dh_sk": b64(skA), "ad": b64(adA),
         "messages": msgs,
         "safety_number": safety_number(alice.blob, b"alice", bob.blob, b"bob"),
+        "vault": vault_vectors(),
         "hkdf_check": b64(hkdf(b"\x0b" * 22, bytes(range(13)), bytes(range(0xf0, 0xfa)), 42)),
     }
 
@@ -229,6 +269,13 @@ def self_test():
     try: verify_spk(bob.blob, DH().pub, b["spk_sig"]); raise SystemExit("bad spk accepted")
     except SystemExit: raise
     except Exception: pass
+    # الخزنة: اسم مستخدم مختلف أو مفتاح خاطئ يجب أن يفشل
+    _, _, vk = vault_keys("pw-test-1", b"s" * 16, 1000)
+    blob = vault_seal(vk, "IdBlob", "u1", b"secret", os.urandom(12))
+    for k, u in ((vk, "u2"), (vault_keys("pw-test-2", b"s" * 16, 1000)[2], "u1")):
+        try: vault_open(k, "IdBlob", u, blob); raise SystemExit("vault accepted wrong key/user")
+        except SystemExit: raise
+        except Exception: pass
     print("reference self-test: OK")
 
 
