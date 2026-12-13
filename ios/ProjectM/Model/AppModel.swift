@@ -18,12 +18,28 @@ final class AppModel {
     var contacts = ContactsState()
     var backupStatus: String?
 
-    private var api: APIClient?
+    var api: APIClient?
     private var socket: URLSessionWebSocketTask?
     private var reconnectDelay: Double = 1
     private var stopped = false
     private var backupTask: Task<Void, Never>?
     private var lastResync: [String: Date] = [:]
+
+    // calls (Phase 2)
+    var call: ActiveCall?
+    var callLog: [CallRecord] = LocalStore.loadCalls()
+    let callKit = CallKitBridge()
+    var callAudio: CallAudio?
+    var callRelay: MediaRelay?
+    var callTimer: Task<Void, Never>?
+    var callAudioActive = false
+    let callSink = CallSink()
+    var unseenMissedCalls: Int { callLog.prefix(while: { $0.seen != true }).filter { $0.outcome == .missed }.count }
+    func markCallsSeen() {
+        guard callLog.contains(where: { $0.seen != true }) else { return }
+        for i in callLog.indices { callLog[i].seen = true }
+        LocalStore.saveCalls(callLog)
+    }
 
     static let preKeyBatch: UInt32 = 100
     static let preKeyLowWater = 20
@@ -34,12 +50,13 @@ final class AppModel {
 
     init() {
         secrets = LocalStore.loadSecrets()
+        callKit.model = self
         if let s = secrets, let url = URL(string: s.serverURL) { api = APIClient(base: url, token: s.token) }
     }
 
     // MARK: persistence
 
-    private func persist() {
+    func persist() {
         if let secrets { LocalStore.saveSecrets(secrets) }
         LocalStore.saveChats(chats)
         scheduleBackup()
@@ -155,6 +172,7 @@ final class AppModel {
             }
             if let b = backup {
                 restoredChats = b.chats
+                if let calls = b.calls { callLog = calls; LocalStore.saveCalls(calls) }
                 s.sessions = b.sessions
                 s.trusted = b.trusted
                 // keep old private prekeys so messages queued while logged out still decrypt
@@ -198,6 +216,7 @@ final class AppModel {
         LocalStore.wipe()
         secrets = nil
         chats = [:]
+        callLog = []
         contacts = ContactsState()
         api = nil
     }
@@ -246,7 +265,7 @@ final class AppModel {
         }
     }
 
-    private func scheduleBackup() {
+    func scheduleBackup() {
         guard secrets?.vaultKey != nil, backupEnabled else { return }
         backupTask?.cancel()
         backupTask = Task { [weak self] in
@@ -260,7 +279,7 @@ final class AppModel {
     private func makeSealedBackup() throws -> Data? {
         guard let s = secrets, let key = s.vaultKey else { return nil }
         var payload = BackupPayload(chats: chats, sessions: s.sessions, trusted: s.trusted,
-                                    signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys)
+                                    signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys, calls: callLog)
         var sealed = try Self.sealBackup(payload, key: key, username: s.username)
         while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
             for (k, c) in payload.chats where c.messages.count > 50 {
@@ -565,9 +584,14 @@ final class AppModel {
             }
         case "sync":
             return  // empty message that only starts a fresh session
+        case "call":
+            handleCallSignal(p, from: peer)
+            return
         case "read":
-            for target in p["ids"] as? [String] ?? [] {
-                if let i = c.messages.firstIndex(where: { $0.id == target && $0.outgoing }) { c.messages[i].status = .read }
+            // ids are the sender-side message ids ("cid"). A receipt also covers every earlier outgoing message, like iMessage.
+            let ids = Set(p["ids"] as? [String] ?? [])
+            if let last = c.messages.lastIndex(where: { $0.outgoing && ids.contains($0.id) }) {
+                for i in 0...last where c.messages[i].outgoing && c.messages[i].status != .failed { c.messages[i].status = .read }
             }
         default: break
         }
@@ -583,7 +607,7 @@ final class AppModel {
 
     var activePeer: String?
 
-    private func encryptAndSend(peer: String, payload: [String: Any]) async throws {
+    func encryptAndSend(peer: String, payload: [String: Any]) async throws {
         guard var s = secrets, let api else { return }
         var sess: PM1Session
         if let existing = s.sessions[peer] {
@@ -628,7 +652,10 @@ final class AppModel {
         guard let text = chats[peer]?.messages.first(where: { $0.id == cid })?.text else { return }
         var status = ChatStatus.sent
         do { try await encryptAndSend(peer: peer, payload: ["kind": "text", "text": text, "cid": cid, "v": 1]) } catch { status = .failed }
-        if let i = chats[peer]?.messages.firstIndex(where: { $0.id == cid }) { chats[peer]?.messages[i].status = status }
+        // never downgrade: a read receipt can arrive before this await returns
+        if let i = chats[peer]?.messages.firstIndex(where: { $0.id == cid }), chats[peer]?.messages[i].status != .read {
+            chats[peer]?.messages[i].status = status
+        }
         persist()
     }
 

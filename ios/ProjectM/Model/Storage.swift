@@ -53,6 +53,7 @@ struct BackupPayload: Codable {
     var trusted: [String: Data]
     var signedPreKeys: [UInt32: Data]
     var oneTimePreKeys: [UInt32: Data]
+    var calls: [CallRecord]? = nil     // 2.0+: call history (optional so older backups decode)
 }
 
 struct ContactsState: Equatable {
@@ -140,8 +141,25 @@ enum LocalStore {
         try? url.setResourceValues(rv)
     }
 
+    static var callsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("calls.json") }
+
+    static func loadCalls() -> [CallRecord] {
+        guard let d = try? Data(contentsOf: callsURL) else { return [] }
+        return (try? JSONDecoder().decode([CallRecord].self, from: d)) ?? []
+    }
+
+    static func saveCalls(_ c: [CallRecord]) {
+        guard let d = try? JSONEncoder().encode(Array(c.prefix(500))) else { return }
+        var url = callsURL
+        try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var rv = URLResourceValues()
+        rv.isExcludedFromBackup = true
+        try? url.setResourceValues(rv)
+    }
+
     static func wipe() {
         Keychain.delete(account: "secrets")
         try? FileManager.default.removeItem(at: chatsURL)
+        try? FileManager.default.removeItem(at: callsURL)
     }
 }
