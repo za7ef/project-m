@@ -16,6 +16,12 @@ final class PM1Tests: XCTestCase {
         let messages: [Msg]
         let safety_number: String
         let hkdf_check: String
+        struct Vault: Decodable {
+            let password: String; let salt: String; let iterations: Int; let username: String
+            let master: String; let auth_key: String; let vault_key: String
+            let id_plain: String; let id_nonce: String; let id_blob: String
+        }
+        let vault: Vault
     }
 
     func d(_ s: String) -> Data { Data(base64Encoded: s)! }
@@ -23,6 +29,30 @@ final class PM1Tests: XCTestCase {
     func loadVectors() throws -> V {
         let url = Bundle(for: PM1Tests.self).url(forResource: "pm1_vectors", withExtension: "json")!
         return try JSONDecoder().decode(V.self, from: Data(contentsOf: url))
+    }
+
+    func testVaultMatchesReference() throws {
+        let v = try loadVectors().vault
+        let k = try PM1Vault.derive(password: v.password, salt: d(v.salt), iterations: v.iterations)
+        XCTAssertEqual(k.master, d(v.master))
+        XCTAssertEqual(k.auth, d(v.auth_key))
+        XCTAssertEqual(k.vault, d(v.vault_key))
+        XCTAssertNotEqual(k.auth, k.vault)
+        let blob = try PM1Vault.seal(d(v.id_plain), key: k.vault, kind: "IdBlob", username: v.username, nonce: d(v.id_nonce))
+        XCTAssertEqual(blob, d(v.id_blob))
+        let id = try PM1Vault.openIdentity(d(v.id_blob), key: k.vault, username: v.username)
+        XCTAssertEqual(id.dhPriv + id.sigPriv, d(v.id_plain))
+    }
+
+    func testVaultRejectsWrongPasswordOrUser() throws {
+        let salt = PM1Vault.newSalt()
+        let good = try PM1Vault.derive(password: "correct horse", salt: salt, iterations: 1000)
+        let bad = try PM1Vault.derive(password: "correct horsE", salt: salt, iterations: 1000)
+        let id = PM1Identity.generate()
+        let blob = try PM1Vault.sealIdentity(id, key: good.vault, username: "u1")
+        XCTAssertEqual(try PM1Vault.openIdentity(blob, key: good.vault, username: "u1"), id)
+        XCTAssertThrowsError(try PM1Vault.openIdentity(blob, key: bad.vault, username: "u1"))
+        XCTAssertThrowsError(try PM1Vault.openIdentity(blob, key: good.vault, username: "u2"))
     }
 
     func testHKDFMatchesRFC5869Case1() {
