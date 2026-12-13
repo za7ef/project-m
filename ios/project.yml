@@ -1,0 +1,48 @@
+name: ProjectM
+options:
+  bundleIdPrefix: io.github.za7ef
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: ar
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  ProjectM:
+    type: application
+    platform: iOS
+    sources: [ProjectM]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm
+        PRODUCT_NAME: ProjectM
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: "Project M"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+  ProjectMTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ProjectMTests
+    dependencies:
+      - target: ProjectM
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  ProjectM:
+    build:
+      targets:
+        ProjectM: all
+        ProjectMTests: [test]
+    test:
+      targets: [ProjectMTests]
