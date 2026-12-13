@@ -15,6 +15,9 @@ struct APIError: Error, LocalizedError {
         case "bad_credentials": return "اسم المستخدم أو كلمة المرور غير صحيحة."
         case "not_contact": return "يمكن المراسلة بعد قبول طلب الإضافة فقط."
         case "no_request": return "لم يعد الطلب موجودًا."
+        case "too_large": return "الملف أكبر من الحد المسموح (100 ميجابايت)."
+        case "quota": return "امتلأت مساحة المرفقات المعلّقة (1 جيجابايت). انتظر حتى يستلمها الطرف الآخر."
+        case "blob_gone": return "لم يعد الملف متاحًا على الخادم."
         default: return "تعذّر الاتصال بالخادم (\(code))."
         }
     }
@@ -56,6 +59,54 @@ final class APIClient {
             throw APIError(code: code, status: status)
         }
         return data
+    }
+
+    /// Raw upload/download for encrypted attachments (long timeouts, ciphertext only).
+    func uploadBlob(_ data: Data, to recipients: [String]) async throws -> String {
+        var comps = URLComponents(url: base.appendingPathComponent("v1/blobs"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "to", value: recipients.joined(separator: ","))]
+        var req = URLRequest(url: comps.url!, timeoutInterval: 600)
+        req.httpMethod = "PUT"
+        req.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        let (d, resp) = try await session.upload(for: req, from: data)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+        if status >= 400 { throw APIError(code: j?["error"] as? String ?? "http_\(status)", status: status) }
+        guard let id = j?["id"] as? String else { throw APIError(code: "bad_response", status: status) }
+        return id
+    }
+
+    func downloadBlob(_ id: String) async throws -> Data {
+        var req = URLRequest(url: base.appendingPathComponent("v1/blobs/\(id)"), timeoutInterval: 600)
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        let (d, resp) = try await session.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status >= 400 { throw APIError(code: status == 404 ? "blob_gone" : "http_\(status)", status: status) }
+        return d
+    }
+
+    func putRaw(_ path: String, _ data: Data) async throws -> Data {
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        req.httpMethod = "PUT"
+        req.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        let (d, resp) = try await session.upload(for: req, from: data)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status >= 400 {
+            let code = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["error"] as? String ?? "http_\(status)"
+            throw APIError(code: code, status: status)
+        }
+        return d
+    }
+
+    func getRaw(_ path: String) async throws -> Data {
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        let (d, resp) = try await session.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status >= 400 { throw APIError(code: "http_\(status)", status: status) }
+        return d
     }
 
     func health() async -> Bool {
