@@ -11,7 +11,10 @@ struct APIError: Error, LocalizedError {
         case "bad_username": return "اسم المستخدم: من 3 إلى 24 حرفًا إنجليزيًا صغيرًا أو أرقامًا أو _."
         case "not_found": return "المستخدم غير موجود."
         case "rate_limited": return "محاولات كثيرة، حاول بعد قليل."
-        case "unauthorized": return "انتهت صلاحية الجلسة على الخادم."
+        case "unauthorized": return "انتهت صلاحية الجلسة. سجّل الدخول من جديد."
+        case "bad_credentials": return "اسم المستخدم أو كلمة المرور غير صحيحة."
+        case "not_contact": return "يمكن المراسلة بعد قبول طلب الإضافة فقط."
+        case "no_request": return "لم يعد الطلب موجودًا."
         default: return "تعذّر الاتصال بالخادم (\(code))."
         }
     }
