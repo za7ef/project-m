@@ -254,9 +254,13 @@ struct NewGroupView: View {
                     MemberPicker(selected: $selected)
                 } else {
                     Form {
+                        // avatar alone in a clear section, so the name cell gets its own fully rounded card
                         Section {
                             HStack { Spacer(); PhotoField(photo: $photo, name: name.isEmpty ? "م" : name); Spacer() }
                                 .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                        Section {
                             TextField("اسم المجموعة", text: $name)
                                 .onChange(of: name) { _, v in if v.count > GroupInfo.maxName { name = String(v.prefix(GroupInfo.maxName)) } }
                         } footer: { Text("الاسم والصورة مشفّران، ولا يراهما إلا الأعضاء.") }
@@ -433,12 +437,17 @@ struct GroupInfoView: View {
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 
-    var editSection: some View {
+    @ViewBuilder var editSection: some View {
+        Section {
+            HStack { Spacer(); PhotoField(photo: $photo, name: name); Spacer() }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
         Section("تعديل") {
-            HStack { Spacer(); PhotoField(photo: $photo, name: name); Spacer() }.listRowBackground(Color.clear)
             TextField("اسم المجموعة", text: $name)
             TextField("الوصف (اختياري)", text: $about, axis: .vertical).lineLimit(1...4)
         }
@@ -530,7 +539,7 @@ struct ListInfoView: View {
                         Text(list?.name ?? "").font(Theme.plex("Bold", 22))
                         Text("رسالة جماعية · \(list?.members.count ?? 0) مستلمين").font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                    .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 Section("المستلمون") {
                     ForEach(list?.members ?? [], id: \.self) { u in
