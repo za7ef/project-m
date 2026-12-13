@@ -317,7 +317,8 @@ extension AppModel {
             return "\(g.members.count) أعضاء"
         }
         if let lid = ChatID.listId(chat) { return "\(lists[lid]?.members.count ?? 0) مستلمين" }
-        return typing[chat]?.isEmpty == false ? "يكتب…" : "@" + chat
+        // 2.8: presence instead of the @handle (the handle stays on the contact info page)
+        return isTyping(chat) ? "يكتب…" : presenceText(chat)
     }
 
     func groupPhoto(_ gid: String) -> UIImage? { groups[gid]?.photo.flatMap { UIImage(data: $0) } }

@@ -32,24 +32,67 @@ struct ChatAvatar: View {
 
 /// «…يكتب» bubble at the bottom of a chat.
 struct TypingBubble: View {
-    let label: String?
-    @State private var phase = 0.0
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+    let chat: String
+
+    /// Who is typing right now (groups show the first one's avatar and the names).
+    var who: [String] {
+        let now = Date()
+        return (model.typing[chat] ?? [:]).filter { $0.value > now }.map(\.key).sorted()
+    }
+
+    var fill: Color { model.receivedRGBA(chat)?.color ?? model.settings.receivedFill(scheme) }
+    var dot: Color { (model.receivedRGBA(chat)?.textColor ?? .primary).opacity(0.55) }
+
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 4) {
+        let group = ChatID.gid(chat) != nil
+        HStack(alignment: .bottom, spacing: 6) {
+            if group, let first = who.first { PeerAvatar(peer: first, size: 24) }
+            VStack(alignment: .leading, spacing: 3) {
+                if group, !who.isEmpty {
+                    Text(model.typingNames(chat)).font(Theme.plex("Regular", 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                // iMessage-style: a received bubble with two small "thought" circles at its tail
+                TypingDots(color: dot)
+                    .padding(.horizontal, 14).frame(height: 36)
+                    .background(Capsule().fill(fill))
+                    .background(alignment: .bottomTrailing) {
+                        ZStack(alignment: .bottomTrailing) {
+                            Circle().fill(fill).frame(width: 11, height: 11).offset(x: 3, y: 2)
+                            Circle().fill(fill).frame(width: 6, height: 6).offset(x: 9, y: 7)
+                        }
+                    }
+                    // drawn in screen space: the tail circles sit on the right, the received bubble's outer side
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+            Spacer(minLength: 60)
+        }
+        .environment(\.layoutDirection, .rightToLeft)   // received side, like the bubbles
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(group ? model.typingNames(chat) : "يكتب")
+    }
+}
+
+/// Three dots bouncing in a staggered wave, continuously (driven by the timeline, so it never stops or jumps).
+struct TypingDots: View {
+    let color: Color
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { i in
-                    Circle().fill(.secondary).frame(width: 7, height: 7)
-                        .opacity(0.35 + 0.65 * max(0, sin(phase + Double(i) * 0.9)))
+                    let phase = (t * 1.6 - Double(i) * 0.18).truncatingRemainder(dividingBy: 1)
+                    // up during the first ~40% of the cycle, then rest: a smooth hop
+                    let lift = phase < 0.4 ? sin(phase / 0.4 * .pi) : 0
+                    Circle().fill(color).frame(width: 8, height: 8)
+                        .offset(y: -4 * lift)
+                        .opacity(0.55 + 0.45 * lift)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Capsule().fill(Color(.secondarySystemFill)))
-            if let label, !label.isEmpty { Text(label).font(Theme.plex("Regular", 12)).foregroundStyle(.secondary) }
-            Spacer()
+            .environment(\.layoutDirection, .leftToRight)
         }
-        .padding(.vertical, 4)
-        .onAppear { withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = .pi * 2 } }
-        .accessibilityLabel(label ?? "يكتب")
     }
 }
 
