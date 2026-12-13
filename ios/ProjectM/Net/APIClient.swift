@@ -22,6 +22,7 @@ struct APIError: Error, LocalizedError {
         case "not_admin": return "هذا الإجراء للمشرفين فقط."
         case "admins_only": return "الإرسال في هذه المجموعة للمشرفين فقط."
         case "too_many_members": return "الحد الأقصى 256 عضوًا."
+        case "too_many_statuses": return "وصلت للحد الأقصى (30 تحديثًا خلال 24 ساعة)."
         default: return "تعذّر الاتصال بالخادم (\(code))."
         }
     }
