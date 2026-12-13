@@ -450,7 +450,7 @@ final class AppModel {
         do {
             _ = try await api.request("POST", "v1/contacts/\(action.rawValue)", body: ["username": user])
             // like Signal: someone removed or blocked must not read future profile changes
-            if (action == .remove || action == .block) && profileKey != nil { await rotateProfileKey(dropping: user) }
+            if (action == .remove || action == .block) && secrets?.profileKey != nil { await rotateProfileKey(dropping: user) }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             await refreshContacts()
             return nil
