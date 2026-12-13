@@ -19,6 +19,7 @@ extension AppModel {
         msg.attachment = a
         chats[peer, default: Conversation(peer: peer)].messages.append(msg)
         persist()
+        sendFeedback()
         await deliverAttachment(cid: cid, to: peer, plain: plain)
     }
 
@@ -30,6 +31,7 @@ extension AppModel {
         msg.attachment = a
         chats[peer, default: Conversation(peer: peer)].messages.append(msg)
         persist()
+        sendFeedback()
         await deliverAttachment(cid: cid, to: peer, plain: nil)
     }
 
@@ -81,6 +83,8 @@ extension AppModel {
         case .video: rule = settings.autoVideo
         case .file: rule = settings.autoFile
         case .location: return false
+        case .sticker: return true                 // a few KB, shown without tapping (like WhatsApp)
+        case .gif: rule = settings.autoPhoto
         }
         switch rule {
         case .always: return true
@@ -108,6 +112,7 @@ extension AppModel {
             let plain = try AttachmentCrypto.open(blob, key: key, sha256: sha)
             let name = try MediaStore.save(plain, id: cid, ext: MediaPrep.ext(for: a.mime, name: a.name))
             updateMessage(cid, peer) { $0.attachment?.localFile = name; $0.attachment?.failed = nil }
+            autoSaveIfNeeded(cid: cid, chat: peer)   // 2.8 «حفظ في الصور»
             _ = try? await api.request("POST", "v1/blobs/\(id)/done")   // lets the server delete it
         } catch {
             updateMessage(cid, peer) { $0.attachment?.failed = true }

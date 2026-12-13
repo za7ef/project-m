@@ -4,7 +4,7 @@
 import CryptoKit
 import Foundation
 
-enum AttachmentKind: String, Codable { case image, video, file, voice, location }
+enum AttachmentKind: String, Codable { case image, video, file, voice, location, sticker, gif }   // 2.8: sticker, gif
 
 struct Attachment: Codable, Equatable {
     var kind: AttachmentKind
@@ -128,6 +128,8 @@ extension ChatMessage {
         case .file: label = "📄 " + (a.name ?? "ملف")
         case .voice: label = "🎙️ رسالة صوتية"
         case .location: label = "📍 موقع"
+        case .sticker: label = "ملصق"
+        case .gif: label = "GIF"
         }
         return text.isEmpty ? label : label + ": " + text
     }
