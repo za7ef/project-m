@@ -68,7 +68,7 @@ class RateLimiter {
   }
 }
 
-type WsData = { username: string };
+type WsData = { username: string; watching?: Set<string> };
 
 export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string }) {
   const store = new Store(opts.dbPath);
@@ -118,6 +118,26 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   // distribution and receipts; clients drop anything else from non-contacts). Blocking always wins.
   const linked = (a: string, b: string) =>
     store.areContacts(a, b) || (groups.sharesGroup(a, b) && !store.isBlocked(a, b) && !store.isBlocked(b, a));
+
+  // 2.8 presence: who is watching whom (a chat open on the watcher's screen). Only accepted contacts,
+  // and only when neither side chose «لا أحد» (reciprocal, like WhatsApp). Nothing about it is stored except last_seen.
+  const watchers = new Map<string, Set<import("bun").ServerWebSocket<WsData>>>();
+  function presenceOf(viewer: string, user: string) {
+    if (!store.areContacts(viewer, user)) return null;
+    if (store.presenceHidden(viewer) || store.presenceHidden(user)) return { t: "presence", user, hidden: true };
+    const online = (sockets.get(user)?.size ?? 0) > 0;
+    return { t: "presence", user, online, lastSeen: online ? null : store.lastSeen(user) };
+  }
+  function pushPresence(user: string) {
+    for (const w of watchers.get(user) ?? []) {
+      const p = presenceOf(w.data.username, user);
+      if (p) w.send(JSON.stringify(p));
+    }
+  }
+  function unwatchAll(ws: import("bun").ServerWebSocket<WsData>) {
+    for (const u of ws.data.watching ?? []) watchers.get(u)?.delete(ws);
+    ws.data.watching?.clear();
+  }
 
   function pushGroup0(gid: string, extra: Record<string, unknown>) {
     for (const m of groups.members(gid)) pushTo(m.username, { t: "group", gid, ...extra });
@@ -278,6 +298,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         // live sockets follow the new name
         const set = sockets.get(me);
         if (set) { sockets.delete(me); sockets.set(handle, set); for (const ws of set) ws.data.username = handle; }
+        const ww = watchers.get(me);
+        if (ww) { watchers.delete(me); watchers.set(handle, ww); for (const w of ww) { w.data.watching?.delete(me); w.data.watching?.add(handle); } }
         for (const [k, v] of callInvites) if (v.caller === me || v.callee === me) callInvites.delete(k);
         const c = store.contactsOf(handle);
         for (const x of [...c.contacts, ...c.incoming])
@@ -614,7 +636,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       open(ws) {
         const u = ws.data.username;
         if (!sockets.has(u)) sockets.set(u, new Set());
+        const wasOffline = sockets.get(u)!.size === 0;
         sockets.get(u)!.add(ws);
+        if (wasOffline) pushPresence(u);
         const pending = store.pendingFor(u);
         ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL_VERSION, pending: pending.length }));
         for (const m of pending) ws.send(JSON.stringify({ t: "msg", ...m }));
@@ -692,12 +716,37 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             const ok = pushTo(to, { t: "relay", sender: me, kind: String(m.kind ?? "").slice(0, 32), body: m.body });
             return ws.send(JSON.stringify({ t: "relayed", ref: m.ref, online: ok }));
           }
+          case "presence": {
+            // 2.8: watch one contact while their chat is open (sub: handle), stop with sub: null
+            unwatchAll(ws);
+            const sub = typeof m.sub === "string" ? m.sub.toLowerCase() : "";
+            if (!USERNAME_RE.test(sub)) return;
+            const p = presenceOf(me, sub);
+            if (!p) return;
+            if (!watchers.has(sub)) watchers.set(sub, new Set());
+            watchers.get(sub)!.add(ws);
+            (ws.data.watching ??= new Set()).add(sub);
+            return ws.send(JSON.stringify(p));
+          }
+          case "presence_cfg": {
+            // 2.8: «آخر ظهور والاتصال»: contacts (default) or nobody
+            store.setPresenceHidden(me, m.hidden === true);
+            pushPresence(me);
+            for (const w of sockets.get(me) ?? []) for (const u of w.data.watching ?? []) {
+              const p = presenceOf(me, u);
+              if (p) w.send(JSON.stringify(p));
+            }
+            return;
+          }
           default:
             return ws.send(JSON.stringify({ t: "error", error: "unknown_type" }));
         }
       },
       close(ws) {
-        sockets.get(ws.data.username)?.delete(ws);
+        const u = ws.data.username;
+        sockets.get(u)?.delete(ws);
+        unwatchAll(ws);
+        if ((sockets.get(u)?.size ?? 0) === 0) { store.setLastSeen(u, Date.now()); pushPresence(u); }
       },
     },
   });

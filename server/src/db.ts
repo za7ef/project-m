@@ -79,11 +79,27 @@ export class Store {
   // ترقية قواعد بيانات الإصدارات السابقة
   private migrate() {
     const cols = (this.db.query("PRAGMA table_info(users)").all() as { name: string }[]).map((c) => c.name);
-    for (const [c, t] of [["auth_hash", "TEXT"], ["kdf_salt", "TEXT"], ["kdf_iter", "INTEGER"], ["key_blob", "TEXT"]])
+    for (const [c, t] of [["auth_hash", "TEXT"], ["kdf_salt", "TEXT"], ["kdf_iter", "INTEGER"], ["key_blob", "TEXT"], ["last_seen", "INTEGER"], ["presence_hidden", "INTEGER"]])
       if (!cols.includes(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`);
     // جلسات الإصدار 1.0/1.1 (رمز واحد لكل حساب) تُنقل إلى جدول الجلسات
     this.db.exec(`INSERT OR IGNORE INTO sessions (token_hash, username, created_at)
                   SELECT token_hash, username, created_at FROM users WHERE token_hash != ''`);
+  }
+
+  // 2.8 presence: last time the last socket closed, and the reciprocal «لا أحد» switch
+  lastSeen(username: string): number | null {
+    const r = this.db.query("SELECT last_seen FROM users WHERE username = ?").get(username) as { last_seen: number | null } | null;
+    return r?.last_seen ?? null;
+  }
+  setLastSeen(username: string, ts: number) {
+    this.db.query("UPDATE users SET last_seen = ? WHERE username = ?").run(ts, username);
+  }
+  presenceHidden(username: string): boolean {
+    const r = this.db.query("SELECT presence_hidden FROM users WHERE username = ?").get(username) as { presence_hidden: number | null } | null;
+    return (r?.presence_hidden ?? 0) === 1;
+  }
+  setPresenceHidden(username: string, hidden: boolean) {
+    this.db.query("UPDATE users SET presence_hidden = ? WHERE username = ?").run(hidden ? 1 : 0, username);
   }
 
   secret(): string {
