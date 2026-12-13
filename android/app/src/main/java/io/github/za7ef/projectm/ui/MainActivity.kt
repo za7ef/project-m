@@ -35,12 +35,39 @@ class MainActivity : ComponentActivity() {
                         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
+                val call by core.calls.state.collectAsStateWithLifecycle()
+                // auto-enter PiP (API 31+) only while a video call is on screen
+                LaunchedEffect(call?.video, call?.cameraOn, call?.remoteCamera, call?.remoteSharing, call?.phase) {
+                    runCatching { setPictureInPictureParams(pipParams()) }
+                }
                 if (signedIn) androidx.compose.foundation.layout.Box {
                     MainScreen(core, pendingChat)
                     CallOverlay(core)
                 } else AuthScreen(core)
             }
         }
+    }
+
+    /** 2.8: a video call keeps showing the other side in Android Picture in Picture when the app goes to the background. */
+    private fun videoCall(): Boolean {
+        val c = App.core.calls.state.value ?: return false
+        return c.phase != io.github.za7ef.projectm.core.CallPhase.ended && (c.video || c.cameraOn || (c.remoteSharing && c.remoteCamera))
+    }
+
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val b = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(videoCall()).setSeamlessResizeEnabled(false)
+        return b.build()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && videoCall()) runCatching { enterPictureInPictureMode(pipParams()) }
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        CallPip.active.value = inPip
     }
 
     override fun onNewIntent(intent: Intent) {

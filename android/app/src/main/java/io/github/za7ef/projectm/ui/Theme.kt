@@ -4,6 +4,7 @@
 package io.github.za7ef.projectm.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -15,6 +16,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 
 /** Colors taken from the iOS app (AppSettings defaults and the iOS dark system colors). */
@@ -68,13 +71,15 @@ fun PMTheme(content: @Composable () -> Unit) {
  */
 @Composable
 fun SoftTopBar(title: String, modifier: Modifier = Modifier, fade: Color = PM.bg, back: (() -> Unit)? = null,
-               actions: @Composable RowScope.() -> Unit = {}) {
+               leading: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Box(modifier.fillMaxWidth().background(Brush.verticalGradient(
         0f to fade, 0.55f to fade.copy(alpha = 0.85f), 1f to fade.copy(alpha = 0f)))) {
         Box(Modifier.statusBarsPadding().fillMaxWidth().height(60.dp).padding(horizontal = 16.dp)) {
             if (back != null) Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart)) {
                 GlassCircleButton(PMIcon.chevronBack, "رجوع", onClick = back)
             }
+            // iOS topBarLeading: the right edge in Arabic
+            if (leading != null && back == null) Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart)) { leading() }
             Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 modifier = Modifier.align(androidx.compose.ui.Alignment.Center).padding(horizontal = 56.dp))
             Row(Modifier.align(androidx.compose.ui.Alignment.CenterEnd), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -101,3 +106,40 @@ fun SectionTitle(t: String) =
 @Composable
 fun tabListPadding(): PaddingValues =
     PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp, bottom = 120.dp)
+
+/** iOS insetGrouped List section: a #1C1C1E card, radius 26, rows separated by inset hairlines. */
+@Composable
+fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
+        .background(Color(0xFF1C1C1E)), content = content)
+}
+
+/** Hairline between rows of a [ListCard], inset past the avatar like iOS. */
+@Composable
+fun RowHairline(inset: Dp = 76.dp) {
+    Box(Modifier.fillMaxWidth().padding(start = inset).height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))
+}
+
+/** iOS .searchable field under the large title: glass capsule with a magnifier and a placeholder. */
+@Composable
+fun GlassSearchField(value: String, onChange: (String) -> Unit, prompt: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(44.dp).glass(androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 14.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.foundation.Canvas(Modifier.size(17.dp)) {
+            val k = size.minDimension / 24f
+            drawCircle(PM.secondary, 7f * k, androidx.compose.ui.geometry.Offset(10f * k, 10f * k), style = androidx.compose.ui.graphics.drawscope.Stroke(2.2f * k))
+            drawLine(PM.secondary, androidx.compose.ui.geometry.Offset(15.2f * k, 15.2f * k), androidx.compose.ui.geometry.Offset(21f * k, 21f * k), 2.4f * k,
+                androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        Box(Modifier.weight(1f).padding(start = 8.dp)) {
+            if (value.isEmpty()) Text(prompt, color = PM.secondary, fontSize = 17.sp, maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(value, onChange, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = PM.text, fontSize = 17.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.accent), modifier = Modifier.fillMaxWidth())
+        }
+        if (value.isNotEmpty()) Box(Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(PM.secondary.copy(alpha = 0.5f))
+            .clickable { onChange("") }, contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Glyph(PMIcon.close, PM.bg, Modifier.size(10.dp))
+        }
+    }
+}

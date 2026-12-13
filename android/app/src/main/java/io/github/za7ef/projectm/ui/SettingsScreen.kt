@@ -74,63 +74,86 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
             item { LargeTitle(Tab.settings.title) }
+            // iOS SettingsView order: profile card, الهوية, الحساب, (Android) الاتصال, المحادثات, الأمان, about + policies, logout, delete
             item {
+                val connected by core.connected.collectAsStateWithLifecycle()
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(26.dp)).background(PM.surface)
-                    .clickable { go(Page.profile) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(core, user, 64.dp)
-                    Column(Modifier.padding(horizontal = 14.dp)) {
+                    .clickable { go(Page.profile) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(core, user, 60.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(profiles[user]?.name?.takeIf { it.isNotBlank() } ?: user, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Text("@$user", color = PM.secondary)
-                        profiles[user]?.status?.takeIf { it.isNotBlank() }?.let { Text(it, color = PM.secondary, fontSize = 13.sp) }
+                        Text("@$user", color = PM.secondary, fontSize = 14.sp)
+                        profiles[user]?.status?.takeIf { it.isNotBlank() }?.let { Text(it, color = PM.secondary, fontSize = 13.sp, maxLines = 1) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(if (connected) PMIcon.check else PMIcon.close, if (connected) Color(0xFF30D158) else PM.secondary, Modifier.size(13.dp))
+                            Text(if (connected) " متصل" else " غير متصل", color = if (connected) Color(0xFF30D158) else PM.secondary, fontSize = 13.sp)
+                        }
                     }
+                    Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(15.dp))
                 }
+                Footer("اضغط لتعديل الصورة واللقب والحالة.")
             }
             if (update != null) item { UpdateBanner(update) }
+            item { SectionTitle("الهوية") }
+            item {
+                Group { SRow("المعرّف العام", value = "@$user", icon = PMIcon.contacts) {} }
+                Footer("المعرّف يبحث به الآخرون لإضافتك.")
+            }
             item { SectionTitle("الحساب") }
-            item { Group { SRow("الملف الشخصي") { go(Page.profile) }; SRow("النسخة الاحتياطية") { go(Page.backup) } } }
+            item { Group { SRow("النسخ الاحتياطي", icon = PMIcon.save) { go(Page.backup) } } }
             item { SectionTitle("الاتصال") }
             item {
                 Group {
-                    SRow("الإشعارات") {
+                    SRow("الإشعارات", icon = PMIcon.chats) {
                         ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
                     }
                     val pm = ctx.getSystemService(PowerManager::class.java)
                     val exempt = pm.isIgnoringBatteryOptimizations(ctx.packageName)
-                    SRow(if (exempt) "استلام الرسائل بالخلفية: مفعّل" else "السماح بالعمل في الخلفية") {
+                    SRow(if (exempt) "استلام الرسائل بالخلفية: مفعّل" else "السماح بالعمل في الخلفية", icon = PMIcon.download) {
                         if (!exempt) runCatching {
                             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
                         }
                     }
                 }
-                Text("يُبقي التطبيق اتصالًا مشفّرًا بالخادم لاستلام الرسائل بدون خدمات Google. استثناؤه من توفير البطارية يمنع النظام من قطع الاتصال.",
-                    color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Footer("يُبقي التطبيق اتصالًا مشفّرًا بالخادم لاستلام الرسائل بدون خدمات Google. استثناؤه من توفير البطارية يمنع النظام من قطع الاتصال.")
             }
             item { SectionTitle("المحادثات") }
             item {
                 Group {
                     var sounds by remember { mutableStateOf(io.github.za7ef.projectm.core.Sounds.enabled(ctx)) }
-                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("أصوات الإرسال والاستلام", fontSize = 17.sp, modifier = Modifier.weight(1f))
-                        Switch(sounds, { sounds = it; io.github.za7ef.projectm.core.Sounds.setEnabled(ctx, it) })
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(PMIcon.mic, PM.accent, Modifier.size(20.dp))
+                        Text("أصوات الإرسال والاستلام", fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                        Switch(sounds, { sounds = it; io.github.za7ef.projectm.core.Sounds.setEnabled(ctx, it) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF30D158), checkedThumbColor = Color.White))
                     }
                 }
-                Text("صوت خفيف واهتزاز عند إرسال رسالة واستلامها داخل المحادثة. لا يُسمع في الوضع الصامت أو «عدم الإزعاج».",
-                    color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
-            item { SectionTitle("عام") }
-            item { Group { SRow("حول التطبيق") { go(Page.about) } } }
+            item { SectionTitle("الأمان") }
             item {
                 Group {
-                    SRow("تسجيل الخروج", PM.danger) { confirm = "logout" }
-                    SRow("حذف الحساب", PM.danger) { confirm = "delete" }
+                    SInfo(PMIcon.lock, "تشفير من طرف لطرف: X3DH + Double Ratchet")
+                    SInfo(PMIcon.lock, "المفاتيح الخاصة محفوظة في مخزن المفاتيح على هذا الجهاز فقط")
                 }
+            }
+            item {
+                Spacer(Modifier.height(20.dp))
+                Group {
+                    SRow("حول التطبيق", icon = PMIcon.doc) { go(Page.about) }
+                    SRow("سياسة الاستخدام", icon = PMIcon.doc) { go(Page.terms) }
+                    SRow("سياسة الخصوصية", icon = PMIcon.lock) { go(Page.privacy) }
+                }
+            }
+            item { Spacer(Modifier.height(20.dp)); Group { SRow("تسجيل الخروج", PM.accent) { confirm = "logout" } } }
+            item {
+                Spacer(Modifier.height(20.dp)); Group { SRow("حذف الحساب", PM.danger) { confirm = "delete" } }
+                Footer("يحذف الحساب من الخادم وكل المحادثات والمفاتيح من هذا الجهاز نهائيًا.")
             }
         }
         SoftTopBar("")
     }
     confirm?.let { c ->
-        AlertDialog(onDismissRequest = { confirm = null },
+        GlassAlertDialog(onDismissRequest = { confirm = null },
             title = { Text(if (c == "logout") "تسجيل الخروج؟" else "حذف الحساب نهائيًا؟") },
             text = {
                 Text(if (c == "logout") "تُرفع نسخة احتياطية مشفّرة ثم تُمسح البيانات من هذا الجهاز. يبقى الحساب على الخادم ويمكن الدخول من جديد بكلمة المرور."
@@ -155,15 +178,32 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SRow(title: String, color: Color = PM.text, onClick: () -> Unit) {
+private fun SRow(title: String, color: Color = PM.text, icon: PMIcon? = null, value: String? = null, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Box(Modifier.padding(start = 18.dp).fillMaxWidth().height(0.5.dp).background(PM.separator))
+        Box(Modifier.padding(start = if (icon != null) 50.dp else 18.dp).fillMaxWidth().height(0.5.dp).background(PM.separator))
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            // iOS Label: accent icon, then the title
+            icon?.let { Glyph(it, PM.accent, Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)) }
             Text(title, color = color, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            if (color == PM.text) Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(15.dp))
+            value?.let { Text(it, color = PM.secondary, fontSize = 17.sp, maxLines = 1) }
+            if (color == PM.text && value == null) Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(15.dp))
         }
     }
 }
+
+@Composable
+private fun SInfo(icon: PMIcon, text: String) {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.padding(start = 50.dp).fillMaxWidth().height(0.5.dp).background(PM.separator))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, PM.accent, Modifier.size(18.dp)); Spacer(Modifier.width(12.dp))
+            Text(text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun Footer(t: String) = Text(t, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 6.dp))
 
 // MARK: profile
 

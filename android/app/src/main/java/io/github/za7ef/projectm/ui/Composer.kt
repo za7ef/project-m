@@ -119,22 +119,10 @@ fun Composer(
                 GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, "إرفاق", tint = PM.outBubble, size = 48.dp) {
                     if (!preparing && !recording) menu = true
                 }
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp), containerColor = PM.surface2.copy(alpha = 0.97f)) {
-                        ATTACH_ITEMS.forEach { (t, icon, a) ->
-                            DropdownMenuItem(
-                                text = { Text(t, fontSize = 17.sp) },
-                                trailingIcon = { Glyph(icon, PM.text, Modifier.size(22.dp)) },
-                                onClick = { menu = false; onAttach(a) })
-                        }
-                        HorizontalDivider(color = PM.separator)
-                        DropdownMenuItem(
-                            text = { Text("إرسال الصور والفيديو بالجودة الأصلية", fontSize = 15.sp) },
-                            leadingIcon = { if (sendOriginal) Glyph(PMIcon.check, PM.accent, Modifier.size(18.dp)) else Spacer(Modifier.size(18.dp)) },
-                            trailingIcon = { Glyph(PMIcon.original, PM.text, Modifier.size(22.dp)) },
-                            onClick = { onToggleOriginal() })
-                    }
-                }
+                // iOS 2.7 «+» menu: same items and order; the quality toggle sits under a break
+                GlassMenu(menu, { menu = false }, alignLeft = true, items =
+                    ATTACH_ITEMS.map { (t, icon, a) -> GlassMenuItem(t, icon) { onAttach(a) } } +
+                    GlassMenuItem("الجودة الأصلية", PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
             }
             // the field stays in place (and keeps focus) while recording; the strip is laid over it
             Box(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)),

@@ -1,5 +1,4 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 // Copyright © 2026 za7ef
 // Attachment bubbles and viewers, like iOS AttachmentViews.swift / LocationViews.swift:
 // photo/video tiles (240 wide, blurred thumbnail until downloaded), file rows, voice notes with a waveform,
@@ -181,8 +180,9 @@ private fun VoiceNote(core: Core, peer: String, m: ChatMessage, a: Attachment, l
 private fun LocationCard(a: Attachment) {
     val ctx = LocalContext.current
     val lat = a.lat ?: return; val lon = a.lon ?: return
-    Column(Modifier.width(240.dp).clip(RoundedCornerShape(14.dp)).clickable { openMap(ctx, lat, lon, a.place) }.padding(4.dp)) {
-        Box(Modifier.size(232.dp, 146.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF242A33)), contentAlignment = Alignment.Center) {
+    // 2.8: map exactly 240×150 like photos, clipped to 15 (bubble 18 − 3 dp border)
+    Column(Modifier.width(240.dp).clip(RoundedCornerShape(15.dp)).clickable { openMap(ctx, lat, lon, a.place) }) {
+        Box(Modifier.size(240.dp, 150.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF242A33)), contentAlignment = Alignment.Center) {
             // seeded by the point, so each place gets its own street pattern
             val seed = ((lat * 1000).toLong() * 31 + (lon * 1000).toLong())
             Canvas(Modifier.fillMaxSize()) {
@@ -352,7 +352,7 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
         loc = l; state = "ready"
         place = placeName(ctx, l.latitude, l.longitude)
     }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = PM.surface) {
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = GlassSheet.color, shape = GlassSheet.shape) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("إرسال الموقع", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text("يُرسَل موقعك مشفّرًا إلى $peerName فقط.", color = PM.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))

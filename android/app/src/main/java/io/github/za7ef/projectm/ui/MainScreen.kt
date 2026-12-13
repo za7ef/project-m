@@ -110,7 +110,7 @@ private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> U
         val itemW = (maxWidth - 8.dp) / n
         val x by animateDpAsState(itemW * selected.ordinal, spring(dampingRatio = 0.78f, stiffness = 420f), label = "pill")
         // inner pill (RTL: the offset runs from the right edge, so tab 0 «الدردشات» is rightmost like iOS)
-        Box(Modifier.padding(4.dp).offset(x = x).width(itemW).fillMaxHeight().clip(shape).background(Color.White.copy(alpha = 0.11f)))
+        Box(Modifier.padding(4.dp).offset(x = x).width(itemW).fillMaxHeight().clip(shape).background(Color.Black.copy(alpha = 0.62f)))   // iOS: dark selected pill
         Row(Modifier.fillMaxSize().padding(4.dp)) {
             Tab.entries.forEach { t ->
                 val on = t == selected
@@ -165,6 +165,9 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
         }.sortedByDescending { if (it.messages.isEmpty()) Long.MAX_VALUE else it.lastDate }
     }
     var menu by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val q = search.trim().lowercase().let { if (it.startsWith("@")) it.drop(1) else it }
+    val shown = if (q.isEmpty()) list else list.filter { it.peer.contains(q) || core.chatTitle(it.peer).contains(q, ignoreCase = true) }
     var newGroup by remember { mutableStateOf(false) }
     var newList by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -172,22 +175,30 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
     val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = tabListPadding()) {
-            item { LargeTitle(Tab.chats.title, if (connected) null else "جارٍ الاتصال…") }
+            item { LargeTitle(Tab.chats.title) }
+            item { GlassSearchField(search, { search = it }, "بحث", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) }
             if (update != null) item { UpdateBanner(update) }
+            // iOS ContentUnavailableView
             if (list.isEmpty()) item {
-                Text("لا توجد محادثات بعد. أضف جهة اتصال بمعرّفها من «جهات الاتصال».", color = PM.secondary,
-                    modifier = Modifier.padding(32.dp))
+                Column(Modifier.fillMaxWidth().padding(top = 120.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Glyph(PMIcon.chats, PM.secondary, Modifier.size(44.dp))
+                    Text("لا توجد محادثات", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Text("أضف جهة اتصال، ثم ابدأ المحادثة من زر الكتابة.", color = PM.secondary, fontSize = 15.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                }
             }
-            itemsIndexed(list, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0) { open(c.peer) } }
+            itemsIndexed(shown, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0) { open(c.peer) } }
         }
-        SoftTopBar(if (scrolled) Tab.chats.title else "", actions = {
+        // iOS: wifi.exclamationmark on the leading (right) side while offline; compose menu on the trailing (left)
+        SoftTopBar(if (scrolled) Tab.chats.title else "", leading = {
+            if (!connected) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Glyph(PMIcon.wifiOff, PM.secondary, Modifier.size(22.dp)) }
+        }, actions = {
             Box {
                 GlassCircleButton(PMIcon.compose, "محادثة جديدة", tint = PM.accent) { menu = true }
-                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(18.dp), containerColor = PM.surface2) {
-                    DropdownMenuItem({ Text("محادثة جديدة") }, { menu = false; compose() }, leadingIcon = { Glyph(PMIcon.compose, PM.text, Modifier.size(20.dp)) })
-                    DropdownMenuItem({ Text("مجموعة جديدة") }, { menu = false; newGroup = true }, leadingIcon = { Glyph(PMIcon.contacts, PM.text, Modifier.size(20.dp)) })
-                    DropdownMenuItem({ Text("رسالة جماعية جديدة") }, { menu = false; newList = true }, leadingIcon = { Glyph(PMIcon.send, PM.text, Modifier.size(20.dp)) })
-                }
+                GlassMenu(menu, { menu = false }, alignLeft = true, preferAbove = false, items = listOf(
+                    GlassMenuItem("محادثة جديدة", PMIcon.chats) { compose() },
+                    GlassMenuItem("مجموعة جديدة", PMIcon.contacts) { newGroup = true },
+                    GlassMenuItem("رسالة جماعية", PMIcon.megaphone) { newList = true }))
             }
         })
     }

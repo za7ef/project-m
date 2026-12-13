@@ -215,10 +215,9 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
                                 }
                                 if (m.admin) Text("مشرف", color = PM.secondary, fontSize = 13.sp)
                             }
-                            DropdownMenu(memberMenu == m.username, { memberMenu = null }) {
-                                DropdownMenuItem({ Text(if (m.admin) "إلغاء الإشراف" else "تعيين مشرفًا") }, { core.setAdmin(gid, m.username, !m.admin); memberMenu = null })
-                                DropdownMenuItem({ Text("إزالة من المجموعة", color = PM.danger) }, { core.removeMember(gid, m.username); memberMenu = null })
-                            }
+                            GlassMenu(memberMenu == m.username, { memberMenu = null }, alignLeft = false, preferAbove = false, items = listOf(
+                                GlassMenuItem(if (m.admin) "إلغاء الإشراف" else "تعيين مشرفًا", PMIcon.contacts) { core.setAdmin(gid, m.username, !m.admin) },
+                                GlassMenuItem("إزالة من المجموعة", PMIcon.trash, danger = true) { core.removeMember(gid, m.username) }))
                         }
                     }
                 }
@@ -237,7 +236,7 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
     }
     if (adding) MemberPicker(core, "إضافة أعضاء", "إضافة", askName = false, exclude = g.members.map { it.username }.toSet(),
         max = GroupInfo.MAX_MEMBERS - g.members.size, onDone = { _, users -> core.addMembers(gid, users); adding = false }, onDismiss = { adding = false })
-    if (confirmLeave) AlertDialog(onDismissRequest = { confirmLeave = false },
+    if (confirmLeave) GlassAlertDialog(onDismissRequest = { confirmLeave = false },
         title = { Text("مغادرة «${g.name}»؟") },
         text = { Text("لن تصلك رسائل المجموعة بعد المغادرة، وتبقى المحادثة للقراءة فقط.") },
         confirmButton = { TextButton({ core.leaveGroup(gid); confirmLeave = false }) { Text("مغادرة", color = PM.danger) } },
@@ -286,7 +285,7 @@ private fun ListInfoScreen(core: Core, id: String, onDismiss: () -> Unit, onDele
     }
     if (editing) MemberPicker(core, "تعديل القائمة", "حفظ", askName = true, initialName = l.name, initial = l.members.toSet(),
         max = BroadcastList.MAX_MEMBERS, onDone = { name, users -> core.updateList(id, name, users); editing = false }, onDismiss = { editing = false })
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
+    if (confirmDelete) GlassAlertDialog(onDismissRequest = { confirmDelete = false },
         title = { Text("حذف «${l.name}»؟") },
         text = { Text("تُحذف القائمة ومحادثتها من هذا الهاتف. الرسائل التي وصلت للمستلمين تبقى عندهم.") },
         confirmButton = { TextButton({ core.deleteChat(ChatID.list(id)); confirmDelete = false; onDeleted() }) { Text("حذف", color = PM.danger) } },

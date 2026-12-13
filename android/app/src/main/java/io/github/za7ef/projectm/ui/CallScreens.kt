@@ -1,4 +1,5 @@
 // Copyright © 2026 za7ef
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 // Call screen (iOS CallViews) with screen share, and the Calls tab (history).
 package io.github.za7ef.projectm.ui
 
@@ -8,6 +9,16 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.TextureView
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +26,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,23 +60,30 @@ private fun Context.activity(): Activity? {
     return null
 }
 
-/** Starts a call after the microphone permission. */
+/** 2.8: Android Picture in Picture state of the activity (the video call shows only the big video in it). */
+object CallPip { val active = mutableStateOf(false) }
+
+/** Starts a voice or video call after the microphone (and, for video, camera) permission. */
 @Composable
-fun rememberCallStarter(core: Core): (String) -> Unit {
+fun rememberCallStarter(core: Core): (String, Boolean) -> Unit {
     val ctx = LocalContext.current
-    var target by remember { mutableStateOf<String?>(null) }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        val p = target
-        if (ok && p != null) core.calls.start(p)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
-        else if (!ok) Toast.makeText(ctx, "اسمح للتطبيق باستخدام الميكروفون لإجراء المكالمات.", Toast.LENGTH_LONG).show()
+    var target by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val t = target
+        val mic = res[android.Manifest.permission.RECORD_AUDIO] ?: granted(ctx, android.Manifest.permission.RECORD_AUDIO)
+        if (mic && t != null) core.calls.start(t.first, t.second)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
+        else if (!mic) Toast.makeText(ctx, "اسمح للتطبيق باستخدام الميكروفون لإجراء المكالمات.", Toast.LENGTH_LONG).show()
     }
-    return { peer ->
-        target = peer
-        if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            core.calls.start(peer)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
-        else perm.launch(android.Manifest.permission.RECORD_AUDIO)
+    return { peer, video ->
+        target = peer to video
+        val need = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, if (video) android.Manifest.permission.CAMERA else null)
+            .filter { !granted(ctx, it) }
+        if (need.isEmpty()) core.calls.start(peer, video)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
+        else perm.launch(need.toTypedArray())
     }
 }
+
+private fun granted(ctx: Context, p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
 private fun dur(s: Long) = "%d:%02d".format(s / 60, s % 60)
 
@@ -79,15 +100,41 @@ fun CallOverlay(core: Core) {
         onDispose { act?.setShowWhenLocked(false); act?.setTurnScreenOn(false) }
     }
     BackHandler {}
-    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) core.calls.answer() else core.calls.hangUp()
+    // answering: microphone, plus the camera for a video call (the camera joins once media connects)
+    val answerPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res[android.Manifest.permission.RECORD_AUDIO] ?: granted(ctx, android.Manifest.permission.RECORD_AUDIO)) core.calls.answer() else core.calls.hangUp()
     }
+    val answer = {
+        val need = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, if (s.video) android.Manifest.permission.CAMERA else null).filter { !granted(ctx, it) }
+        if (need.isEmpty()) core.calls.answer() else answerPerm.launch(need.toTypedArray())
+    }
+    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) core.calls.startCamera() else Toast.makeText(ctx, "اسمح للتطبيق باستخدام الكاميرا لمكالمات الفيديو.", Toast.LENGTH_LONG).show()
+    }
+    val toggleCamera = {
+        if (s.cameraOn) core.calls.stopCamera()
+        else if (granted(ctx, android.Manifest.permission.CAMERA)) core.calls.startCamera()
+        else camPerm.launch(android.Manifest.permission.CAMERA)
+    }
+    LaunchedEffect(s.error) { s.error?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show(); core.calls.clearError() } }
     val shareLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val d = r.data
         if (r.resultCode == Activity.RESULT_OK && d != null) CallService.share(ctx, r.resultCode, d)
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.phase) { while (s.phase == CallPhase.active) { now = System.currentTimeMillis(); delay(500) } }
+    val status = when (s.phase) {
+        CallPhase.calling -> if (s.peerRinging) "يرن…" else "جارٍ الاتصال…"
+        CallPhase.incoming -> if (s.video) "مكالمة فيديو واردة" else "مكالمة صوتية واردة"
+        CallPhase.connecting -> "جارٍ التوصيل…"
+        CallPhase.active -> s.connectedAt?.let { dur((now - it) / 1000) } ?: ""
+        CallPhase.ended -> s.endedReason ?: "انتهت المكالمة"
+    }
+    // 2.8: either side's camera → the full-screen video layout (iOS VideoCallStage)
+    if (s.video || s.cameraOn || (s.remoteCamera && s.remoteSharing)) {
+        VideoCallStage(core, s, status, answer, toggleCamera)
+        return
+    }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2A1F4A), Color(0xFF0E0E12)))).clickable(enabled = false) {}) {
         if (s.remoteSharing) {
@@ -104,48 +151,202 @@ fun CallOverlay(core: Core) {
                 .graphicsLayer { rotationZ = rot })
         }
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(if (s.remoteSharing) 8.dp else 60.dp))
+            Spacer(Modifier.height(if (s.remoteSharing) 8.dp else 40.dp))
             if (!s.remoteSharing) {
                 val pulse by animateFloatAsState(1f + level * 0.15f, label = "lvl")
                 Box(Modifier.scale(pulse)) { Avatar(core, s.peer, 120.dp) }
                 Spacer(Modifier.height(20.dp))
             }
-            Text(core.displayName(s.peer), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+            Text(core.displayName(s.peer), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+            Text("@" + s.peer, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
             Text(when (s.phase) {
                 CallPhase.calling -> if (s.peerRinging) "يرن…" else "جارٍ الاتصال…"
-                CallPhase.incoming -> "مكالمة صوتية مشفّرة"
-                CallPhase.connecting -> "جارٍ التوصيل…"
-                CallPhase.active -> (s.connectedAt?.let { dur((now - it) / 1000) } ?: "") + if (s.sharing) " · تشارك شاشتك" else ""
-                CallPhase.ended -> s.endedReason ?: "انتهت المكالمة"
-            }, color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(PMIcon.lock, Color.White.copy(alpha = 0.6f), Modifier.size(11.dp))
-                Text(" مشفّرة من طرف لطرف", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                CallPhase.incoming -> status
+                CallPhase.connecting -> status
+                CallPhase.active -> status + if (s.sharing) " · تشارك شاشتك" else ""
+                CallPhase.ended -> status
+            }, color = Color.White.copy(alpha = 0.85f), fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
+            // iOS: lock label in a glass capsule
+            Row(Modifier.padding(top = 14.dp).glass(RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(PMIcon.lock, Color.White.copy(alpha = 0.85f), Modifier.size(11.dp))
+                Text(" مكالمة مشفّرة من طرف لطرف", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
             if (s.phase == CallPhase.incoming) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     RoundAction(PMIcon.phone, "رفض", PM.danger, rotate = 135f) { core.calls.hangUp() }
-                    RoundAction(PMIcon.phone, "رد", Color(0xFF30D158)) {
-                        if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) core.calls.answer()
-                        else micPerm.launch(android.Manifest.permission.RECORD_AUDIO)
-                    }
+                    RoundAction(PMIcon.phone, "رد", Color(0xFF30D158)) { answer() }
                 }
             } else if (s.phase != CallPhase.ended) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    ToggleAction(PMIcon.mic, if (s.muted) "إلغاء الكتم" else "كتم", s.muted) { core.calls.setMuted(!s.muted) }
-                    ToggleAction(PMIcon.share, if (s.sharing) "إيقاف المشاركة" else "مشاركة الشاشة", s.sharing, enabled = s.phase == CallPhase.active) {
+                    ToggleAction(PMIcon.mic, "كتم", s.muted) { core.calls.setMuted(!s.muted) }
+                    ToggleAction(PMIcon.calls, "مكبر الصوت", s.speaker) { core.calls.toggleSpeaker() }
+                    // 2.8: voice → video mid-call
+                    ToggleAction(PMIcon.video, "فيديو", false, enabled = s.phase == CallPhase.active) { toggleCamera() }
+                    ToggleAction(PMIcon.share, if (s.sharing) "إيقاف" else "مشاركة الشاشة", s.sharing, enabled = s.phase == CallPhase.active) {
                         if (s.sharing) core.calls.stopShare()
                         else shareLauncher.launch(ctx.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
                     }
-                    ToggleAction(PMIcon.calls, "مكبّر الصوت", s.speaker) { core.calls.toggleSpeaker() }
                 }
                 Spacer(Modifier.height(28.dp))
                 RoundAction(PMIcon.phone, "إنهاء", PM.danger, rotate = 135f) { core.calls.hangUp() }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(40.dp))
         }
     }
+}
+
+// MARK: 2.8 video calls (iOS VideoCallViews.swift)
+
+/** Full-screen video: the other side big, our camera in a draggable corner preview (tap to swap), tap to hide controls. */
+@Composable
+private fun VideoCallStage(core: Core, s: io.github.za7ef.projectm.core.CallState, status: String, answer: () -> Unit, toggleCamera: () -> Unit) {
+    val inPip by CallPip.active
+    var chrome by remember { mutableStateOf(true) }
+    var swapped by remember { mutableStateOf(false) }
+    val remoteVisible = s.remoteCamera && s.remoteSharing
+    val smallVisible = remoteVisible && s.cameraOn && !inPip
+    LaunchedEffect(smallVisible) { if (!smallVisible) swapped = false }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)
+        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { chrome = !chrome }) {
+        // big
+        when {
+            remoteVisible && !(swapped && s.cameraOn) -> RemoteVideo(core, s, Modifier.fillMaxSize())
+            s.cameraOn -> LocalPreview(core, Modifier.fillMaxSize())
+            else -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                // camera off on both sides: the avatar, as in a voice call
+                Avatar(core, s.peer, if (inPip) 64.dp else 120.dp)
+                if (!inPip) Text("الكاميرا متوقفة", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 14.dp))
+            }
+        }
+        if (inPip) return@BoxWithConstraints
+        // small, snapping to the nearest corner like FaceTime
+        if (smallVisible) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val insets = WindowInsets.systemBars
+            val topPx = insets.getTop(density) + with(density) { (if (chrome) 64.dp else 12.dp).toPx() }
+            val bottomPx = insets.getBottom(density) + with(density) { (if (chrome) 210.dp else 16.dp).toPx() }
+            val side = with(density) { 14.dp.toPx() }
+            val pw = with(density) { 110.dp.toPx() }; val ph = with(density) { 165.dp.toPx() }
+            val W = constraints.maxWidth.toFloat(); val H = constraints.maxHeight.toFloat()
+            var corner by remember { mutableIntStateOf(0) }       // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
+            fun target(c: Int) = androidx.compose.ui.geometry.Offset(if (c % 2 == 0) side else W - side - pw, if (c < 2) topPx else H - bottomPx - ph)
+            val pos = remember { androidx.compose.animation.core.Animatable(target(0), androidx.compose.ui.geometry.Offset.VectorConverter) }
+            val scope = rememberCoroutineScope()
+            var dragging by remember { mutableStateOf(false) }
+            LaunchedEffect(corner, chrome, W, H) { if (!dragging) pos.animateTo(target(corner), androidx.compose.animation.core.spring(0.75f, 400f)) }
+            Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(pos.value.x.toInt(), pos.value.y.toInt()) }
+                .size(110.dp, 165.dp).shadow(10.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                .pointerInput(W, H, chrome) {
+                    detectDragGestures(onDragStart = { dragging = true }, onDragEnd = {
+                        dragging = false
+                        val cx = pos.value.x + pw / 2; val cy = pos.value.y + ph / 2
+                        val c = (if (cy < H / 2) 0 else 2) + (if (cx < W / 2) 0 else 1)
+                        corner = c
+                        scope.launch { pos.animateTo(target(c), androidx.compose.animation.core.spring(0.75f, 400f)) }
+                    }, onDragCancel = { dragging = false; scope.launch { pos.animateTo(target(corner)) } }) { ch, d ->
+                        ch.consume(); scope.launch { pos.snapTo(pos.value + d) }
+                    }
+                }
+                .clickable { swapped = !swapped }) {
+                if (swapped) RemoteVideo(core, s, Modifier.fillMaxSize()) else LocalPreview(core, Modifier.fillMaxSize())
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter),
+            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            Column(Modifier.statusBarsPadding().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(core.displayName(s.peer), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                    style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 12f)))
+                Text(status, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp),
+                    style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 12f)))
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it },
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it }) {
+            Box(Modifier.navigationBarsPadding().padding(bottom = 24.dp)) { VideoControls(core, s, answer, toggleCamera) }
+        }
+    }
+}
+
+/** Glass controls: camera · flip · mute · speaker · end (left to right, as on iOS). */
+@Composable
+private fun VideoControls(core: Core, s: io.github.za7ef.projectm.core.CallState, answer: () -> Unit, toggleCamera: () -> Unit) {
+    if (s.phase == CallPhase.incoming) {
+        Row(horizontalArrangement = Arrangement.spacedBy(60.dp)) {
+            RoundAction(PMIcon.phone, "رفض", PM.danger, rotate = 135f) { core.calls.hangUp() }
+            RoundAction(PMIcon.video, "رد", Color(0xFF30D158)) { answer() }
+        }
+        return
+    }
+    val ended = s.phase == CallPhase.ended
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            SmallGlass(if (s.cameraOn) PMIcon.video else PMIcon.videoSlash, "الكاميرا", on = s.cameraOn, enabled = !ended) { toggleCamera() }
+            SmallGlass(PMIcon.flipCamera, "تبديل الكاميرا", enabled = s.cameraOn && !ended) { core.calls.flipCamera() }
+            SmallGlass(PMIcon.mic, "كتم", on = s.muted, enabled = !ended) { core.calls.setMuted(!s.muted) }
+            SmallGlass(PMIcon.calls, "مكبر الصوت", on = s.speaker, enabled = !ended) { core.calls.toggleSpeaker() }
+            Box(Modifier.size(58.dp).clip(CircleShape).background(PM.danger).clickable(enabled = !ended) { core.calls.hangUp() },
+                contentAlignment = Alignment.Center) {
+                Glyph(PMIcon.phone, Color.White, Modifier.size(24.dp).graphicsLayer { rotationZ = 135f })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallGlass(icon: PMIcon, desc: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(Modifier.size(52.dp).alpha(if (enabled) 1f else 0.4f).clip(CircleShape)
+        .then(if (on) Modifier.background(Color.White) else Modifier.glass(CircleShape))
+        .clickable(enabled = enabled, onClick = onClick)
+        .semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+        Glyph(icon, if (on) Color.Black else Color.White, Modifier.size(22.dp))
+    }
+}
+
+/** The other side's camera: fills the area (iOS resizeAspectFill); a screen stream fits instead. */
+@Composable
+private fun RemoteVideo(core: Core, s: io.github.za7ef.projectm.core.CallState, modifier: Modifier) {
+    BoxWithConstraints(modifier.clipToBounds().background(Color.Black), contentAlignment = Alignment.Center) {
+        val ar = s.remoteSize?.let { (w, h) -> if (w > 0 && h > 0) w.toFloat() / h else null } ?: (9f / 16f)
+        val bw = maxWidth; val bh = maxHeight
+        val cover = s.remoteCamera
+        val wider = bw / bh > ar
+        val (w, h) = if (wider == cover) bw to bw / ar else bh * ar to bh
+        AndroidView({ c -> TextureView(c).apply {
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                var surf: android.view.Surface? = null
+                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                    surf = android.view.Surface(st); core.calls.setRemoteSurface(surf)
+                }
+                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                    core.calls.dropRemoteSurface(surf); surf?.release(); surf = null; return true
+                }
+                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+            }
+        } }, Modifier.requiredSize(w, h))
+    }
+}
+
+/** Our camera, mirrored for the front camera (drawn by the camera pipeline, center-cropped to this view). */
+@Composable
+private fun LocalPreview(core: Core, modifier: Modifier) {
+    AndroidView({ c -> TextureView(c).apply {
+        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            var surf: android.view.Surface? = null
+            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                surf = android.view.Surface(st); core.calls.setPreviewSurface(surf, w, h)
+            }
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) { core.calls.setPreviewSurface(surf, w, h) }
+            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                core.calls.dropPreviewSurface(surf); surf?.release(); surf = null; return true
+            }
+            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        }
+    } }, modifier.background(Color.Black))
 }
 
 @Composable
@@ -160,7 +361,7 @@ private fun RoundAction(icon: PMIcon, label: String, color: Color, rotate: Float
 
 @Composable
 private fun ToggleAction(icon: PMIcon, label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp)) {
         Box(Modifier.size(62.dp).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = if (enabled) 0.18f else 0.08f))
             .clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
             Glyph(icon, if (on) Color.Black else Color.White.copy(alpha = if (enabled) 1f else 0.4f), Modifier.size(26.dp))
@@ -169,40 +370,97 @@ private fun ToggleAction(icon: PMIcon, label: String, on: Boolean, enabled: Bool
     }
 }
 
-/** Calls tab: history, newest first; tap to call back. */
+/** Calls tab (iOS CallsView): «الكل / الفائتة» segmented control, new-call menu, «مسح», rows with a glass call button. */
 @Composable
 fun CallsScreen(core: Core) {
     val log by core.calls.log.collectAsStateWithLifecycle()
+    val call by core.calls.state.collectAsStateWithLifecycle()
+    val contacts by core.contacts.collectAsStateWithLifecycle()
     val startCall = rememberCallStarter(core)
-    var confirmClear by remember { mutableStateOf(false) }
+    var missedOnly by remember { mutableStateOf(false) }
+    var newCall by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    val records = if (missedOnly) log.filter { it.outcome == CallOutcome.missed } else log
     LaunchedEffect(Unit) { core.calls.markSeen() }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
-            item { LargeTitle("المكالمات", "صوتية ومشفّرة من طرف لطرف") }
-            if (log.isEmpty()) item {
-                Text("لا توجد مكالمات بعد. ابدأ مكالمة من زر الهاتف في أي محادثة.", color = PM.secondary, fontSize = 15.sp,
-                    modifier = Modifier.fillMaxWidth().padding(32.dp))
-            }
-            items(log, key = { it.id + it.outgoing }) { r ->
-                val missed = r.outcome == CallOutcome.missed
-                Row(Modifier.fillMaxWidth().clickable { startCall(r.peer) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(core, r.peer, 44.dp)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(core.displayName(r.peer), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (missed) PM.danger else PM.text, maxLines = 1)
-                        Text((if (r.outgoing) "صادرة · " else "واردة · ") + r.outcome.label +
-                            (if (r.duration >= 1) " · " + dur(r.duration.toLong()) else ""), color = PM.secondary, fontSize = 13.sp)
+            item { LargeTitle("المكالمات") }
+            if (records.isNotEmpty()) {
+                item {
+                    ListCard {
+                        records.forEachIndexed { i, r ->
+                            if (i > 0) RowHairline(72.dp)
+                            val missed = r.outcome == CallOutcome.missed
+                            Box {
+                                Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { menuFor = r.id + r.outgoing })
+                                    .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Avatar(core, r.peer, 44.dp)
+                                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                        Text(core.displayName(r.peer), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                            color = if (missed) PM.danger else PM.text, maxLines = 1)
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
+                                            Glyph(if (r.outgoing) PMIcon.arrowOut else PMIcon.arrowIn, PM.secondary, Modifier.size(14.dp))
+                                            if (r.video) Glyph(PMIcon.video, PM.secondary, Modifier.padding(start = 3.dp).size(14.dp))
+                                            Text(if (r.outcome == CallOutcome.completed) dur(r.duration.toLong()) else r.outcome.label,
+                                                color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+                                        }
+                                    }
+                                    Text(shortTime(r.date), color = PM.secondary, fontSize = 12.sp)
+                                    Spacer(Modifier.width(10.dp))
+                                    val can = call == null && r.peer in contacts.contacts
+                                    Box(Modifier.alpha(if (can) 1f else 0.4f)) {
+                                        GlassCircleButton(if (r.video) PMIcon.video else PMIcon.phone, "اتصال بـ ${r.peer}", tint = PM.accent, size = 40.dp) { if (can) startCall(r.peer, r.video) }
+                                    }
+                                }
+                                // iOS swipe «حذف»
+                                GlassMenu(menuFor == r.id + r.outgoing, { menuFor = null }, alignLeft = false, preferAbove = false, items = listOf(
+                                    GlassMenuItem("حذف", PMIcon.trash, danger = true) { core.calls.deleteCall(r.id) }))
+                            }
+                        }
                     }
-                    Text(shortTime(r.date), color = PM.secondary, fontSize = 13.sp)
+                }
+                item {
+                    Text("المكالمات مشفّرة من طرف لطرف. تصل المكالمات الواردة فقط أثناء فتح التطبيق، لعدم وجود إشعارات فورية.",
+                        color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 36.dp, vertical = 8.dp))
+                }
+            } else item {
+                // iOS ContentUnavailableView
+                Column(Modifier.fillMaxWidth().padding(top = 140.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Glyph(PMIcon.phone, PM.secondary, Modifier.size(44.dp))
+                    Text("لا توجد مكالمات", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Text("اتصل بجهة اتصال من محادثتها أو من هنا. تصل المكالمات الواردة فقط أثناء فتح التطبيق.", color = PM.secondary, fontSize = 15.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            if (log.isNotEmpty()) item {
-                TextButton({ confirmClear = true }, Modifier.fillMaxWidth().padding(16.dp)) { Text("مسح السجل", color = PM.danger) }
+        }
+        // toolbar: «مسح» on the leading (right) side, segmented control in the middle, new call on the trailing (left) side
+        SoftTopBar("", leading = {
+            if (log.isNotEmpty()) Box(Modifier.height(44.dp).glass(RoundedCornerShape(50)).clickable { core.calls.clearLog() }.padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center) { Text("مسح", color = PM.danger, fontSize = 16.sp) }
+        }) {
+            Box {
+                Box(Modifier.alpha(if (call == null && contacts.contacts.isNotEmpty()) 1f else 0.4f)) {
+                    GlassCircleButton(PMIcon.phonePlus, "مكالمة جديدة", tint = PM.accent, size = 48.dp) { if (call == null && contacts.contacts.isNotEmpty()) newCall = true }
+                }
+                GlassMenu(newCall, { newCall = false }, alignLeft = true, preferAbove = false, width = 280.dp,
+                    items = contacts.contacts.map { c -> GlassMenuItem(core.displayName(c) + "  @" + c) { startCall(c, false) } })
             }
         }
-        SoftTopBar("")
+        Segmented(listOf("الكل", "الفائتة"), if (missedOnly) 1 else 0, { missedOnly = it == 1 },
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).width(180.dp))
     }
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("مسح سجل المكالمات؟") },
-        confirmButton = { TextButton({ core.calls.clearLog(); confirmClear = false }) { Text("مسح", color = PM.danger) } },
-        dismissButton = { TextButton({ confirmClear = false }) { Text("إلغاء") } })
+}
+
+/** iOS segmented Picker in a glass capsule. */
+@Composable
+fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.height(36.dp).glass(RoundedCornerShape(50)).padding(3.dp)) {
+        labels.forEachIndexed { i, l ->
+            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
+                .background(if (i == selected) Color.White.copy(alpha = 0.22f) else Color.Transparent).clickable { onSelect(i) },
+                contentAlignment = Alignment.Center) {
+                Text(l, color = PM.text, fontSize = 14.sp, fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
 }

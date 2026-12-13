@@ -24,7 +24,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class PMIcon { chats, contacts, calls, updates, settings, compose, chevronBack, chevronSmall, phone, plus, mic, send, lock,
-    photo, camera, doc, location, pin, trash, lockOpen, chevronUp, play, pause, download, close, share, save, hourglass, original, check }
+    photo, camera, doc, location, pin, trash, lockOpen, chevronUp, play, pause, download, close, share, save, hourglass, original, check,
+    cameraFill, pencil, eyeSlash, chevronDown, wifiOff, megaphone, phonePlus, arrowOut, arrowIn, eye, video, videoSlash, flipCamera }
 
 private fun svg(d: String): Path = PathParser().parsePathString(d).toPath()
 
@@ -201,6 +202,86 @@ private fun DrawScope.drawGlyph(icon: PMIcon, color: Color) {
             drawPath(Path().apply { moveTo(19.2f, 2.6f); lineTo(19.9f, 4.4f); lineTo(21.6f, 5.1f); lineTo(19.9f, 5.8f); lineTo(19.2f, 7.6f)
                 lineTo(18.5f, 5.8f); lineTo(16.8f, 5.1f); lineTo(18.5f, 4.4f); close() }, color)
         }
+        PMIcon.cameraFill -> {
+            // SF camera.fill: solid body, lens cut out (even-odd)
+            val p = Path().apply {
+                fillType = PathFillType.EvenOdd
+                moveTo(4.6f, 7.2f); lineTo(7.4f, 7.2f); lineTo(8.9f, 4.9f); quadraticBezierTo(9.3f, 4.4f, 9.9f, 4.4f); lineTo(14.1f, 4.4f)
+                quadraticBezierTo(14.7f, 4.4f, 15.1f, 4.9f); lineTo(16.6f, 7.2f); lineTo(19.4f, 7.2f)
+                quadraticBezierTo(21.8f, 7.2f, 21.8f, 9.6f); lineTo(21.8f, 17.4f); quadraticBezierTo(21.8f, 19.8f, 19.4f, 19.8f)
+                lineTo(4.6f, 19.8f); quadraticBezierTo(2.2f, 19.8f, 2.2f, 17.4f); lineTo(2.2f, 9.6f); quadraticBezierTo(2.2f, 7.2f, 4.6f, 7.2f); close()
+                addOval(androidx.compose.ui.geometry.Rect(Offset(8.1f, 9.4f), Size(7.8f, 7.8f)))
+            }
+            drawPath(p, color)
+            drawCircle(color, 2.4f, Offset(12f, 13.3f))
+        }
+        PMIcon.pencil -> {
+            // SF pencil: a slanted stroke with a pointed tip at the bottom-left
+            drawLine(color, Offset(17.6f, 4.2f), Offset(6.4f, 15.4f), 2.4f, StrokeCap.Round)
+            drawPath(Path().apply { moveTo(5.4f, 16.6f); lineTo(4.2f, 19.8f); lineTo(7.4f, 18.6f); close() }, color)
+            drawLine(color, Offset(18.8f, 3.0f), Offset(20.4f, 4.6f), 2.0f, StrokeCap.Round)
+        }
+        PMIcon.eyeSlash -> {
+            drawPath(Path().apply {
+                moveTo(2.4f, 12f); quadraticBezierTo(6.4f, 5.6f, 12f, 5.6f); quadraticBezierTo(17.6f, 5.6f, 21.6f, 12f)
+                quadraticBezierTo(17.6f, 18.4f, 12f, 18.4f); quadraticBezierTo(6.4f, 18.4f, 2.4f, 12f); close()
+            }, color, style = line)
+            drawCircle(color, 3.2f, Offset(12f, 12f), style = line)
+            drawLine(color, Offset(4.2f, 3.6f), Offset(19.8f, 20.4f), 2.2f, StrokeCap.Round)
+        }
+        PMIcon.wifiOff -> {
+            // wifi arcs + exclamation mark
+            drawArc(color, 215f, 110f, false, Offset(3f, 6f), Size(14f, 14f), style = line)
+            drawArc(color, 215f, 110f, false, Offset(6.2f, 9.2f), Size(7.6f, 7.6f), style = line)
+            drawCircle(color, 1.3f, Offset(10f, 17.6f))
+            drawLine(color, Offset(20f, 6f), Offset(20f, 14.5f), 2.2f, StrokeCap.Round)
+            drawCircle(color, 1.3f, Offset(20f, 18.2f))
+        }
+        PMIcon.megaphone -> {
+            drawPath(Path().apply { moveTo(4f, 9.5f); lineTo(9f, 9.5f); lineTo(17.5f, 4.5f); lineTo(17.5f, 19.5f); lineTo(9f, 14.5f); lineTo(4f, 14.5f); close() }, color, style = line)
+            drawLine(color, Offset(7.5f, 14.8f), Offset(9f, 20f), 2.1f, StrokeCap.Round)
+            drawLine(color, Offset(20.5f, 10f), Offset(20.5f, 14f), 2.1f, StrokeCap.Round)
+        }
+        PMIcon.phonePlus -> {
+            scale(0.82f, 0.82f, pivot = Offset(2f, 22f)) { drawPath(Paths.handset, color) }
+            drawLine(color, Offset(18f, 2.5f), Offset(18f, 9.5f), 2.2f, StrokeCap.Round)
+            drawLine(color, Offset(14.5f, 6f), Offset(21.5f, 6f), 2.2f, StrokeCap.Round)
+        }
+        PMIcon.arrowOut, PMIcon.arrowIn -> {
+            // small handset with an up-right (outgoing) or down-left (incoming) arrow
+            scale(0.7f, 0.7f, pivot = Offset(2f, 22f)) { drawPath(Paths.handset, color) }
+            val (a, b) = if (icon == PMIcon.arrowOut) Offset(14f, 10f) to Offset(21f, 3f) else Offset(21f, 3f) to Offset(14f, 10f)
+            drawLine(color, a, b, 2f, StrokeCap.Round)
+            drawPath(Path().apply { moveTo(b.x + (a.x - b.x) * 0.55f, b.y); lineTo(b.x, b.y); lineTo(b.x, b.y + (a.y - b.y) * 0.55f) }, color,
+                style = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        PMIcon.video, PMIcon.videoSlash -> {
+            // SF video.fill: rounded body + lens wedge
+            drawRoundRect(color, Offset(2.2f, 6.2f), Size(13.6f, 11.6f), androidx.compose.ui.geometry.CornerRadius(2.8f, 2.8f))
+            drawPath(Path().apply { moveTo(16.8f, 10.4f); lineTo(21.6f, 7.2f); lineTo(21.6f, 16.8f); lineTo(16.8f, 13.6f); close() }, color)
+            if (icon == PMIcon.videoSlash) drawLine(color, Offset(3f, 3.4f), Offset(21f, 20.6f), 2.2f, StrokeCap.Round)
+        }
+        PMIcon.flipCamera -> {
+            // SF arrow.triangle.2.circlepath.camera: outlined camera with two turning arrows inside
+            drawPath(Path().apply {
+                moveTo(4.5f, 7.5f); lineTo(7.6f, 7.5f); lineTo(9.2f, 5f); lineTo(14.8f, 5f); lineTo(16.4f, 7.5f); lineTo(19.5f, 7.5f)
+                quadraticBezierTo(21.5f, 7.5f, 21.5f, 9.5f); lineTo(21.5f, 17f); quadraticBezierTo(21.5f, 19f, 19.5f, 19f)
+                lineTo(4.5f, 19f); quadraticBezierTo(2.5f, 19f, 2.5f, 17f); lineTo(2.5f, 9.5f); quadraticBezierTo(2.5f, 7.5f, 4.5f, 7.5f); close()
+            }, color, style = line)
+            drawArc(color, 200f, 140f, false, Offset(8.6f, 9.6f), Size(6.8f, 6.8f), style = Stroke(1.7f, cap = StrokeCap.Round))
+            drawArc(color, 20f, 140f, false, Offset(8.6f, 9.6f), Size(6.8f, 6.8f), style = Stroke(1.7f, cap = StrokeCap.Round))
+            drawPath(Path().apply { moveTo(14.4f, 10.2f); lineTo(15.6f, 11.8f); lineTo(13.6f, 12.2f); close() }, color)
+            drawPath(Path().apply { moveTo(9.6f, 15.8f); lineTo(8.4f, 14.2f); lineTo(10.4f, 13.8f); close() }, color)
+        }
+        PMIcon.eye -> {
+            drawPath(Path().apply {
+                moveTo(2.4f, 12f); quadraticBezierTo(6.4f, 5.6f, 12f, 5.6f); quadraticBezierTo(17.6f, 5.6f, 21.6f, 12f)
+                quadraticBezierTo(17.6f, 18.4f, 12f, 18.4f); quadraticBezierTo(6.4f, 18.4f, 2.4f, 12f); close()
+            }, color, style = line)
+            drawCircle(color, 3.2f, Offset(12f, 12f))
+        }
+        PMIcon.chevronDown -> drawPath(Path().apply { moveTo(6f, 9.5f); lineTo(12f, 15.5f); lineTo(18f, 9.5f) }, color,
+            style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         PMIcon.check -> drawPath(Path().apply { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7f) }, color,
             style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }

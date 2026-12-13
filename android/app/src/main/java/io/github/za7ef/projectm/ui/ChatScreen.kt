@@ -224,7 +224,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         }
     }, overlay = {
         ChatHeader(core, peer, connected, groups.hashCode() + lists.hashCode(), back, onInfo = { if (direct) showSafety = true else showInfo = true },
-            onCall = { startCall(peer) })
+            onCall = { startCall(peer, it) })
     })
 
     if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })
@@ -234,7 +234,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
 
     if (showSafety) {
         val n = core.safetyNumber(peer)
-        AlertDialog(onDismissRequest = { showSafety = false }, confirmButton = { TextButton({ showSafety = false }) { Text("تم") } },
+        GlassAlertDialog(onDismissRequest = { showSafety = false }, confirmButton = { TextButton({ showSafety = false }) { Text("تم") } },
             title = { Text("رقم الأمان") },
             text = {
                 Column {
@@ -249,22 +249,27 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
 
 /** iOS chat header: glass back circle (leading), centered avatar + name + @handle, glass call circle (trailing), soft fade. */
 @Composable
-private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("UNUSED_PARAMETER") namesKey: Int, back: () -> Unit, onInfo: () -> Unit, onCall: () -> Unit) {
+private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("UNUSED_PARAMETER") namesKey: Int, back: () -> Unit, onInfo: () -> Unit, onCall: (Boolean) -> Unit) {
     Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
         0f to PM.chatTop, 0.55f to PM.chatTop.copy(alpha = 0.8f), 1f to PM.chatTop.copy(alpha = 0f)))) {
         Box(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp)) {
             Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.chevronBack, "رجوع", size = 48.dp, onClick = back) }
-            Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(50))
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onInfo).padding(horizontal = 6.dp),
+            // iOS principal item: avatar 30 + title (SemiBold 14) + subtitle (11) in one glass capsule
+            Row(Modifier.align(Alignment.Center).widthIn(max = 220.dp).height(48.dp).glass(RoundedCornerShape(50))
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onInfo).padding(start = 9.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                ChatAvatar(core, peer, 34.dp)
+                ChatAvatar(core, peer, 30.dp)
                 Column(Modifier.padding(start = 8.dp)) {
-                    Text(core.chatTitle(peer), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.outBubble, maxLines = 1)
-                    Text(if (connected) core.chatSubtitle(peer) else "جارٍ الاتصال…", fontSize = 13.sp, color = PM.secondary, maxLines = 1,
+                    Text(core.chatTitle(peer), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PM.text, maxLines = 1)
+                    val sub = if (connected) core.chatSubtitle(peer) else "جارٍ الاتصال…"
+                    if (sub.isNotEmpty()) Text(sub, fontSize = 11.sp, color = PM.secondary, maxLines = 1,
                         style = TextStyle(textDirection = TextDirection.Content))
                 }
             }
-            if (ChatID.isDirect(peer)) Box(Modifier.align(Alignment.CenterEnd)) { GlassCircleButton(PMIcon.phone, "اتصال", tint = PM.outBubble, size = 48.dp, onClick = onCall) }
+            if (ChatID.isDirect(peer) && core.isContact(peer)) Box(Modifier.align(Alignment.CenterEnd)) {
+                // 2.8: video call next to the voice call, like WhatsApp
+                GlassCapsule(Triple<PMIcon, String, () -> Unit>(PMIcon.video, "مكالمة فيديو") { onCall(true) }, Triple<PMIcon, String, () -> Unit>(PMIcon.phone, "اتصال صوتي") { onCall(false) })
+            }
         }
     }
 }
@@ -416,6 +421,8 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             maxLines = 1, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 2.dp))
         Box {
             val att = m.deleted != true && m.attachment != null
+            val media = att && m.attachment?.kind.let { it == AttachmentKind.image || it == AttachmentKind.video || it == AttachmentKind.location }
+            val inset = if (media) 3.dp else if (att) 4.dp else 14.dp
             val shape = BubbleShape(tail, tailOnRight = !m.outgoing)   // iOS: tailOnRight = (RTL) != outgoing
             val tailPad = 6.dp
             Column(
@@ -424,8 +431,8 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     .background(if (m.outgoing) PM.outBubble else PM.inBubble)
                     .combinedClickable(onClick = {}, onLongClick = { if (m.deleted != true) menu = true })
                     // the tail lives in the extra 6 dp on the outer side (RTL: end = left for mine, start = right for theirs)
-                    .padding(start = (if (att) 4.dp else 14.dp) + (if (m.outgoing) 0.dp else tailPad),
-                        end = (if (att) 4.dp else 14.dp) + (if (m.outgoing) tailPad else 0.dp), top = if (att) 4.dp else 8.dp, bottom = if (att) 4.dp else 8.dp)
+                    .padding(start = inset + (if (m.outgoing) 0.dp else tailPad),
+                        end = inset + (if (m.outgoing) tailPad else 0.dp), top = if (media) 3.dp else if (att) 4.dp else 8.dp, bottom = if (media) 3.dp else if (att) 4.dp else 8.dp)
             ) {
                 if (att) {
                     AttachmentContent(core, peer, m, onOpen)
@@ -447,21 +454,26 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     if (m.edited == true) Text("مُعدّلة", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
-                Row(Modifier.padding(horizontal = 8.dp)) {
-                    REACTIONS.forEach { e ->
-                        Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape)
-                            .combinedClickable(onClick = { core.react(if (m.reaction == e) null else e, m.id, peer); menu = false }).padding(6.dp))
+            val file = core.localFile(m)
+            GlassMenu(menu, { menu = false }, alignLeft = m.outgoing, preferAbove = false, items = buildList {
+                if (m.text.isNotEmpty()) add(GlassMenuItem("نسخ", PMIcon.doc) { onCopy() })
+                if (file != null) add(GlassMenuItem("مشاركة", PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
+                if (core.canEdit(m)) add(GlassMenuItem("تعديل", PMIcon.compose) { onEdit() })
+                if (m.outgoing && m.status == ChatStatus.failed) add(GlassMenuItem("إعادة الإرسال", PMIcon.send) { core.retry(m.id, peer) })
+                add(GlassMenuItem("حذف", PMIcon.trash, danger = true) { confirmDelete = true })
+            }, header = {
+                Column {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        REACTIONS.forEach { e ->
+                            Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape)
+                                .background(if (m.reaction == e) Color.White.copy(alpha = 0.18f) else Color.Transparent)
+                                .combinedClickable(onClick = { core.react(if (m.reaction == e) null else e, m.id, peer); menu = false }).padding(6.dp))
+                        }
                     }
+                    Text(SimpleDateFormat("h:mm a · d/M/yyyy", Locale("ar")).format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 }
-                Text(SimpleDateFormat("h:mm a · d/M/yyyy", Locale("ar")).format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                if (m.text.isNotEmpty()) DropdownMenuItem({ Text("نسخ") }, { onCopy(); menu = false })
-                core.localFile(m)?.let { f -> DropdownMenuItem({ Text("مشاركة") }, { shareFile(ctx, f, m.attachment?.mime ?: "*/*"); menu = false }) }
-                if (core.canEdit(m)) DropdownMenuItem({ Text("تعديل") }, { onEdit(); menu = false })
-                if (m.outgoing && m.status == ChatStatus.failed) DropdownMenuItem({ Text("إعادة الإرسال") }, { core.retry(m.id, peer); menu = false })
-                DropdownMenuItem({ Text("حذف", color = PM.danger) }, { confirmDelete = true; menu = false })
-            }
+            })
         }
         m.reaction?.let {
             Text(it, fontSize = 15.sp, modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 10.dp)
@@ -469,7 +481,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
         }
     }
     if (confirmDelete) {
-        AlertDialog(onDismissRequest = { confirmDelete = false },
+        GlassAlertDialog(onDismissRequest = { confirmDelete = false },
             title = { Text("حذف الرسالة") },
             confirmButton = {
                 Column {

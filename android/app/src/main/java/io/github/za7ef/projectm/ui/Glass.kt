@@ -14,6 +14,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,6 +59,10 @@ class GlassBackdrop(val layer: GraphicsLayer) {
     var origin by mutableStateOf(Offset.Zero)
 }
 
+internal fun android.view.View.screenOffset(): Offset {
+    val a = IntArray(2); getLocationOnScreen(a); return Offset(a[0].toFloat(), a[1].toFloat())
+}
+
 val LocalGlassBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }
 
 /**
@@ -65,9 +73,10 @@ val LocalGlassBackdrop = staticCompositionLocalOf<GlassBackdrop?> { null }
 fun GlassScaffold(modifier: Modifier = Modifier, content: @Composable () -> Unit, overlay: @Composable () -> Unit) {
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { GlassBackdrop(layer) }
+    val view = androidx.compose.ui.platform.LocalView.current
     Box(modifier) {
         Box(Modifier.fillMaxSize()
-            .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
+            .onGloballyPositioned { backdrop.origin = it.positionInRoot() + view.screenOffset() }
             .drawWithContent {
                 layer.record(size = IntSize(size.width.toInt(), size.height.toInt())) { this@drawWithContent.drawContent() }
                 drawLayer(layer)
@@ -101,8 +110,10 @@ fun Modifier.glass(shape: Shape, tint: Color = Color.White.copy(alpha = 0.08f), 
     val backdrop = LocalGlassBackdrop.current
     var pos by remember { mutableStateOf(Offset.Zero) }
     val local = rememberGraphicsLayer()
+    val view = androidx.compose.ui.platform.LocalView.current
     this
-        .onGloballyPositioned { pos = it.positionInRoot() }
+        // screen coordinates, so glass in a popup or dialog window still lines up with the screen behind it
+        .onGloballyPositioned { pos = it.positionInRoot() + view.screenOffset() }
         .drawBehind {
             val outline = shape.createOutline(size, layoutDirection, this)
             if (backdrop != null && Build.VERSION.SDK_INT >= 31) {
@@ -151,5 +162,19 @@ fun GlassCircleButton(icon: PMIcon, description: String, tint: Color = PM.text, 
         .semantics { contentDescription = description },
         contentAlignment = Alignment.Center) {
         Glyph(icon, tint, Modifier.size(size * 0.5f))
+    }
+}
+
+/** iOS toolbar group: several icons in one glass capsule (e.g. camera + pencil on «التحديثات»). */
+@Composable
+fun GlassCapsule(vararg buttons: Triple<PMIcon, String, () -> Unit>, tint: Color = PM.accent, height: Dp = 48.dp) {
+    Row(Modifier.height(height).glass(RoundedCornerShape(50)).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        buttons.forEach { (icon, desc, click) ->
+            Box(Modifier.size(height - 4.dp, height).clip(RoundedCornerShape(50))
+                .clickable(remember { MutableInteractionSource() }, indication = androidx.compose.material3.ripple(), onClick = click)
+                .semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+                Glyph(icon, tint, Modifier.size(height * 0.5f))
+            }
+        }
     }
 }

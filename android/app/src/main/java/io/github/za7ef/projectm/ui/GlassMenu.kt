@@ -1,0 +1,136 @@
+// Copyright © 2026 za7ef
+// Liquid-glass menus, alerts and sheet styling (replaces the flat Material DropdownMenu / AlertDialog look).
+// Menu: glass card (26 dp, blur + rim) anchored to its button, scale + fade spring from the button's corner,
+// 17 sp rows with hairlines, title on the right and the icon on the left like the iOS Arabic menus.
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package io.github.za7ef.projectm.ui
+
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+
+/** One menu row. [checked] non-null makes it a toggle (check mark on the right when on); [divider] draws a thick break above it. */
+class GlassMenuItem(val title: String, val icon: PMIcon? = null, val danger: Boolean = false, val checked: Boolean? = null,
+                    val divider: Boolean = false, val keepOpen: Boolean = false, val onClick: () -> Unit)
+
+private val MENU_TINT = Color(0xFF1C1B26).copy(alpha = 0.72f)
+private val HAIRLINE = Color.White.copy(alpha = 0.10f)
+
+/** Above the anchor when it fits (else below), its physical left or right edge lined up with the anchor's. */
+private class MenuPosition(val alignLeft: Boolean, val gap: Int, val preferAbove: Boolean, val onPlaced: (above: Boolean) -> Unit) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = (if (alignLeft) anchorBounds.left else anchorBounds.right - popupContentSize.width)
+            .coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+        val aboveY = anchorBounds.top - gap - popupContentSize.height
+        val belowY = anchorBounds.bottom + gap
+        val above = if (preferAbove) aboveY >= 0 || belowY + popupContentSize.height > windowSize.height
+                    else belowY + popupContentSize.height > windowSize.height && aboveY >= 0
+        onPlaced(above)
+        return IntOffset(x, (if (above) aboveY else belowY).coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height)))
+    }
+}
+
+/**
+ * Glass popover. Place it inside a Box together with its anchor (like DropdownMenu).
+ * [alignLeft]: line it up with the anchor's physical left edge (the «+» button), otherwise the right edge.
+ */
+@Composable
+fun GlassMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<GlassMenuItem>, alignLeft: Boolean = true,
+              preferAbove: Boolean = true, width: Dp = 250.dp, header: (@Composable () -> Unit)? = null) {
+    val vis = remember { MutableTransitionState(false) }
+    vis.targetState = expanded
+    if (!vis.currentState && !vis.targetState) return
+    val density = LocalDensity.current
+    var above by remember { mutableStateOf(preferAbove) }
+    val provider = remember(alignLeft, preferAbove) { MenuPosition(alignLeft, with(density) { 8.dp.roundToPx() }, preferAbove) { above = it } }
+    Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        val origin = TransformOrigin(if (alignLeft) 0.1f else 0.9f, if (above) 1f else 0f)
+        AnimatedVisibility(vis,
+            enter = scaleIn(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f, transformOrigin = origin) + fadeIn(tween(140)),
+            exit = scaleOut(tween(160), targetScale = 0.5f, transformOrigin = origin) + fadeOut(tween(140))) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column(Modifier.padding(6.dp).width(width).glass(RoundedCornerShape(26.dp), tint = MENU_TINT, blur = 24.dp)) {
+                    header?.let { it(); Box(Modifier.fillMaxWidth().height(6.dp).background(Color.Black.copy(alpha = 0.18f))) }
+                    items.forEachIndexed { i, it ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(if (it.divider) 6.dp else 0.5.dp)
+                            .background(if (it.divider) Color.Black.copy(alpha = 0.18f) else HAIRLINE))
+                        MenuRow(it) { it.onClick(); if (!it.keepOpen) onDismiss() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(it: GlassMenuItem, click: () -> Unit) {
+    val color = if (it.danger) PM.danger else PM.text
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(onClick = click).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        // RTL: first child sits on the right
+        if (it.checked != null) {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { if (it.checked) Glyph(PMIcon.check, PM.accent, Modifier.size(18.dp)) }
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(it.title, color = color, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        it.icon?.let { ic -> Spacer(Modifier.width(12.dp)); Glyph(ic, color, Modifier.size(22.dp)) }
+    }
+}
+
+/** Drop-in for the Material AlertDialog calls in this app, drawn as a glass card. */
+@Composable
+fun GlassAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: (@Composable () -> Unit)? = null,
+                     title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null) {
+    Dialog(onDismissRequest) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(Modifier.widthIn(max = 320.dp).fillMaxWidth().glass(RoundedCornerShape(26.dp), tint = MENU_TINT, blur = 24.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)) {
+                title?.let {
+                    androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PM.text)) { it() }
+                }
+                text?.let {
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 15.sp, color = PM.secondary)) { it() }
+                }
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(HAIRLINE))
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
+            }
+        }
+    }
+}
+
+/** Bottom-sheet look shared by the app's sheets: translucent dark glass with a 26 dp top. */
+object GlassSheet {
+    val color get() = Color(0xFF1C1B26).copy(alpha = 0.90f)
+    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+}
