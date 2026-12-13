@@ -123,7 +123,6 @@ struct ChatRow: View {
     let conversation: Conversation
     var body: some View {
         HStack(spacing: 12) {
-            Circle().fill(conversation.unread > 0 ? Theme.accent : .clear).frame(width: 10, height: 10)
             ChatAvatar(chat: conversation.peer, size: compact ? 40 : 50)
             VStack(alignment: .leading, spacing: compact ? 1 : 3) {
                 HStack(spacing: 6) {
@@ -134,14 +133,26 @@ struct ChatRow: View {
                     }
                     Spacer(minLength: 8)
                     Text(conversation.lastDate == .distantPast ? "" : Self.stamp(conversation.lastDate))
-                        .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
+                        .font(Theme.plex("Regular", 14))
+                        .foregroundStyle(conversation.unread > 0 ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))   // 2.8.3
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
                 }
-                if model.isTyping(conversation.peer) {
-                    Text(model.typingNames(conversation.peer)).font(Theme.plex("Regular", 15)).foregroundStyle(Theme.accent).lineLimit(1)
-                } else if model.settings.showPreview {
-                    Text(previewLine).font(Theme.plex("Regular", 15)).foregroundStyle(.secondary).lineLimit(compact ? 1 : 2)
+                HStack(alignment: .top, spacing: 8) {
+                    if model.isTyping(conversation.peer) {
+                        Text(model.typingNames(conversation.peer)).font(Theme.plex("Regular", 15)).foregroundStyle(Theme.accent).lineLimit(1)
+                    } else if model.settings.showPreview {
+                        Text(previewLine).font(Theme.plex("Regular", 15)).foregroundStyle(.secondary).lineLimit(compact ? 1 : 2)
+                    }
+                    Spacer(minLength: 0)
+                    // 2.8.3: WhatsApp-style unread count under the time
+                    if conversation.unread > 0 {
+                        Text(conversation.unread > 999 ? "999+" : "\(conversation.unread)")
+                            .font(Theme.plex("SemiBold", 13)).foregroundStyle(.white).monospacedDigit()
+                            .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22)
+                            .background(Theme.accent, in: .capsule)
+                            .accessibilityLabel("\(conversation.unread) غير مقروءة")
+                    }
                 }
             }
         }

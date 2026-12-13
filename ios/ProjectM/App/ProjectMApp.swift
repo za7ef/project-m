@@ -1,5 +1,6 @@
 // Copyright © 2026 za7ef
 import SwiftUI
+import UserNotifications
 
 @main
 struct ProjectMApp: App {
@@ -86,9 +87,12 @@ struct Avatar: View {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    var unreadChats: Int { model.chats.values.filter { $0.unread > 0 }.count }
+    var unreadTotal: Int { model.chats.values.reduce(0) { $0 + $1.unread } }
     var body: some View {
         TabView {
             Tab("الدردشات", systemImage: "message.fill") { ChatListView() }
+                .badge(unreadChats)   // 2.8.3: number of chats with unread messages, like WhatsApp
             Tab("جهات الاتصال", systemImage: "person.2.fill") { ContactsView() }
                 .badge(model.contacts.incoming.count)
             Tab("المكالمات", systemImage: "phone.fill") { CallsView() }
@@ -98,6 +102,8 @@ struct RootView: View {
             Tab("الإعدادات", systemImage: "gearshape.fill") { SettingsView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // 2.8.3: app icon badge = total unread messages (needs the notification permission the app already asks for)
+        .onChange(of: unreadTotal, initial: true) { _, n in UNUserNotificationCenter.current().setBadgeCount(n) }
         // design rule: every top bar is a progressive blur over scrolling content, no hard edge or divider
         .scrollEdgeEffectStyle(.soft, for: .all)
         .overlay(alignment: .top) { UpdateBanner() }

@@ -79,12 +79,18 @@ final class MediaRelay: @unchecked Sendable {
     }
 
     /// Several packets at once (a video frame's fragments), sealed in order on the relay queue.
+    /// Paced (2.8.3): a keyframe is 50–150 fragments; sending them in one burst overflowed the socket/relay and
+    /// lost the keyframe, which asked for another keyframe (black/frozen video loop). Now 16 packets every 2 ms.
     func sendBatch(_ kind: Kind, _ parts: [Data]) {
-        queue.async { [self] in
-            for d in parts {
-                seq += 1
-                guard let pkt = try? CallCrypto.seal(key: sendKey, side: side, seq: seq, header: header, kind: kind.rawValue, data: d) else { continue }
-                conn.send(content: pkt, completion: .idempotent)
+        let step = 16
+        for (i, start) in stride(from: 0, to: parts.count, by: step).enumerated() {
+            let slice = parts[start..<min(start + step, parts.count)]
+            queue.asyncAfter(deadline: .now() + .milliseconds(2 * i)) { [self] in
+                for d in slice {
+                    seq += 1
+                    guard let pkt = try? CallCrypto.seal(key: sendKey, side: side, seq: seq, header: header, kind: kind.rawValue, data: d) else { continue }
+                    conn.send(content: pkt, completion: .idempotent)
+                }
             }
         }
     }

@@ -94,7 +94,7 @@ private fun Tabs(core: Core, tab: Tab, select: (Tab) -> Unit, update: UpdateInfo
             val statuses by core.statuses.collectAsStateWithLifecycle()
             val callLog by core.calls.log.collectAsStateWithLifecycle()
             val unseen = remember(statuses, contacts) { core.statusOwners(false).count { core.hasUnseenStatus(it) } }
-            val badges = mapOf(Tab.chats to chats.values.sumOf { it.unread }, Tab.contacts to contacts.incoming.size, Tab.updates to unseen, Tab.calls to callLog.let { core.calls.unseenMissed })
+            val badges = mapOf(Tab.chats to chats.values.count { it.unread > 0 }, Tab.contacts to contacts.incoming.size, Tab.updates to unseen, Tab.calls to callLog.let { core.calls.unseenMissed })
             GlassTabBar(tab, badges, select, dot = if (update != null) Tab.settings else null)
         }
     })
@@ -226,7 +226,6 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
 private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean, onClick: () -> Unit) {
     val last = c.messages.lastOrNull()
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (c.unread > 0) PM.accent else Color.Transparent))
         Box(Modifier.padding(start = 12.dp)) { ChatAvatar(core, c.peer, 50.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             if (separator) Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
@@ -237,9 +236,18 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
                         ?: core.chatSubtitle(c.peer), color = PM.secondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp))
                 }
-                Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (last != null) Text(shortTime(last.date), color = PM.secondary, fontSize = 14.sp)
-                    Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.padding(start = 6.dp).size(13.dp))
+                Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 1.6.2: the time turns accent while there are unread messages (WhatsApp)
+                        if (last != null) Text(shortTime(last.date), color = if (c.unread > 0) PM.accent else PM.secondary, fontSize = 14.sp)
+                        Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.padding(start = 6.dp).size(13.dp))
+                    }
+                    if (c.unread > 0) {
+                        Box(Modifier.padding(top = 6.dp).defaultMinSize(22.dp, 22.dp).clip(CircleShape).background(PM.accent).padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(if (c.unread > 999) "999+" else c.unread.toString(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))

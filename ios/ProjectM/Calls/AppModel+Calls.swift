@@ -216,7 +216,9 @@ extension AppModel {
     func endFromUI() {
         guard let c = call else { return }
         if case .ended = c.phase { call = nil; return }
+        // 2.8.3: end locally right away; CallKit is told too but the button no longer waits on it
         callKit.requestEnd(c.uuid)
+        hangUp(fromSystem: false)
     }
 
     /// CallKit ended the call (our button, the system UI, or the lock screen).
@@ -342,7 +344,9 @@ extension AppModel {
         guard let c = call else { return }
         if case .ended = c.phase { return }
         callTimer?.cancel(); callTimer = nil
-        callAudio?.stop(); callAudio = nil
+        // 2.8.3: stopping AVAudioEngine / voice processing can block for a while: not on the main thread
+        if let a = callAudio { DispatchQueue.global(qos: .userInitiated).async { a.stop() } }
+        callAudio = nil
         callSink.audio = nil; callSink.connected = false
         screenSender?.close(); screenSender = nil
         callSink.screenTx = nil; callSink.screenRx = nil; screenReceiver = nil

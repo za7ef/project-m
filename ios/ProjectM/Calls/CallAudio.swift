@@ -60,9 +60,25 @@ final class CallAudio: @unchecked Sendable {
         engine.prepare()
         try engine.start()
         player.play()
+        // 2.8.3: a route change (speaker turned on when the camera starts, Bluetooth, the camera's capture session)
+        // stops AVAudioEngine silently; without a restart the call had picture but no sound in either direction.
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            self?.restart()
+        }
+    }
+
+    private var configObserver: NSObjectProtocol?
+
+    private func restart() {
+        lock.lock(); queued = 0; lock.unlock()   // buffers scheduled before the stop never complete
+        guard !engine.isRunning else { return }
+        engine.prepare()
+        try? engine.start()
+        player.play()
     }
 
     func stop() {
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         engine.inputNode.removeTap(onBus: 0)
         player.stop()
         engine.stop()

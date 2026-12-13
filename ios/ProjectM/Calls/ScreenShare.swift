@@ -354,10 +354,10 @@ final class ScreenReceiver: @unchecked Sendable {
 
     private func isKey(_ body: Data) -> Bool { body.first == 1 }
 
-    /// Incomplete frames older than 400 ms are given up; that loss asks for a keyframe.
+    /// Incomplete frames older than 800 ms are given up (2.8.3: was 400 ms, too short for a paced keyframe).
     private func expire() {
         let now = Date()
-        for (id, p) in partial where now.timeIntervalSince(p.born) > 0.4 {
+        for (id, p) in partial where now.timeIntervalSince(p.born) > 0.8 {
             partial[id] = nil
             lost += 1
             if p.type == ScreenLink.frame { needKey = true; pli() }
@@ -427,7 +427,8 @@ final class ScreenReceiver: @unchecked Sendable {
 
     /// Called every second from the call: no video for 5 s while active = the sharer is gone.
     func tick() {
-        if active, Date().timeIntervalSince(lastFrameAt) > 5 { setActive(false); reset() }
+        // 2.8.3: a pause keeps the last picture (was: wipe to black); only an explicit «stopped» clears it
+        if active, Date().timeIntervalSince(lastFrameAt) > 5 { needKey = true; partial.removeAll(); pli(force: true) }
     }
 
     private func setActive(_ on: Bool) {

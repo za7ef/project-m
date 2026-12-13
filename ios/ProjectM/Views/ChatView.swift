@@ -35,6 +35,7 @@ struct ChatView: View {
     @State private var showListInfo = false
     @State private var showGames = false      // 2.7
     @State private var showStickers = false   // 2.8
+    @State private var keyboardHeight: CGFloat = 300   // 2.8.3
     @State private var pinnedOnce = false     // 2.7 open-at-bottom
     @State private var scrollPos = ScrollPosition(edge: .bottom)
     @State private var settling = true
@@ -81,7 +82,6 @@ struct ChatView: View {
             .sheet(isPresented: $showGroupInfo) { if let gid { GroupInfoView(gid: gid).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
-            .sheet(isPresented: $showStickers) { StickerPanel(chat: peer) }
             .fullScreenCover(item: $editingPick) { item in
                 MediaEditor(media: item.media, sendTitle: "إرسال", onRetake: { editingPick = nil }) { result, caption in
                     editingPick = nil
@@ -161,8 +161,15 @@ struct ChatView: View {
             if settling { jumpToBottom() }
             else if atBottom || mine { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+            // remember the keyboard height so the sticker panel opens at the same size
+            if let r = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, r.height > 100 {
+                keyboardHeight = r.height - 34   // minus the home indicator inset the bar already sits above
+            }
+        }
         .onChange(of: focused) { _, f in
             guard f else { return }
+            if showStickers { showStickers = false }   // tapping the field brings the keyboard back
             Task {
                 try? await Task.sleep(for: .milliseconds(300))
                 if atBottom { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
@@ -294,6 +301,11 @@ struct ChatView: View {
                 if let editing { EditingBar(message: editing) { self.editing = nil; draft = "" } }
                 if gid != nil { MentionSuggestions(chat: peer, draft: $draft) }
                 if model.canSend(in: peer) { inputBar } else { groupLockedBar }
+                // 2.8.3: the sticker panel takes the keyboard's place (iMessage/WhatsApp), same height
+                if showStickers {
+                    StickerPanel(chat: peer, inline: true)
+                        .frame(height: max(keyboardHeight, 260))
+                }
             }
         } else {
             notContactBar
@@ -462,8 +474,17 @@ struct ChatView: View {
                     .padding(.leading, 22)          // room for the sticker button (physical left, the field's trailing end in Arabic)
                     .overlay(alignment: .bottomLeading) {
                         if !recorder.recording && editing == nil {
-                            Button { showStickers = true } label: {
-                                Image(systemName: "face.smiling").font(.system(size: 20)).foregroundStyle(.secondary)
+                            Button {
+                                // 2.8.3: toggle like the emoji key: hide the keyboard and show the panel in its place
+                                if showStickers { showStickers = false; focused = true }
+                                else {
+                                    // resign first responder BEFORE the panel appears, so it never sits behind the keyboard
+                                    focused = false
+                                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                                    showStickers = true   // instant swap like WhatsApp, the composer does not move
+                                }
+                            } label: {
+                                Image(systemName: showStickers ? "keyboard" : "face.smiling").font(.system(size: 20)).foregroundStyle(.secondary)
                                     .frame(width: 36, height: 44).contentShape(.rect)
                             }
                             .buttonStyle(.plain)

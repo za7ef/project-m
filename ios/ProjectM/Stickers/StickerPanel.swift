@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct StickerPanel: View {
     @Environment(AppModel.self) private var model
     let chat: String
+    /// 2.8.3: shown in the keyboard's place under the composer (no sheet, no title bar)
+    var inline = false
     enum Tab: Hashable { case recent, mine, pack, gifs }
     @State private var tab: Tab = .recent
     @State private var query = ""
@@ -21,6 +23,46 @@ struct StickerPanel: View {
     @State private var sentPulse = 0
 
     var body: some View {
+        if inline { panel } else { sheetBody }
+    }
+
+    /// Inline: tabs row with the create menu beside it, then the grid.
+    var panel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                tabs
+                createMenu.frame(width: 36, height: 32)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            ScrollView { content.padding(.horizontal, 12).padding(.bottom, 20) }
+        }
+        .background(.bar)
+        .sensoryFeedback(.impact(weight: .light), trigger: sentPulse)
+        .onAppear { if model.stickerLib.recents.isEmpty { tab = .pack } }   // nothing recent yet: open the built-in pack
+        .modifier(PanelPickers(makerItem: $makerItem, makerData: $makerData, gifVideoItem: $gifVideoItem, gifVideo: $gifVideo,
+                               gifItem: $gifItem, editingTags: $editingTags))
+    }
+
+    var tabs: some View {
+        Picker("", selection: $tab) {
+            Image(systemName: "clock").tag(Tab.recent).accessibilityLabel("الأخيرة")
+            Text("ملصقاتي").tag(Tab.mine)
+            Text("عبارات").tag(Tab.pack)
+            Text("GIF").tag(Tab.gifs)
+        }
+        .pickerStyle(.segmented)
+    }
+
+    var createMenu: some View {
+        Menu {
+            PhotosPicker(selection: $makerItem, matching: .images) { Label("ملصق من صورة", systemImage: "person.crop.square") }
+            PhotosPicker(selection: $gifVideoItem, matching: .videos) { Label("GIF من فيديو", systemImage: "film") }
+            PhotosPicker(selection: $gifItem, matching: .any(of: [.images])) { Label("حفظ GIF من الصور", systemImage: "square.and.arrow.down") }
+        } label: { Image(systemName: "plus") }
+        .accessibilityLabel("إنشاء")
+    }
+
+    var sheetBody: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $tab) {
@@ -43,29 +85,9 @@ struct StickerPanel: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-        .onChange(of: makerItem) { _, it in
-            guard let it else { return }
-            Task { makerData = try? await it.loadTransferable(type: Data.self); makerItem = nil }
-        }
-        .onChange(of: gifVideoItem) { _, it in
-            guard let it else { return }
-            Task { gifVideo = (try? await it.loadTransferable(type: PickedMovie.self))?.url; gifVideoItem = nil }
-        }
-        .onChange(of: gifItem) { _, it in
-            guard let it else { return }
-            Task {
-                if let d = try? await it.loadTransferable(type: Data.self), GifTools.isGif(d) { model.saveGif(data: d, tags: []) }
-                else { model.lastError = "الملف المختار ليس GIF." }
-                gifItem = nil
-            }
-        }
-        .sheet(item: Binding(get: { makerData.map { MakerInput(data: $0) } }, set: { if $0 == nil { makerData = nil } })) { m in
-            StickerMakerSheet(source: m.data)
-        }
-        .sheet(item: Binding(get: { gifVideo.map { GifVideoInput(url: $0) } }, set: { if $0 == nil { gifVideo = nil } })) { v in
-            GifMakerSheet(video: v.url)
-        }
-        .sheet(item: $editingTags) { g in GifTagsSheet(gif: g) }
+        .onAppear { if model.stickerLib.recents.isEmpty { tab = .pack } }
+        .modifier(PanelPickers(makerItem: $makerItem, makerData: $makerData, gifVideoItem: $gifVideoItem, gifVideo: $gifVideo,
+                               gifItem: $gifItem, editingTags: $editingTags))
     }
 
     @ToolbarContentBuilder var toolbar: some ToolbarContent {
@@ -398,5 +420,44 @@ struct GifTagsSheet: View {
             .onAppear { text = gif.tags.joined(separator: "، ") }
         }
         .presentationDetents([.medium])
+    }
+}
+
+
+/// 2.8.3: the photo pickers and maker sheets, shared by the sheet and the inline panel.
+private struct PanelPickers: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var makerItem: PhotosPickerItem?
+    @Binding var makerData: Data?
+    @Binding var gifVideoItem: PhotosPickerItem?
+    @Binding var gifVideo: URL?
+    @Binding var gifItem: PhotosPickerItem?
+    @Binding var editingTags: SavedGif?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: makerItem) { _, it in
+            guard let it else { return }
+            Task { makerData = try? await it.loadTransferable(type: Data.self); makerItem = nil }
+        }
+            .onChange(of: gifVideoItem) { _, it in
+            guard let it else { return }
+            Task { gifVideo = (try? await it.loadTransferable(type: PickedMovie.self))?.url; gifVideoItem = nil }
+        }
+            .onChange(of: gifItem) { _, it in
+            guard let it else { return }
+            Task {
+                if let d = try? await it.loadTransferable(type: Data.self), GifTools.isGif(d) { model.saveGif(data: d, tags: []) }
+                else { model.lastError = "الملف المختار ليس GIF." }
+                gifItem = nil
+            }
+        }
+            .sheet(item: Binding(get: { makerData.map { MakerInput(data: $0) } }, set: { if $0 == nil { makerData = nil } })) { m in
+            StickerMakerSheet(source: m.data)
+        }
+            .sheet(item: Binding(get: { gifVideo.map { GifVideoInput(url: $0) } }, set: { if $0 == nil { gifVideo = nil } })) { v in
+            GifMakerSheet(video: v.url)
+        }
+            .sheet(item: $editingTags) { g in GifTagsSheet(gif: g) }
     }
 }

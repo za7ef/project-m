@@ -693,13 +693,16 @@ final class AppModel {
             secrets = s
             apply(payload: plain, from: sender, date: ts)
         } catch {
-            if type == 2 {
-                // our session is out of date (for example after restoring an older backup): start a fresh one
+            if error is SessionRace {
+                // both sides started a session; ours wins. Send a sync over it right away so the peer
+                // adopts our session instead of waiting (otherwise its messages are dropped silently).
+                Task { try? await encryptAndSend(peer: sender, payload: ["kind": "sync", "v": 1]) }
+            } else {
+                // type 2: our session is out of date; type 3: the PreKey refers to a key that is gone
+                // (for example a one-time key already used by a deleted session). Either way start fresh.
                 appendSystem(to: sender, "تعذّر فك تشفير رسالة.", date: ts)
                 secrets?.sessions.removeValue(forKey: sender)
                 Task { await resync(sender) }
-            } else if !(error is SessionRace) {
-                appendSystem(to: sender, "تعذّر فك تشفير رسالة.", date: ts)
             }
         }
         persist()

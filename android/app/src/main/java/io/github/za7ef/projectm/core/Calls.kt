@@ -268,9 +268,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val r = relay; relay = null
         r?.sendByeAndStop()
         // the E2E signal on the app-lifetime scope, awaited (max 3 s) BEFORE media teardown
+        // 1.6.2: the screen ends at once (it used to wait up to 3 s for the signal, so the call looked frozen)
+        then()
         scope.launch(NonCancellable) {
             withTimeoutOrNull(3_000) { signal(c, op, extra) }
-            withContext(Dispatchers.Main) { then() }
             delay(2_000)
             withTimeoutOrNull(5_000) { signal(c, op, extra) }
         }
@@ -346,7 +347,8 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         timer?.cancel(); timer = null
         watchdog?.cancel(); watchdog = null
         ring(false); ringNotifier?.invoke(null)
-        audio?.stop(); audio = null
+        // 1.6.2: mic thread join + codec release can block; not on the main thread
+        audio?.let { a -> Thread({ runCatching { a.stop() } }, "pm.call.stop").start() }; audio = null
         tx?.close(); tx = null
         rx?.close(); rx = null
         relay?.stop(); relay = null

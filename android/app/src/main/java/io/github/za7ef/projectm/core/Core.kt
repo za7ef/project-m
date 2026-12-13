@@ -517,16 +517,25 @@ class Core(private val context: Context) {
         if (ws != null) return
         stopped = false
         val client = WebSocketClient(a.webSocketUrl(), token,
-            onText = { text -> scope.launch { connected.value = true; reconnectDelay = 1; handleFrame(text) } },
+            onText = { text -> lastRxAt = System.currentTimeMillis(); scope.launch { connected.value = true; reconnectDelay = 1; handleFrame(text) } },
             onClosed = { err -> scope.launch { onSocketClosed(err) } })
         ws = client
         wsThread = Thread({ client.run() }, "pm-ws").apply { isDaemon = true; start() }
         pingJob?.cancel()
+        lastRxAt = System.currentTimeMillis()
         pingJob = scope.launch {
-            while (isActive) { delay(30_000); runCatching { ws?.send("{\"t\":\"ping\"}") } }
+            while (isActive) {
+                delay(30_000)
+                // 1.6.2: a half-dead TCP connection (network switch, NAT timeout) never errors on read, so the app looked
+                // connected but received nothing. The server answers every ping with a pong: no frame for 75 s = dead.
+                if (ws === client && System.currentTimeMillis() - lastRxAt > 75_000) { withContext(Dispatchers.IO) { runCatching { client.close() } }; return@launch }
+                runCatching { ws?.send("{\"t\":\"ping\"}") }
+            }
         }
         scope.launch { maintainKeys() }
     }
+
+    @Volatile private var lastRxAt = 0L
 
     private suspend fun onSocketClosed(err: Throwable?) {
         ws = null; connected.value = false
@@ -645,9 +654,12 @@ class Core(private val context: Context) {
             s.sessions[sender] = sess
             apply(plain, sender, ts)
         } catch (e: SessionRace) {
+            // both sides started a session; ours wins. Send a sync over it now so the peer adopts it.
+            scope.launch { runCatching { encryptAndSend(sender, buildJsonObject { put("kind", "sync"); put("v", 1) }) } }
         } catch (e: Exception) {
+            // type 2: stale session; type 3: PreKey refers to a key that is gone. Either way start fresh.
             appendSystem(sender, "تعذّر فك تشفير رسالة.", ts)
-            if (type == 2) { s.sessions.remove(sender); scope.launch { resync(sender) } }
+            s.sessions.remove(sender); scope.launch { resync(sender) }
         }
         persist()
         runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
