@@ -88,7 +88,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         TabView {
-            Tab("الرسائل", systemImage: "message.fill") { ChatListView() }
+            Tab("الدردشات", systemImage: "message.fill") { ChatListView() }
             Tab("جهات الاتصال", systemImage: "person.2.fill") { ContactsView() }
                 .badge(model.contacts.incoming.count)
             Tab("المكالمات", systemImage: "phone.fill") { CallsView() }
