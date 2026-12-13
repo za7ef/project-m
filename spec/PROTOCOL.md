@@ -132,3 +132,21 @@ X25519، وEd25519، وHKDF-SHA256، وHMAC-SHA256، وAES-256-GCM، وSHA-512.
   - `{kind:"statusDelete", id}` owner → audience.
 - Replies are normal `text` messages with `sref` (short label of the status) shown as a quote.
 - Client: expiry is capped at now + 24 h on receipt; statuses of non-contacts are dropped.
+
+
+## 2.6 Screen share
+
+Local link (broadcast extension → app, same device): TCP to 127.0.0.1 on the first of 47391/47392/47393 the app could bind
+(listener exists only while a call is active, loopback only, one connection). Extension sends `"PMSS1"`, then messages
+`type(u8) | len(u32 BE) | body`:
+- `1` config: `w u16 | h u16 | spsLen u16 | SPS | ppsLen u16 | PPS` (sent before every keyframe)
+- `2` frame: `flags u8 (1 = keyframe) | rotation u8 (CGImagePropertyOrientation) | ptsMs u32 | AVCC NAL units (4-byte lengths)`
+- `3` bye. App → extension: `0x10` keyframe now, `0x11` bitrate u32 bps, `0x12` stop.
+
+Relay (existing call packets, same per-direction AES-GCM key and header):
+- kind `2` video fragment: `unitId u32 | index u16 | count u16 | unitType u8 | ≤1200 bytes` (packet ≤ 1272 B < relay MAX_PACKET 1400).
+- kind `3` control: `1` PLI (send a keyframe; sender caps at 2/s) · `2` started · `3` stopped · `4` report `lossPermille u16 | fps u16` once per second.
+- Receiver: reassembles by unitId; incomplete units expire after 400 ms; any lost frame → wait for keyframe + PLI. No NACK/retransmit (latency > completeness).
+- Sender AIMD: loss > 5 % → ×0.7, > 1 % → ×0.9, else ×1.08; clamp 250 kbps–2.5 Mbps. Encoder: H.264 High, no B-frames, keyframe ≤ 4 s, long side ≤ 1280, ≤ 20 fps.
+- Anti-replay is now a 64-packet sliding window (video can reorder); audio still drops anything older than the newest audio packet.
+- Fallback without the extension: in-app RPScreenRecorder capture, same encoder and wire format (Project M's own screen only).
