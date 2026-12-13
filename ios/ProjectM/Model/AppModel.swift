@@ -34,6 +34,10 @@ final class AppModel {
     var callTimer: Task<Void, Never>?
     var callAudioActive = false
     let callSink = CallSink()
+    var downloading: Set<String> = []
+    var profiles: [String: Profile] = LocalStore.loadProfiles()
+    var contactsLoaded = false
+    @ObservationIgnored let profileImageCache = ProfileImageCache()
     var unseenMissedCalls: Int { callLog.prefix(while: { $0.seen != true }).filter { $0.outcome == .missed }.count }
     func markCallsSeen() {
         guard callLog.contains(where: { $0.seen != true }) else { return }
@@ -104,34 +108,42 @@ final class AppModel {
         return client
     }
 
-    func signUp(username: String, password: String) async {
+    func signUp(login: String, username: String, password: String, nickname: String = "") async {
         lastError = nil
         guard let client = await reachableClient() else { return }
         do {
             let user = username.lowercased()
+            let loginName = login.lowercased()
             let salt = PM1Vault.newSalt()
             let keys = try await Self.deriveKeys(password, salt: salt, iterations: PM1Vault.iterations)
             let identity = PM1Identity.generate()
             var s = Secrets(serverURL: Self.defaultServer, username: user, token: "", identity: identity)
             s.vaultKey = keys.vault
+            s.loginName = loginName
             s.signedPreKeys[1] = PM1.newPrivateKey()
             let pks = try makePreKeys(&s, count: Self.preKeyBatch)
             let d = try await client.request("POST", "v1/register", body: [
-                "username": user, "registrationId": 0,
+                "username": user, "login": loginName, "registrationId": 0,
                 "identityKey": try identity.blob().base64EncodedString(),
                 "signedPreKey": try spkJSON(s), "preKeys": pks,
                 "auth": ["key": keys.auth.base64EncodedString(), "salt": salt.base64EncodedString(), "iterations": PM1Vault.iterations],
                 "keyBlob": try PM1Vault.sealIdentity(identity, key: keys.vault, username: user).base64EncodedString(),
             ], auth: false)
-            guard let token = (try JSONSerialization.jsonObject(with: d) as? [String: Any])?["token"] as? String else {
-                throw APIError(code: "bad_response", status: 0)
-            }
+            let rj = try JSONSerialization.jsonObject(with: d) as? [String: Any]
+            guard let token = rj?["token"] as? String else { throw APIError(code: "bad_response", status: 0) }
             s.token = token
+            s.uid = rj?["uid"] as? String
             client.token = token
             secrets = s
             api = client
             persist()
             connect()
+            let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !nick.isEmpty { _ = await saveProfile(Profile(name: nick)) }
+        } catch let e as APIError where e.code == "login_taken" {
+            lastError = "اسم الدخول مستخدم. اختر اسم دخول آخر."
+        } catch let e as APIError where e.code == "username_taken" {
+            lastError = "هذا المعرّف محجوز أو مستخدم. اختر معرّفًا آخر."
         } catch {
             lastError = error.localizedDescription
         }
@@ -139,32 +151,37 @@ final class AppModel {
 
     /// Restores the same identity (no key-change warning for contacts), contacts from the server,
     /// and, when a backup exists, chats and ratchet sessions.
-    func login(username: String, password: String, restoreFile: Data? = nil) async {
+    /// `login` is the private login name (2.3); for older accounts it is their original username.
+    func login(login: String, password: String, restoreFile: Data? = nil) async {
         lastError = nil
         guard let client = await reachableClient() else { return }
-        let user = username.lowercased()
+        let loginName = login.lowercased()
         do {
-            let pj = try JSONSerialization.jsonObject(with: await client.request("GET", "v1/login/params/\(user)", auth: false)) as? [String: Any]
+            let pj = try JSONSerialization.jsonObject(with: await client.request("POST", "v1/login/params", body: ["login": loginName], auth: false)) as? [String: Any]
             guard let saltB64 = pj?["salt"] as? String, let salt = Data(base64Encoded: saltB64), let iter = pj?["iterations"] as? Int
             else { throw APIError(code: "bad_response", status: 0) }
             let keys = try await Self.deriveKeys(password, salt: salt, iterations: iter)
             let lj = try JSONSerialization.jsonObject(with: await client.request("POST", "v1/login", body: [
-                "username": user, "authKey": keys.auth.base64EncodedString()], auth: false)) as? [String: Any]
-            guard let token = lj?["token"] as? String, let kb = (lj?["keyBlob"] as? String).flatMap({ Data(base64Encoded: $0) })
+                "login": loginName, "authKey": keys.auth.base64EncodedString()], auth: false)) as? [String: Any]
+            guard let token = lj?["token"] as? String, let kb = (lj?["keyBlob"] as? String).flatMap({ Data(base64Encoded: $0) }),
+                  let user = lj?["username"] as? String   // the public @handle
             else { throw APIError(code: "bad_response", status: 0) }
             let identity = try PM1Vault.openIdentity(kb, key: keys.vault, username: user)
             client.token = token
             var s = Secrets(serverURL: Self.defaultServer, username: user, token: token, identity: identity)
             s.vaultKey = keys.vault
+            s.loginName = loginName
+            s.uid = lj?["uid"] as? String
             var restoredChats: [String: Conversation] = [:]
             var backup: BackupPayload?
             if let file = restoreFile {
                 // a chosen local file wins over the server copy
                 guard let parsed = BackupFile.unwrap(file) else { lastError = "الملف ليس نسخة احتياطية من Project M."; return }
                 let (fileUser, sealed) = parsed
-                guard fileUser == user else { lastError = "هذه النسخة لحساب آخر (\(fileUser))."; return }
-                guard let b = try? Self.openBackup(sealed, key: keys.vault, username: user) else {
-                    lastError = "تعذّر فك النسخة. ربما أُنشئت قبل تغيير كلمة المرور."; return
+                // a file made before a handle change carries the old handle; the vault key still proves it's this account
+                guard let b = (try? Self.openBackup(sealed, key: keys.vault, username: user))
+                        ?? (try? Self.openBackup(sealed, key: keys.vault, username: fileUser)) else {
+                    lastError = "تعذّر فك النسخة. ربما هي لحساب آخر أو أُنشئت قبل تغيير كلمة المرور."; return
                 }
                 backup = b
             } else if lj?["hasBackup"] as? Bool == true {
@@ -173,6 +190,9 @@ final class AppModel {
             if let b = backup {
                 restoredChats = b.chats
                 if let calls = b.calls { callLog = calls; LocalStore.saveCalls(calls) }
+                s.profileKey = b.profileKey
+                s.peerProfileKeys = b.peerProfileKeys
+                if let mine = b.myProfile { profiles[user] = mine; LocalStore.saveProfiles(profiles) }
                 s.sessions = b.sessions
                 s.trusted = b.trusted
                 // keep old private prekeys so messages queued while logged out still decrypt
@@ -196,7 +216,7 @@ final class AppModel {
             // contacts without a restored session get a fresh one, so their next message decrypts
             for peer in contacts.contacts where s.sessions[peer] == nil { await resync(peer) }
         } catch let e as APIError where e.code == "bad_credentials" {
-            lastError = "اسم المستخدم أو كلمة المرور غير صحيحة."
+            lastError = "اسم الدخول أو كلمة المرور غير صحيحة."
         } catch is CryptoKitError {
             lastError = "تعذّر فك مفاتيح الحساب."
         } catch {
@@ -217,6 +237,8 @@ final class AppModel {
         secrets = nil
         chats = [:]
         callLog = []
+        profiles = [:]
+        contactsLoaded = false
         contacts = ContactsState()
         api = nil
     }
@@ -227,7 +249,7 @@ final class AppModel {
         do {
             var oldAuth: String?
             if let old, s.vaultKey != nil {
-                let pj = try JSONSerialization.jsonObject(with: await api.request("GET", "v1/login/params/\(s.username)", auth: false)) as? [String: Any]
+                let pj = try JSONSerialization.jsonObject(with: await api.request("POST", "v1/login/params", body: ["login": s.loginName ?? s.username], auth: false)) as? [String: Any]
                 guard let salt = (pj?["salt"] as? String).flatMap({ Data(base64Encoded: $0) }), let iter = pj?["iterations"] as? Int
                 else { return "تعذّر الاتصال بالخادم." }
                 oldAuth = try await Self.deriveKeys(old, salt: salt, iterations: iter).auth.base64EncodedString()
@@ -279,7 +301,8 @@ final class AppModel {
     private func makeSealedBackup() throws -> Data? {
         guard let s = secrets, let key = s.vaultKey else { return nil }
         var payload = BackupPayload(chats: chats, sessions: s.sessions, trusted: s.trusted,
-                                    signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys, calls: callLog)
+                                    signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys, calls: callLog,
+                                    profileKey: s.profileKey, peerProfileKeys: s.peerProfileKeys, myProfile: profiles[s.username])
         var sealed = try Self.sealBackup(payload, key: key, username: s.username)
         while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
             for (k, c) in payload.chats where c.messages.count > 50 {
@@ -399,8 +422,22 @@ final class AppModel {
         guard let api, let d = try? await api.request("GET", "v1/contacts"),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         func names(_ k: String) -> [String] { (j[k] as? [[String: Any]] ?? []).compactMap { $0["username"] as? String } }
+        // 2.3: follow handle changes by immutable id (covers renames that happened while offline)
+        var uids = secrets?.peerUids ?? [:]
+        for k in ["contacts", "outgoing", "blocked"] {
+            for row in j[k] as? [[String: Any]] ?? [] {
+                guard let u = row["username"] as? String, let id = row["uid"] as? String else { continue }
+                if let old = uids.first(where: { $0.value == id && $0.key != u })?.key { migratePeer(from: old, to: u); uids = secrets?.peerUids ?? uids }
+                uids[u] = id
+            }
+        }
+        if secrets != nil, secrets?.peerUids != uids { secrets?.peerUids = uids; persist() }
+        let before = Set(contacts.contacts)
         contacts = ContactsState(contacts: names("contacts"), incoming: names("incoming"),
                                  outgoing: names("outgoing"), blocked: names("blocked"))
+        await contactsChanged(added: Set(contacts.contacts).subtracting(before), removed: before.subtracting(contacts.contacts),
+                              initial: !contactsLoaded)
+        contactsLoaded = true
     }
 
     enum ContactAction: String { case request, accept, reject, cancel, remove, block, unblock }
@@ -412,6 +449,8 @@ final class AppModel {
         let user = username.lowercased()
         do {
             _ = try await api.request("POST", "v1/contacts/\(action.rawValue)", body: ["username": user])
+            // like Signal: someone removed or blocked must not read future profile changes
+            if (action == .remove || action == .block) && profileKey != nil { await rotateProfileKey(dropping: user) }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             await refreshContacts()
             return nil
@@ -513,6 +552,9 @@ final class AppModel {
         case "msg": handleMessage(obj)
         case "hello": await refreshContacts()
         case "contact":
+            if obj["event"] as? String == "renamed", let old = obj["old"] as? String, let new = obj["username"] as? String {
+                migratePeer(from: old, to: new)
+            }
             await refreshContacts()
             if obj["event"] as? String == "request" || obj["event"] as? String == "accepted" {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -577,6 +619,14 @@ final class AppModel {
             c.messages.append(ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(10000)), outgoing: false, date: date, status: .received))
             if activePeer != peer { c.unread += 1 } else { Task { await sendRead(peer: peer, ids: [cid]) } }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "profileKey":
+            handleProfileKey(p, from: peer)
+            return
+        case "attachment":
+            chats[peer] = c
+            receiveAttachment(p, from: peer, date: date)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            return
         case "reaction":
             if let target = p["target"] as? String, let i = c.messages.firstIndex(where: { $0.id == target }) {
                 let e = p["emoji"] as? String
@@ -646,7 +696,10 @@ final class AppModel {
         await deliver(cid: cid, to: peer)
     }
 
-    func retry(cid: String, to peer: String) async { await deliver(cid: cid, to: peer) }
+    func retry(cid: String, to peer: String) async {
+        if chats[peer]?.messages.first(where: { $0.id == cid })?.attachment != nil { await deliverAttachment(cid: cid, to: peer, plain: nil) }
+        else { await deliver(cid: cid, to: peer) }
+    }
 
     private func deliver(cid: String, to peer: String) async {
         guard let text = chats[peer]?.messages.first(where: { $0.id == cid })?.text else { return }
@@ -681,7 +734,10 @@ final class AppModel {
         try? await encryptAndSend(peer: peer, payload: ["kind": "read", "ids": ids])
     }
 
-    func deleteChat(_ peer: String) { chats.removeValue(forKey: peer); persist() }
+    func deleteChat(_ peer: String) {
+        for m in chats[peer]?.messages ?? [] { MediaStore.delete(m.attachment?.localFile) }
+        chats.removeValue(forKey: peer); persist()
+    }
 
     // MARK: safety
 

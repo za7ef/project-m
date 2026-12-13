@@ -23,6 +23,15 @@ struct Secrets: Codable {
     var localFolderBookmark: Data?            // security-scoped bookmark of the folder for daily auto backups
     var localAutoDaily: Bool?
     var lastLocalBackup: Date?
+    // 2.2: profile (Signal-style profile key)
+    var profileKey: Data?
+    var peerProfileKeys: [String: Data]?
+    var profileKeySentTo: [String]?     // contacts holding the current key
+    // 2.3: private login name (shown only to the owner) vs. public @handle (= username), immutable ids
+    var loginName: String?              // nil on accounts made before 2.3: their login name is the original username
+    var uid: String?
+    var peerUids: [String: String]?     // handle -> uid, to follow contacts' handle changes
+    var handlePromptDismissed: Bool?
 }
 
 /// Local backup file: "PMB1" | u8 username length | username | sealed backup (same format as the server copy).
@@ -54,6 +63,9 @@ struct BackupPayload: Codable {
     var signedPreKeys: [UInt32: Data]
     var oneTimePreKeys: [UInt32: Data]
     var calls: [CallRecord]? = nil     // 2.0+: call history (optional so older backups decode)
+    var profileKey: Data? = nil        // 2.2+
+    var peerProfileKeys: [String: Data]? = nil
+    var myProfile: Profile? = nil
 }
 
 struct ContactsState: Equatable {
@@ -72,6 +84,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var date: Date
     var status: ChatStatus
     var reaction: String?
+    var attachment: Attachment?    // 2.1+: optional so older chats and backups decode
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -157,9 +170,25 @@ enum LocalStore {
         try? url.setResourceValues(rv)
     }
 
+    static var profilesURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("profiles.json") }
+
+    static func loadProfiles() -> [String: Profile] {
+        guard let d = try? Data(contentsOf: profilesURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: Profile].self, from: d)) ?? [:]
+    }
+
+    static func saveProfiles(_ p: [String: Profile]) {
+        guard let d = try? JSONEncoder().encode(p) else { return }
+        var url = profilesURL
+        try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var rv = URLResourceValues(); rv.isExcludedFromBackup = true; try? url.setResourceValues(rv)
+    }
+
     static func wipe() {
+        try? FileManager.default.removeItem(at: profilesURL)
         Keychain.delete(account: "secrets")
         try? FileManager.default.removeItem(at: chatsURL)
         try? FileManager.default.removeItem(at: callsURL)
+        MediaStore.wipe()
     }
 }
