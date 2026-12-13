@@ -32,3 +32,8 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | Stickers + GIF | ⏳ 2.8 pass |
 | Video calls | ⏳ 2.8 pass |
 | Send sounds / fly-in animation | ✅ 1.2 (ghost-morph: ⏳) |
+| Liquid-glass «+» menu, all menus/dialogs/sheets | ✅ 1.6 |
+| Screen layouts = iOS 2.8 SwiftUI (Updates, Chats, Contacts, Calls, Settings, chat header, status viewer, call screen, tab bar) | ✅ 1.6 |
+| Media bubble 3dp border, map 240×150 (2.8 fix) | ✅ 1.6 |
+
+| 2.8 1:1 video calls (invite media, started source byte, camera 720×1280 portrait 24 fps unmirrored, PiP preview drag/snap/swap, voice↔video, Android PiP, camera FGS) | ✅ 1.5 |
