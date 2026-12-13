@@ -38,7 +38,104 @@ export class Store {
         ts INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS messages_recipient ON messages(recipient, ts);
+      -- جهات الاتصال: صفّان متناظران لكل علاقة مقبولة
+      CREATE TABLE IF NOT EXISTS contacts (
+        owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        peer TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        since INTEGER NOT NULL,
+        PRIMARY KEY (owner, peer)
+      );
+      -- طلبات الإضافة؛ ignored=1 يعني رفضًا صامتًا: يختفي عند المستلم ويبقى «معلّقًا» عند المرسل
+      CREATE TABLE IF NOT EXISTS requests (
+        sender TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        recipient TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        ts INTEGER NOT NULL,
+        ignored INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (sender, recipient)
+      );
+      CREATE INDEX IF NOT EXISTS requests_recipient ON requests(recipient);
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS sessions_user ON sessions(username);
+      -- نسخة احتياطية مشفّرة على الجهاز بمفتاح مشتق من كلمة المرور؛ الخادم لا يستطيع فكّها
+      CREATE TABLE IF NOT EXISTS backups (
+        username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE,
+        blob TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS blocks (
+        owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        peer TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        PRIMARY KEY (owner, peer)
+      );
     `);
+    this.migrate();
+  }
+
+  // ترقية قواعد بيانات الإصدارات السابقة
+  private migrate() {
+    const cols = (this.db.query("PRAGMA table_info(users)").all() as { name: string }[]).map((c) => c.name);
+    for (const [c, t] of [["auth_hash", "TEXT"], ["kdf_salt", "TEXT"], ["kdf_iter", "INTEGER"], ["key_blob", "TEXT"]])
+      if (!cols.includes(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`);
+    // جلسات الإصدار 1.0/1.1 (رمز واحد لكل حساب) تُنقل إلى جدول الجلسات
+    this.db.exec(`INSERT OR IGNORE INTO sessions (token_hash, username, created_at)
+                  SELECT token_hash, username, created_at FROM users WHERE token_hash != ''`);
+  }
+
+  secret(): string {
+    const r = this.db.query("SELECT v FROM meta WHERE k = 'pepper'").get() as { v: string } | null;
+    if (r) return r.v;
+    const v = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+    this.db.query("INSERT INTO meta (k, v) VALUES ('pepper', ?)").run(v);
+    return v;
+  }
+
+  setAuth(username: string, authHash: string, salt: string, iter: number, keyBlob: string) {
+    this.db.query("UPDATE users SET auth_hash = ?, kdf_salt = ?, kdf_iter = ?, key_blob = ? WHERE username = ?")
+      .run(authHash, salt, iter, keyBlob, username);
+  }
+
+  authOf(username: string) {
+    return this.db.query("SELECT auth_hash, kdf_salt, kdf_iter, key_blob FROM users WHERE username = ?").get(username) as
+      | { auth_hash: string | null; kdf_salt: string | null; kdf_iter: number | null; key_blob: string | null }
+      | null;
+  }
+
+  addSession(tokenHash: string, username: string) {
+    this.db.query("INSERT INTO sessions (token_hash, username, created_at) VALUES (?, ?, ?)").run(tokenHash, username, Date.now());
+  }
+
+  deleteSession(tokenHash: string) {
+    this.db.query("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+  }
+
+  deleteOtherSessions(username: string, keep: string) {
+    this.db.query("DELETE FROM sessions WHERE username = ? AND token_hash != ?").run(username, keep);
+  }
+
+  replacePreKeys(username: string, preKeys: PreKey[]) {
+    this.db.transaction(() => {
+      this.db.query("DELETE FROM prekeys WHERE username = ?").run(username);
+      this.insertPreKeys(username, preKeys);
+    })();
+  }
+
+  putBackup(username: string, blob: string) {
+    this.db.query("INSERT OR REPLACE INTO backups (username, blob, updated_at) VALUES (?, ?, ?)").run(username, blob, Date.now());
+  }
+
+  getBackup(username: string) {
+    return this.db.query("SELECT blob, updated_at FROM backups WHERE username = ?").get(username) as
+      | { blob: string; updated_at: number }
+      | null;
+  }
+
+  deleteBackup(username: string) {
+    this.db.query("DELETE FROM backups WHERE username = ?").run(username);
   }
 
   userExists(username: string): boolean {
@@ -86,7 +183,7 @@ export class Store {
   }
 
   userByTokenHash(tokenHash: string): string | null {
-    const r = this.db.query("SELECT username FROM users WHERE token_hash = ?").get(tokenHash) as
+    const r = this.db.query("SELECT username FROM sessions WHERE token_hash = ?").get(tokenHash) as
       | { username: string }
       | null;
     return r ? r.username : null;
@@ -136,6 +233,78 @@ export class Store {
     this.db.transaction(() => {
       for (const id of ids) q.run(recipient, id);
     })();
+  }
+
+  // ---- جهات الاتصال ----
+
+  areContacts(a: string, b: string): boolean {
+    return !!this.db.query("SELECT 1 FROM contacts WHERE owner = ? AND peer = ?").get(a, b);
+  }
+
+  isBlocked(owner: string, peer: string): boolean {
+    return !!this.db.query("SELECT 1 FROM blocks WHERE owner = ? AND peer = ?").get(owner, peer);
+  }
+
+  hasRequest(sender: string, recipient: string): boolean {
+    return !!this.db.query("SELECT 1 FROM requests WHERE sender = ? AND recipient = ?").get(sender, recipient);
+  }
+
+  outgoingCount(sender: string): number {
+    return (this.db.query("SELECT COUNT(*) AS c FROM requests WHERE sender = ?").get(sender) as { c: number }).c;
+  }
+
+  addRequest(sender: string, recipient: string, ignored: boolean) {
+    this.db
+      .query("INSERT OR IGNORE INTO requests (sender, recipient, ts, ignored) VALUES (?, ?, ?, ?)")
+      .run(sender, recipient, Date.now(), ignored ? 1 : 0);
+  }
+
+  ignoreRequest(sender: string, recipient: string): boolean {
+    return this.db.query("UPDATE requests SET ignored = 1 WHERE sender = ? AND recipient = ? AND ignored = 0").run(sender, recipient)
+      .changes > 0;
+  }
+
+  deleteRequest(sender: string, recipient: string): boolean {
+    return this.db.query("DELETE FROM requests WHERE sender = ? AND recipient = ?").run(sender, recipient).changes > 0;
+  }
+
+  makeContacts(a: string, b: string) {
+    this.db.transaction(() => {
+      const now = Date.now();
+      this.db.query("DELETE FROM requests WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)").run(a, b, b, a);
+      this.db.query("INSERT OR IGNORE INTO contacts (owner, peer, since) VALUES (?, ?, ?)").run(a, b, now);
+      this.db.query("INSERT OR IGNORE INTO contacts (owner, peer, since) VALUES (?, ?, ?)").run(b, a, now);
+    })();
+  }
+
+  // يقطع كل علاقة بين الطرفين: جهة الاتصال والطلبات والرسائل المعلّقة بينهما
+  severe(a: string, b: string) {
+    this.db.transaction(() => {
+      this.db.query("DELETE FROM contacts WHERE (owner = ? AND peer = ?) OR (owner = ? AND peer = ?)").run(a, b, b, a);
+      this.db.query("DELETE FROM requests WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)").run(a, b, b, a);
+      this.db.query("DELETE FROM messages WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)").run(a, b, b, a);
+    })();
+  }
+
+  block(owner: string, peer: string) {
+    this.db.transaction(() => {
+      this.severe(owner, peer);
+      this.db.query("INSERT OR IGNORE INTO blocks (owner, peer) VALUES (?, ?)").run(owner, peer);
+    })();
+  }
+
+  unblock(owner: string, peer: string) {
+    this.db.query("DELETE FROM blocks WHERE owner = ? AND peer = ?").run(owner, peer);
+  }
+
+  contactsOf(me: string) {
+    const q = (sql: string) => this.db.query(sql).all(me) as any[];
+    return {
+      contacts: q("SELECT peer AS username, since FROM contacts WHERE owner = ? ORDER BY peer"),
+      incoming: q("SELECT sender AS username, ts FROM requests WHERE recipient = ? AND ignored = 0 ORDER BY ts DESC"),
+      outgoing: q("SELECT recipient AS username, ts FROM requests WHERE sender = ? ORDER BY ts DESC"),
+      blocked: q("SELECT peer AS username FROM blocks WHERE owner = ? ORDER BY peer"),
+    };
   }
 
   deleteUser(username: string) {

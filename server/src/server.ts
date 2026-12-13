@@ -1,4 +1,4 @@
-// خادم «سِرّ»: تسجيل المفاتيح العامة، توزيع حزم المفاتيح، وتخزين الرسائل المشفّرة وتمريرها.
+// خادم Project M: تسجيل المفاتيح العامة، توزيع حزم المفاتيح، وتخزين الرسائل المشفّرة وتمريرها.
 // مصمَّم ليستوعب المراحل القادمة: نوع "relay" يمرّر إشارات WebRTC (المرحلة 2) ورسائل الألعاب (المرحلة 4) لحظياً دون تخزين.
 import { Store, type PreKey, type SignedPreKey } from "./db";
 
@@ -7,6 +7,9 @@ const USERNAME_RE = /^[a-z0-9_]{3,24}$/;
 const B64_RE = /^[A-Za-z0-9+/=]+$/;
 const MAX_BODY_B64 = 256 * 1024; // حد أقصى لحجم الرسالة المشفّرة (المرحلة 1 نصوص فقط)
 const MAX_PREKEYS_PER_UPLOAD = 200;
+const MAX_OUTGOING_REQUESTS = 100; // حد للطلبات المعلّقة لمنع الإزعاج
+const MAX_BACKUP_B64 = 12 * 1024 * 1024; // النسخة الاحتياطية المشفّرة: حتى 12MB بعد base64 (≈ 9MB مضغوطة)
+const MIN_ITER = 100_000, MAX_ITER = 10_000_000;
 const MESSAGE_TTL_MS = 30 * 24 * 3600 * 1000; // الرسائل غير المستلمة تُحذف بعد 30 يوماً
 
 export async function sha256Hex(s: string): Promise<string> {
@@ -26,6 +29,18 @@ function validSpk(s: any): s is SignedPreKey {
 function validPreKeys(a: any): a is PreKey[] {
   return Array.isArray(a) && a.length <= MAX_PREKEYS_PER_UPLOAD && a.every((p) => p && isId(p.id) && isB64(p.pub));
 }
+function newToken(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+}
+function validAuth(a: any): a is { key: string; salt: string; iterations: number } {
+  return (
+    a && isB64(a.key, 64) && Buffer.from(a.key, "base64").length === 32 && isB64(a.salt, 64) &&
+    Buffer.from(a.salt, "base64").length >= 16 && Number.isInteger(a.iterations) && a.iterations >= MIN_ITER && a.iterations <= MAX_ITER
+  );
+}
+// argon2id فوق مفتاح المصادقة المشتق على الجهاز (الخادم لا يرى كلمة المرور ولا مفتاح التشفير)
+const hashAuth = (key: string) => Bun.password.hash(key, { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 });
+
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
@@ -53,12 +68,22 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   const sockets = new Map<string, Set<import("bun").ServerWebSocket<WsData>>>();
   const registerLimiter = new RateLimiter(10, 3600_000);
   const apiLimiter = new RateLimiter(300, 60_000);
+  const loginIpLimiter = new RateLimiter(20, 15 * 60_000);
+  const loginUserLimiter = new RateLimiter(10, 15 * 60_000);
+  const pepper = store.secret();
 
+  function bearer(req: Request): string | null {
+    const m = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(req.headers.get("authorization") || "");
+    return m ? m[1] : null;
+  }
   async function auth(req: Request): Promise<string | null> {
-    const h = req.headers.get("authorization") || "";
-    const m = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(h);
-    if (!m) return null;
-    return store.userByTokenHash(await sha256Hex(m[1]));
+    const t = bearer(req);
+    return t ? store.userByTokenHash(await sha256Hex(t)) : null;
+  }
+  async function startSession(username: string): Promise<string> {
+    const t = newToken();
+    store.addSession(await sha256Hex(t), username);
+    return t;
   }
 
   function pushTo(username: string, payload: unknown): boolean {
@@ -74,6 +99,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   const server = Bun.serve<WsData, {}>({
     port: opts.port,
     hostname: opts.hostname ?? "0.0.0.0",
+    maxRequestBodySize: MAX_BACKUP_B64 + 64 * 1024,
     async fetch(req, srv) {
       const url = new URL(req.url);
       const ip = srv.requestIP(req)?.address ?? "?";
@@ -93,13 +119,50 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         }
         const username = typeof b.username === "string" ? b.username.toLowerCase() : "";
         if (!USERNAME_RE.test(username)) return json({ error: "bad_username" }, 400);
-        if (typeof b.token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(b.token))
-          return json({ error: "bad_token" }, 400);
         if (!isId(b.registrationId) || !isB64(b.identityKey) || !validSpk(b.signedPreKey) || !validPreKeys(b.preKeys))
           return json({ error: "bad_keys" }, 400);
+        if (b.auth !== undefined) {
+          // الإصدار 1.2+: اسم مستخدم وكلمة مرور
+          if (!validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
+          if (store.userExists(username)) return json({ error: "username_taken" }, 409);
+          const h = await hashAuth(b.auth.key);
+          try {
+            store.createUser(username, "", b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
+          } catch {
+            return json({ error: "username_taken" }, 409);
+          }
+          store.setAuth(username, h, b.auth.salt, b.auth.iterations, b.keyBlob);
+          return json({ ok: true, username, token: await startSession(username) });
+        }
+        // الإصدار 1.0/1.1: رمز يولّده الجهاز، بلا كلمة مرور
+        if (typeof b.token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(b.token))
+          return json({ error: "bad_token" }, 400);
         if (store.userExists(username)) return json({ error: "username_taken" }, 409);
-        store.createUser(username, await sha256Hex(b.token), b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
+        const th = await sha256Hex(b.token);
+        store.createUser(username, th, b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
+        store.addSession(th, username);
         return json({ ok: true, username });
+      }
+
+      const pm = /^\/v1\/login\/params\/([A-Za-z0-9_]{1,24})$/.exec(url.pathname);
+      if (pm && req.method === "GET") {
+        // لاسم غير موجود يُرجَع ملح ثابت مزيّف حتى لا تكشف هذه النقطة وجود الحسابات
+        const u = pm[1].toLowerCase();
+        const a = store.authOf(u);
+        if (a?.auth_hash) return json({ salt: a.kdf_salt, iterations: a.kdf_iter });
+        const fake = new Bun.CryptoHasher("sha256", pepper).update("salt:" + u).digest().subarray(0, 16);
+        return json({ salt: Buffer.from(fake).toString("base64"), iterations: 600_000 });
+      }
+
+      if (url.pathname === "/v1/login" && req.method === "POST") {
+        const b: any = await req.json().catch(() => null);
+        const username = typeof b?.username === "string" ? b.username.toLowerCase() : "";
+        if (!USERNAME_RE.test(username) || !isB64(b?.authKey, 64)) return json({ error: "bad_credentials" }, 401);
+        if (!loginIpLimiter.allow(ip) || !loginUserLimiter.allow(username)) return json({ error: "rate_limited" }, 429);
+        const a = store.authOf(username);
+        const valid = a?.auth_hash ? await Bun.password.verify(b.authKey, a.auth_hash) : false;
+        if (!valid) return json({ error: "bad_credentials" }, 401);
+        return json({ ok: true, username, token: await startSession(username), keyBlob: a!.key_blob, hasBackup: !!store.getBackup(username) });
       }
 
       const me = await auth(req);
@@ -120,12 +183,51 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
 
       if (!me) return json({ error: "unauthorized" }, 401);
 
+      if (url.pathname === "/v1/logout" && req.method === "POST") {
+        store.deleteSession(await sha256Hex(bearer(req)!));
+        return json({ ok: true });
+      }
+
+      if (url.pathname === "/v1/account/password" && req.method === "PUT") {
+        const b: any = await req.json().catch(() => null);
+        if (!b || !validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
+        const a = store.authOf(me);
+        if (a?.auth_hash) {
+          if (!loginUserLimiter.allow(me)) return json({ error: "rate_limited" }, 429);
+          if (!isB64(b.oldAuthKey, 64) || !(await Bun.password.verify(b.oldAuthKey, a.auth_hash)))
+            return json({ error: "bad_credentials" }, 401);
+        }
+        store.setAuth(me, await hashAuth(b.auth.key), b.auth.salt, b.auth.iterations, b.keyBlob);
+        store.deleteBackup(me); // مشفّرة بالمفتاح القديم؛ الجهاز يرفع نسخة جديدة
+        store.deleteOtherSessions(me, await sha256Hex(bearer(req)!));
+        return json({ ok: true });
+      }
+
+      if (url.pathname === "/v1/backup") {
+        if (req.method === "GET") {
+          const bk = store.getBackup(me);
+          return bk ? json({ blob: bk.blob, updatedAt: bk.updated_at }) : json({ error: "not_found" }, 404);
+        }
+        if (req.method === "PUT") {
+          const b: any = await req.json().catch(() => null);
+          if (!isB64(b?.blob, MAX_BACKUP_B64)) return json({ error: "too_large_or_bad" }, 413);
+          store.putBackup(me, b.blob);
+          return json({ ok: true });
+        }
+        if (req.method === "DELETE") {
+          store.deleteBackup(me);
+          return json({ ok: true });
+        }
+      }
+
       if (url.pathname === "/v1/keys" && req.method === "PUT") {
         const b: any = await req.json().catch(() => null);
         if (!b) return json({ error: "bad_json" }, 400);
         if (b.preKeys !== undefined) {
           if (!validPreKeys(b.preKeys)) return json({ error: "bad_keys" }, 400);
-          store.addPreKeys(me, b.preKeys);
+          // replace: بعد تسجيل الدخول على جهاز جديد تُستبدل المفاتيح المسبقة القديمة
+          if (b.replace === true) store.replacePreKeys(me, b.preKeys);
+          else store.addPreKeys(me, b.preKeys);
         }
         if (b.signedPreKey !== undefined) {
           if (!validSpk(b.signedPreKey)) return json({ error: "bad_keys" }, 400);
@@ -144,8 +246,71 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         return store.userExists(um[1]) ? json({ exists: true }) : json({ error: "not_found" }, 404);
       }
 
+      if (url.pathname === "/v1/contacts" && req.method === "GET") {
+        return json(store.contactsOf(me));
+      }
+
+      const cm = /^\/v1\/contacts\/(request|accept|reject|cancel|remove|block|unblock)$/.exec(url.pathname);
+      if (cm && req.method === "POST") {
+        const b: any = await req.json().catch(() => null);
+        const peer = typeof b?.username === "string" ? b.username.toLowerCase() : "";
+        if (!USERNAME_RE.test(peer)) return json({ error: "bad_username" }, 400);
+        if (peer === me) return json({ error: "self" }, 400);
+        if (!store.userExists(peer)) return json({ error: "not_found" }, 404);
+        const notify = (to: string, event: string, who: string) => pushTo(to, { t: "contact", event, username: who });
+        switch (cm[1]) {
+          case "request": {
+            if (store.areContacts(me, peer)) return json({ ok: true, state: "contact" });
+            if (store.isBlocked(me, peer)) return json({ error: "blocked_by_you" }, 409);
+            // طلب متبادل: إذا سبق أن أرسل الطرف الآخر طلبًا، تُقبل العلاقة مباشرة
+            if (store.hasRequest(peer, me)) {
+              store.makeContacts(me, peer);
+              notify(peer, "accepted", me);
+              notify(me, "accepted", peer);
+              return json({ ok: true, state: "contact" });
+            }
+            if (store.hasRequest(me, peer)) return json({ ok: true, state: "pending" });
+            if (store.outgoingCount(me) >= MAX_OUTGOING_REQUESTS) return json({ error: "too_many_requests" }, 429);
+            // إذا حظرك الطرف الآخر: يُحفظ الطلب مخفيًا ويبدو لك معلّقًا، فلا يكشف الحظر
+            const hidden = store.isBlocked(peer, me);
+            store.addRequest(me, peer, hidden);
+            if (!hidden) notify(peer, "request", me);
+            return json({ ok: true, state: "pending" });
+          }
+          case "accept":
+            if (!store.hasRequest(peer, me)) return json({ error: "no_request" }, 404);
+            store.makeContacts(me, peer);
+            notify(peer, "accepted", me);
+            return json({ ok: true, state: "contact" });
+          case "reject":
+            // رفض صامت: لا يُبلَّغ المرسل، ويبقى الطلب معلّقًا من جهته
+            store.ignoreRequest(peer, me);
+            return json({ ok: true });
+          case "cancel":
+            if (store.deleteRequest(me, peer)) notify(peer, "cancelled", me);
+            return json({ ok: true });
+          case "remove":
+            if (store.areContacts(me, peer)) {
+              store.severe(me, peer);
+              notify(peer, "removed", me);
+            }
+            return json({ ok: true });
+          case "block": {
+            const wasContact = store.areContacts(me, peer);
+            store.block(me, peer);
+            if (wasContact) notify(peer, "removed", me);
+            return json({ ok: true });
+          }
+          case "unblock":
+            store.unblock(me, peer);
+            return json({ ok: true });
+        }
+      }
+
       const bm = /^\/v1\/keys\/([a-z0-9_]{3,24})$/.exec(url.pathname);
       if (bm && req.method === "GET") {
+        // حزم المفاتيح لجهات الاتصال المقبولة فقط، حتى لا يستنزف الغرباء المفاتيح المسبقة
+        if (!store.areContacts(me, bm[1])) return json({ error: "not_contact" }, 403);
         const bundle = store.takeBundle(bm[1]);
         if (!bundle) return json({ error: "not_found" }, 404);
         return json(bundle);
@@ -186,6 +351,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             const to = typeof m.to === "string" ? m.to.toLowerCase() : "";
             if (!USERNAME_RE.test(to) || !store.userExists(to))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "no_such_user" }));
+            if (!store.areContacts(me, to))
+              return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "not_contact" }));
             if (!(m.type === 2 || m.type === 3) || !isB64(m.body, MAX_BODY_B64))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "bad_message" }));
             const id = crypto.randomUUID();
@@ -203,6 +370,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             // تمرير لحظي بدون تخزين: إشارات المكالمات والألعاب (المراحل 2-4). المحتوى مشفّر من العميل.
             const to = typeof m.to === "string" ? m.to.toLowerCase() : "";
             if (!USERNAME_RE.test(to) || !isB64(m.body, 64 * 1024)) return;
+            if (!store.areContacts(me, to))
+              return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "not_contact" }));
             const ok = pushTo(to, { t: "relay", sender: me, kind: String(m.kind ?? "").slice(0, 32), body: m.body });
             return ws.send(JSON.stringify({ t: "relayed", ref: m.ref, online: ok }));
           }
@@ -229,8 +398,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
 
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? 8080);
-  const dbPath = process.env.DB_PATH ?? "./data/sirr.db";
+  const dbPath = process.env.DB_PATH ?? "./data/projectm.db";
   await Bun.write(dbPath + ".keep", "");
   createServer({ port, dbPath });
-  console.log(`sirr server listening on :${port}`);
+  console.log(`Project M server listening on :${port}`);
 }
