@@ -102,6 +102,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var system: Bool?              // group events («فلان أضاف فلان»)
     // 2.5
     var statusRef: String?         // a reply to a status: short label of what was replied to
+    // 2.7
+    var game: GameSession?         // a game card: the message id is the game id
 }
 
 struct Conversation: Codable, Identifiable, Equatable {

@@ -41,6 +41,7 @@ final class AppModel {
     var screenSender: ScreenSender?        // 2.6
     var screenReceiver: ScreenReceiver?
     var screenViewerHidden = false
+    var openGame: GameRef?                 // 2.7: the game shown full screen
     var downloading: Set<String> = []
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
@@ -738,6 +739,7 @@ final class AppModel {
                date.timeIntervalSince(c.messages[i].date) <= Self.deleteWindow + Self.clockGrace {
                 MediaStore.delete(c.messages[i].attachment?.localFile)
                 c.messages[i].attachment = nil
+                c.messages[i].game = nil
                 c.messages[i].text = ""
                 c.messages[i].deleted = true
                 c.messages[i].edited = nil
@@ -747,6 +749,10 @@ final class AppModel {
             return  // empty message that only starts a fresh session
         case "call":
             handleCallSignal(p, from: peer)
+            return
+        case "game":
+            chats[chat] = c
+            handleGamePayload(p, from: peer, chat: chat, gid: gid, date: date)
             return
         case "read":
             let ids = Set(p["ids"] as? [String] ?? [])
@@ -836,6 +842,11 @@ final class AppModel {
     }
 
     func retry(cid: String, to chat: String) async {
+        // 2.7: a game card resends its invite, never as a text
+        if let g = chats[chat]?.messages.first(where: { $0.id == cid })?.game {
+            resendGameInvite(g, chat: chat)
+            return
+        }
         if chats[chat]?.messages.first(where: { $0.id == cid })?.attachment != nil { await deliverAttachment(cid: cid, to: chat, plain: nil) }
         else { await deliver(cid: cid, to: chat) }
     }
@@ -886,7 +897,7 @@ final class AppModel {
     // MARK: edit and delete (2.4)
 
     func canEdit(_ m: ChatMessage) -> Bool {
-        m.outgoing && m.attachment == nil && m.deleted != true && m.system != true && Date().timeIntervalSince(m.date) <= Self.editWindow
+        m.outgoing && m.attachment == nil && m.game == nil && m.deleted != true && m.system != true && Date().timeIntervalSince(m.date) <= Self.editWindow
     }
 
     func canDeleteForEveryone(_ m: ChatMessage, chat: String) -> Bool {
@@ -919,7 +930,7 @@ final class AppModel {
         try? await transmit(chat: chat, payload: ["kind": "delete", "cid": cid, "v": 1])
         updateMessage(cid, chat) {
             MediaStore.delete($0.attachment?.localFile)
-            $0.attachment = nil; $0.text = ""; $0.deleted = true; $0.edited = nil; $0.reaction = nil
+            $0.attachment = nil; $0.game = nil; $0.text = ""; $0.deleted = true; $0.edited = nil; $0.reaction = nil
         }
     }
 
