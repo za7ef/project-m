@@ -56,7 +56,7 @@ class Core(private val context: Context) {
     /** 2.5 «التحديثات»: 24-hour statuses (this phone only, never in the backup) */
     val statuses = MutableStateFlow<List<StatusItem>>(emptyList())
     /** 2.0 calls + 2.6 screen share */
-    val calls by lazy {
+    val calls: Calls by lazy {
         Calls(context, scope, signalOut = { peer, p -> encryptAndSend(peer, p) },
             ticket = { peer, id, side -> (api ?: throw ApiException("unauthorized", 401)).request("POST", "v1/call/ticket",
                 buildJsonObject { put("peer", peer); put("callId", id); put("side", side) }) },
