@@ -13,7 +13,7 @@ struct AttachmentContent: View {
     @State private var viewer: URL?
     @State private var quickLook: URL?
 
-    var a: Attachment { message.attachment! }
+    var a: Attachment { message.attachment ?? Attachment(kind: .file) }
     var local: URL? { model.localURL(a) }
     var busy: Bool { model.downloading.contains(message.id) }
 
@@ -112,10 +112,14 @@ struct VoiceNoteView: View {
     private var player: VoicePlayer { VoicePlayer.shared }
 
     var body: some View {
-        let a = message.attachment!
+        if let a = message.attachment { row(a) }
+    }
+
+    private func row(_ a: Attachment) -> some View {
         let playing = player.playingId == message.id
-        let bars = (a.waveform?.isEmpty == false ? a.waveform! : Array(repeating: 60, count: 40))
-        HStack(spacing: 10) {
+        let bars: [CGFloat] = (a.waveform?.isEmpty == false ? (a.waveform ?? []) : Array(repeating: 60, count: 40)).map { CGFloat($0) / 255 }
+        let progress = playing ? CGFloat(player.progress) : 0
+        return HStack(spacing: 8) {
             Button {
                 if let u = model.localURL(a) { player.toggle(id: message.id, url: u) }
                 else { Task { await model.downloadAttachment(cid: message.id, peer: peer) } }
@@ -128,18 +132,20 @@ struct VoiceNoteView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(playing ? "إيقاف" : "تشغيل")
-            // waveform reads left to right like audio, regardless of RTL
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(Array(bars.enumerated()), id: \.offset) { i, v in
-                    Capsule()
-                        .frame(width: 2.5, height: max(3, CGFloat(v) / 255 * 26))
-                        .opacity(playing && Double(i) / Double(bars.count) <= player.progress ? 1 : 0.45)
-                }
+            // waveform reads left to right like audio, regardless of RTL; drawn into a fixed width
+            ZStack(alignment: .leading) {
+                WaveformShape(levels: bars).fill(.primary.opacity(0.45))
+                WaveformShape(levels: bars).fill(.primary)
+                    .mask(alignment: .leading) {
+                        GeometryReader { g in Rectangle().frame(width: g.size.width * progress) }
+                    }
             }
+            .frame(width: 130, height: 26)
             .environment(\.layoutDirection, .leftToRight)
-            .frame(height: 28)
             Text(CallView.duration(a.duration ?? 0)).font(Theme.plex("Medium", 12)).monospacedDigit()
+                .lineLimit(1).fixedSize()
         }
+        .frame(width: 220, alignment: .leading)   // fixed like iMessage; never full width
         .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
         .padding(.horizontal, 4)
     }

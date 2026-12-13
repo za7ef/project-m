@@ -15,6 +15,14 @@ struct ChatListView: View {
         return model.sortedChats.filter { q.isEmpty || ($0.peer.contains(q.hasPrefix("@") ? String(q.dropFirst()) : q) || model.chatTitle($0.peer).localizedCaseInsensitiveContains(q)) }
     }
 
+    /// No line above the first row or below the last: separators only between chats.
+    static func hiddenEdges<ID: Equatable>(_ id: ID, _ ids: [ID]) -> VerticalEdge.Set {
+        var e: VerticalEdge.Set = []
+        if id == ids.first { e.insert(.top) }
+        if id == ids.last { e.insert(.bottom) }
+        return e
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -22,7 +30,7 @@ struct ChatListView: View {
                     // a plain button + own chevron (next to the time, like iMessage) instead of the system disclosure
                     Button { path.append(c.peer) } label: { ChatRow(conversation: c).contentShape(.rect) }
                         .buttonStyle(.plain)
-                        .listRowSeparator(.hidden, edges: c.id == filtered.first?.id ? .top : [])
+                        .listRowSeparator(.hidden, edges: Self.hiddenEdges(c.id, filtered.map(\.id)))
                         .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + 10 + 12 + 50 + 12 }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { delete(c.peer) } label: {

@@ -19,6 +19,7 @@ struct ChatView: View {
     @State private var preparing = false
     @State private var recorder = VoiceRecorder()
     @State private var cancelRecording = false
+    @State private var releasedEarly = false
     @State private var startingRecord = false
     @State private var locator = OneShotLocation()
     @AppStorage("sendOriginalMedia") private var sendOriginal = false
@@ -99,19 +100,26 @@ struct ChatView: View {
 
     @ViewBuilder
     func messageRow(_ i: Int, _ m: ChatMessage, messages: [ChatMessage], lastOutgoing: Int?) -> some View {
-        if i == 0 || m.date.timeIntervalSince(messages[i - 1].date) > 3600 {
-            Text(m.date.formatted(date: .abbreviated, time: .shortened))
-                .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
+        // exactly ONE view per message: a LazyVStack row whose child count changes (date header, status line
+        // moving to the new last message on send) crashes the lazy layout on iOS 26
+        let prev: ChatMessage? = i > 0 && i - 1 < messages.count ? messages[i - 1] : nil
+        let next: ChatMessage? = i + 1 < messages.count ? messages[i + 1] : nil
+        let last = next == nil || next?.outgoing != m.outgoing || next?.sender != m.sender
+        let first = prev == nil || prev?.outgoing != m.outgoing || prev?.sender != m.sender || prev?.system == true
+        VStack(spacing: 4) {
+            if prev == nil || m.date.timeIntervalSince(prev?.date ?? m.date) > 3600 {
+                Text(m.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
+            }
+            BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
+                      onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 })
+            if m.outgoing && (i == lastOutgoing || listId != nil) && m.system != true {
+                StatusLine(message: m, peer: peer)
+            }
         }
-        let last = i == messages.count - 1 || messages[i + 1].outgoing != m.outgoing || messages[i + 1].sender != m.sender
-        let first = i == 0 || messages[i - 1].outgoing != m.outgoing || messages[i - 1].sender != m.sender || messages[i - 1].system == true
-        BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
-                  onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 })
-            .id(m.id)
-            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-        if m.outgoing && (i == lastOutgoing || listId != nil) && m.system != true {
-            StatusLine(message: m, peer: peer)
-        }
+        .frame(maxWidth: .infinity)
+        .id(m.id)
+        .transition(.opacity)
     }
 
     var encryptionCapsule: some View {
@@ -254,13 +262,20 @@ struct ChatView: View {
                             .onChanged { v in
                                 if !recorder.recording && !startingRecord {
                                     startingRecord = true
+                                    focused = false   // recording hides the keyboard
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    Task { _ = await recorder.start(); startingRecord = false }
+                                    releasedEarly = false
+                                    Task {
+                                        _ = await recorder.start()
+                                        startingRecord = false
+                                        // finger lifted while the permission prompt / session was starting: don't leave it recording
+                                        if releasedEarly { _ = recorder.stop(cancel: true); releasedEarly = false }
+                                    }
                                 }
                                 // slide sideways (either way, RTL-safe) or up to cancel
                                 cancelRecording = abs(v.translation.width) > 90 || v.translation.height < -90
                             }
-                            .onEnded { _ in finishRecording() })
+                            .onEnded { _ in if startingRecord { releasedEarly = true } else { finishRecording() } })
                         .accessibilityLabel("اضغط مطولًا لتسجيل رسالة صوتية")
                 }
                 .frame(width: 34, height: 34)
@@ -305,10 +320,17 @@ struct ChatView: View {
     func finishRecording() {
         let cancel = cancelRecording
         cancelRecording = false
-        guard case let (url, meta)? = recorder.stop(cancel: cancel), let data = try? Data(contentsOf: url) else { return }
+        guard recorder.recording else { return }
+        guard case let (url, meta)? = recorder.stop(cancel: cancel) else { return }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            try? FileManager.default.removeItem(at: url)
+            model.lastError = "تعذّر حفظ الرسالة الصوتية."
+            return
+        }
         try? FileManager.default.removeItem(at: url)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        Task { await model.sendAttachment(data, meta, to: peer) }
+        let chat = peer
+        Task { await model.sendAttachment(data, meta, to: chat) }
     }
 
     /// Takes the typed text as the caption, like iMessage.
@@ -389,17 +411,18 @@ struct RecordingStrip: View {
         HStack(spacing: 8) {
             Circle().fill(.red).frame(width: 9, height: 9).opacity(cancelling ? 0.3 : 1)
             Text(CallView.duration(recorder.elapsed)).font(Theme.plex("Medium", 14)).monospacedDigit()
-            HStack(spacing: 2) {
-                ForEach(Array(recorder.levels.suffix(40).enumerated()), id: \.offset) { _, v in
-                    Capsule().fill(.secondary).frame(width: 2.5, height: max(3, CGFloat(v) * 22))
-                }
-            }
-            .environment(\.layoutDirection, .leftToRight)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            // drawn into whatever width is left, so it can never push the bar wider than the screen
+            WaveformShape(levels: recorder.levels.suffix(60).map { CGFloat($0) }, alignTrailing: true)
+                .fill(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+                .environment(\.layoutDirection, .leftToRight)
             Text(cancelling ? "أفلِت للإلغاء" : "اسحب للإلغاء")
                 .font(Theme.plex("Regular", 12)).foregroundStyle(cancelling ? .red : .secondary)
+                .lineLimit(1).fixedSize()
         }
         .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
+        .clipped()
     }
 }
 
