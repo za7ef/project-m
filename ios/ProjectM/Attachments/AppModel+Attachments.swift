@@ -123,8 +123,10 @@ extension AppModel {
     // MARK: helpers
 
     func updateMessage(_ cid: String, _ peer: String, _ f: (inout ChatMessage) -> Void) {
-        guard let i = chats[peer]?.messages.firstIndex(where: { $0.id == cid }) else { return }
-        f(&chats[peer]!.messages[i])
+        // copy → mutate → assign: never hold an inout access on `chats` while running caller code
+        guard var c = chats[peer], let i = c.messages.firstIndex(where: { $0.id == cid }) else { return }
+        f(&c.messages[i])
+        chats[peer] = c
         persist()
     }
 
