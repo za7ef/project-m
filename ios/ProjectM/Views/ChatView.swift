@@ -28,87 +28,133 @@ struct ChatView: View {
     var conversation: Conversation { model.chats[peer] ?? Conversation(peer: peer) }
 
     var body: some View {
+        messageScroller
+            .safeAreaInset(edge: .bottom) { bottomBar }
+            .navigationBarTitleDisplayMode(.inline)
+            // the chat owns the bottom edge (input bar): hide the tab bar for chats opened from any tab
+            .toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { callButton }
+                ToolbarItem(placement: .principal) { headerButton }
+            }
+            .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer) }
+            .modifier(attachmentPickers)
+            .onAppear { model.open(peer: peer) }
+            .onDisappear { model.activePeer = nil }
+    }
+
+    // MARK: body parts (split up to keep the type checker fast)
+
+    var messageScroller: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 4) {
-                    // only in a new/empty chat; gone once the first message is sent or received
-                    if conversation.messages.isEmpty {
-                        HStack(spacing: 5) {
-                            Image(systemName: "lock.fill")
-                            Text("الرسائل مشفّرة من طرف لطرف")
-                        }
-                        .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.vertical, 12)
-                        .onTapGesture { showSafety = true }
-                    }
-                    if conversation.keyChanged { KeyChangedCard(peer: peer) }
-                    ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { i, m in
-                        if i == 0 || m.date.timeIntervalSince(conversation.messages[i - 1].date) > 3600 {
-                            Text(m.date.formatted(date: .abbreviated, time: .shortened))
-                                .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
-                        }
-                        let last = i == conversation.messages.count - 1 || conversation.messages[i + 1].outgoing != m.outgoing
-                        BubbleRow(message: m, tail: last, peer: peer)
-                            .id(m.id)
-                            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-                        if m.outgoing && i == conversation.messages.lastIndex(where: { $0.outgoing }) {
-                            StatusLine(message: m, peer: peer)
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .animation(.smooth(duration: 0.3), value: conversation.messages.count)
+                messageStack
             }
             // short chats fill from the top; long chats open at the newest message and follow new content and the keyboard
             .defaultScrollAnchor(.top, for: .alignment)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: conversation.messages.count) {
-                if let id = conversation.messages.last?.id { withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) } }
-            }
+            .onChange(of: conversation.messages.count) { scrollToLast(proxy) }
             .onChange(of: focused) { _, f in
-                guard f, let id = conversation.messages.last?.id else { return }
-                Task { try? await Task.sleep(for: .milliseconds(300)); withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) } }
+                guard f else { return }
+                Task { try? await Task.sleep(for: .milliseconds(300)); scrollToLast(proxy) }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            if model.isContact(peer) { inputBar } else { notContactBar }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        // the chat owns the bottom edge (input bar): hide the tab bar for chats opened from any tab
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if model.isContact(peer) {
-                    Button { model.startCall(to: peer) } label: { Image(systemName: "phone.fill") }
-                        .accessibilityLabel("اتصال صوتي")
-                        .disabled(model.call != nil)
-                }
-            }
-            ToolbarItem(placement: .principal) {
-                Button { showSafety = true } label: {
-                    VStack(spacing: 1) {
-                        PeerAvatar(peer: peer, size: 36)
-                        Text(model.displayName(peer)).font(Theme.plex("Medium", 12)).foregroundStyle(.primary).lineLimit(1)
-                        Text("@" + peer).font(Theme.plex("Regular", 10)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .accessibilityLabel("الملف الشخصي لـ \(model.displayName(peer))")
-                }
+    }
+
+    func scrollToLast(_ proxy: ScrollViewProxy) {
+        guard let id = conversation.messages.last?.id else { return }
+        withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) }
+    }
+
+    var messageStack: some View {
+        let messages = conversation.messages
+        let lastOutgoing = messages.lastIndex(where: { $0.outgoing })
+        return LazyVStack(spacing: 4) {
+            // only in a new/empty chat; gone once the first message is sent or received
+            if messages.isEmpty { encryptionCapsule }
+            if conversation.keyChanged { KeyChangedCard(peer: peer) }
+            ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
+                messageRow(i, m, messages: messages, lastOutgoing: lastOutgoing)
             }
         }
-        .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer) }
-        .photosPicker(isPresented: $showPhotos, selection: $pickedItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
-        .onChange(of: pickedItems) { _, items in sendPicked(items) }
-        .fullScreenCover(isPresented: $showCamera) { CameraPicker { img, url in sendCamera(img, url) }.ignoresSafeArea() }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { r in if case .success(let u) = r { sendFile(u) } }
-        .confirmationDialog("إرسال موقعك الحالي إلى \(model.displayName(peer))؟", isPresented: $showLocationConfirm, titleVisibility: .visible) {
-            Button("إرسال الموقع الحالي") { sendCurrentLocation() }
-        } message: { Text("يُرسل الموقع مشفّرًا من طرف لطرف، مرة واحدة وليس موقعًا مباشرًا.") }
-        .onAppear { model.open(peer: peer) }
-        .onDisappear { model.activePeer = nil }
+        .padding(.horizontal, 12)
+        .animation(.smooth(duration: 0.3), value: messages.count)
+    }
+
+    @ViewBuilder
+    func messageRow(_ i: Int, _ m: ChatMessage, messages: [ChatMessage], lastOutgoing: Int?) -> some View {
+        if i == 0 || m.date.timeIntervalSince(messages[i - 1].date) > 3600 {
+            Text(m.date.formatted(date: .abbreviated, time: .shortened))
+                .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
+        }
+        let last = i == messages.count - 1 || messages[i + 1].outgoing != m.outgoing
+        BubbleRow(message: m, tail: last, peer: peer)
+            .id(m.id)
+            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+        if m.outgoing && i == lastOutgoing {
+            StatusLine(message: m, peer: peer)
+        }
+    }
+
+    var encryptionCapsule: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "lock.fill")
+            Text("الرسائل مشفّرة من طرف لطرف")
+        }
+        .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.vertical, 12)
+        .onTapGesture { showSafety = true }
+    }
+
+    /// Composer for contacts. Uses the cached contacts list, so being offline never hides it.
+    @ViewBuilder var bottomBar: some View {
+        if model.isContact(peer) || !model.contactsKnown {
+            VStack(spacing: 6) {
+                if !model.connected { offlineBanner }
+                inputBar
+            }
+        } else {
+            notContactBar
+        }
+    }
+
+    var offlineBanner: some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.mini)
+            Text("غير متصل… جارٍ إعادة الاتصال")
+        }
+        .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    @ViewBuilder var callButton: some View {
+        if model.isContact(peer) {
+            Button { model.startCall(to: peer) } label: { Image(systemName: "phone.fill") }
+                .accessibilityLabel("اتصال صوتي")
+                .disabled(model.call != nil || !model.connected)
+        }
+    }
+
+    var headerButton: some View {
+        Button { showSafety = true } label: {
+            VStack(spacing: 1) {
+                PeerAvatar(peer: peer, size: 36)
+                Text(model.displayName(peer)).font(Theme.plex("Medium", 12)).foregroundStyle(.primary).lineLimit(1)
+                Text("@" + peer).font(Theme.plex("Regular", 10)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .accessibilityLabel("الملف الشخصي لـ \(model.displayName(peer))")
+        }
+    }
+
+    var attachmentPickers: AttachmentPickers {
+        AttachmentPickers(peerName: model.displayName(peer), showPhotos: $showPhotos, pickedItems: $pickedItems,
+                          showCamera: $showCamera, showFiles: $showFiles, showLocationConfirm: $showLocationConfirm,
+                          onPicked: sendPicked, onCamera: sendCamera, onFile: sendFile, onLocation: sendCurrentLocation)
     }
 
     /// The server only relays messages between accepted contacts.
@@ -410,7 +456,7 @@ struct BubbleRow: View {
                         Button("إعادة الإرسال", systemImage: "arrow.clockwise") { Task { await model.retry(cid: message.id, to: peer) } }
                     }
                 }
-                .opacity(message.status == .sending ? 0.7 : 1)
+                .opacity(message.status == .sending || message.status == .queued ? 0.7 : 1)
             if !message.outgoing { Spacer(minLength: 60) }
         }
         .environment(\.layoutDirection, .rightToLeft)
@@ -427,6 +473,7 @@ struct StatusLine: View {
             Group {
                 switch message.status {
                 case .sending: Text("جارٍ الإرسال…")
+                case .queued: Text("بانتظار الاتصال")
                 case .sent: Text("تم الإرسال")
                 case .read: Text("تمت القراءة")
                 case .failed: Text("لم يتم الإرسال — اضغط مطولًا لإعادة المحاولة").foregroundStyle(.red)
@@ -454,5 +501,31 @@ struct KeyChangedCard: View {
         .padding()
         .glassEffect(.regular.tint(.orange.opacity(0.2)), in: .rect(cornerRadius: 22))
         .padding(.vertical, 8)
+    }
+}
+
+
+/// The chat's pickers and dialogs, as one modifier (keeps ChatView.body small for the type checker).
+struct AttachmentPickers: ViewModifier {
+    let peerName: String
+    @Binding var showPhotos: Bool
+    @Binding var pickedItems: [PhotosPickerItem]
+    @Binding var showCamera: Bool
+    @Binding var showFiles: Bool
+    @Binding var showLocationConfirm: Bool
+    let onPicked: ([PhotosPickerItem]) -> Void
+    let onCamera: (UIImage?, URL?) -> Void
+    let onFile: (URL) -> Void
+    let onLocation: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(isPresented: $showPhotos, selection: $pickedItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+            .onChange(of: pickedItems) { _, items in onPicked(items) }
+            .fullScreenCover(isPresented: $showCamera) { CameraPicker { img, url in onCamera(img, url) }.ignoresSafeArea() }
+            .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { r in if case .success(let u) = r { onFile(u) } }
+            .confirmationDialog("إرسال موقعك الحالي إلى \(peerName)؟", isPresented: $showLocationConfirm, titleVisibility: .visible) {
+                Button("إرسال الموقع الحالي") { onLocation() }
+            } message: { Text("يُرسل الموقع مشفّرًا من طرف لطرف، مرة واحدة وليس موقعًا مباشرًا.") }
     }
 }
