@@ -453,3 +453,95 @@ test("2.2 accounts are migrated: username becomes the login name, uid assigned",
   expect(acc.row("legacy1")!.uid).not.toBe(acc.row("legacy2")!.uid);
   db.close();
 });
+
+test("2.4 groups: contacts-only create, admin rules, fan-out, admins-only, leave, blobs", async () => {
+  const tg = ["Gq", "Hq", "Iq", "Jq"].map((p) => p.repeat(22));
+  const names = ["gadmin", "gbob", "gcat", "gdan"];
+  for (let i = 0; i < 4; i++) expect((await reg(names[i], tg[i])).status).toBe(200);
+  // gadmin is a contact of gbob and gcat; gdan is a stranger
+  for (const n of ["gbob", "gcat"]) {
+    await post(tg[0], "request", n);
+    await post(tg[names.indexOf(n)], "accept", "gadmin");
+  }
+  const H = (t: string) => ({ authorization: "Bearer " + t, "content-type": "application/json" });
+  const api = (t: string, method: string, path: string, body?: unknown) =>
+    fetch(base + path, { method, headers: H(t), body: body === undefined ? undefined : JSON.stringify(body) });
+
+  expect((await api(tg[0], "POST", "/v1/groups", { members: ["gbob", "gdan"] })).status).toBe(403);
+  const cr = await (await api(tg[0], "POST", "/v1/groups", { members: ["gbob"] })).json();
+  const gid = cr.gid;
+  expect(cr.members).toEqual([{ username: "gadmin", admin: true }, { username: "gbob", admin: false }]);
+  expect((await api(tg[3], "GET", "/v1/groups/" + gid)).status).toBe(404);
+  // only admins change the roster
+  expect((await api(tg[1], "POST", `/v1/groups/${gid}/members`, { add: ["gcat"] })).status).toBe(403);
+  expect((await api(tg[0], "POST", `/v1/groups/${gid}/members`, { add: ["gcat"] })).status).toBe(200);
+  expect((await api(tg[0], "POST", `/v1/groups/${gid}/members`, { add: ["gdan"] })).status).toBe(403);
+
+  // fan-out: one ciphertext, delivered to everyone else
+  const a = await ws(tg[0]), b = await ws(tg[1]), c = await ws(tg[2]);
+  await Promise.all([a.next("hello"), b.next("hello"), c.next("hello")]);
+  a.sock.send(JSON.stringify({ t: "gsend", ref: "g1", gid, body: b64("sealed") }));
+  await a.next("sent");
+  const mb = await b.next("msg"), mc = await c.next("msg");
+  expect([mb.type, mb.sender, mb.body, mc.body]).toEqual([4, "gadmin", b64("sealed"), b64("sealed")]);
+  // gbob and gcat are not contacts, but share the group: group blobs work, plain ones don't
+  const put = (t: string, q: string) => fetch(base + "/v1/blobs?" + q, { method: "PUT", headers: { authorization: "Bearer " + t }, body: "xyz" });
+  expect((await put(tg[1], "to=gcat")).status).toBe(403);
+  const bl = await (await put(tg[1], `to=gcat,gadmin&gid=${gid}`)).json();
+  expect((await fetch(base + "/v1/blobs/" + bl.id, { headers: { authorization: "Bearer " + tg[2] } })).status).toBe(200);
+
+  // admins-only messaging
+  expect((await api(tg[1], "POST", `/v1/groups/${gid}/settings`, { adminsOnly: true })).status).toBe(403);
+  expect((await api(tg[0], "POST", `/v1/groups/${gid}/settings`, { adminsOnly: true })).status).toBe(200);
+  b.sock.send(JSON.stringify({ t: "gsend", ref: "g2", gid, body: b64("x") }));
+  expect((await b.next("error")).error).toBe("admins_only");
+
+  // promote, remove, leave; the last admin leaving hands admin to the oldest member
+  expect((await api(tg[0], "POST", `/v1/groups/${gid}/admin`, { username: "gbob", admin: true })).status).toBe(200);
+  expect((await api(tg[1], "POST", `/v1/groups/${gid}/remove`, { username: "gcat" })).status).toBe(200);
+  expect((await api(tg[2], "GET", "/v1/groups/" + gid)).status).toBe(404);
+  expect((await api(tg[0], "POST", `/v1/groups/${gid}/admin`, { username: "gbob", admin: false })).status).toBe(200);
+  expect((await api(tg[0], "POST", `/v1/groups/${gid}/leave`)).status).toBe(200);
+  const g = await (await api(tg[1], "GET", "/v1/groups/" + gid)).json();
+  expect(g.members).toEqual([{ username: "gbob", admin: true }]);
+
+  // encrypted state: admins write, members read
+  expect((await api(tg[1], "PUT", `/v1/groups/${gid}/state`, { blob: b64("sealed-state") })).status).toBe(200);
+  expect(await (await api(tg[1], "GET", `/v1/groups/${gid}/state`)).text()).toBe("sealed-state");
+  const lst = await (await api(tg[1], "GET", "/v1/groups")).json();
+  expect(lst.groups.length).toBe(1);
+  for (const x of [a, b, c]) x.sock.close();
+});
+
+test("2.4 group members can exchange 1:1 key messages; unsend drops queued copies; owner deletes blob", async () => {
+  const t = ["Kq", "Lq", "Mq"].map((p) => p.repeat(22));
+  const n = ["uadmin", "ubob", "ucat"];
+  for (let i = 0; i < 3; i++) expect((await reg(n[i], t[i])).status).toBe(200);
+  for (const x of ["ubob", "ucat"]) { await post(t[0], "request", x); await post(t[n.indexOf(x)], "accept", "uadmin"); }
+  const H = (k: string) => ({ authorization: "Bearer " + k, "content-type": "application/json" });
+  // bob and cat are strangers: no keys until they share a group
+  expect((await fetch(base + "/v1/keys/ucat", { headers: H(t[1]) })).status).toBe(403);
+  await fetch(base + "/v1/groups", { method: "POST", headers: H(t[0]), body: JSON.stringify({ members: ["ubob", "ucat"] }) });
+  expect((await fetch(base + "/v1/keys/ucat", { headers: H(t[1]) })).status).toBe(200);
+  // blocking still wins
+  await post(t[2], "block", "ubob");
+  expect((await fetch(base + "/v1/keys/ucat", { headers: H(t[1]) })).status).toBe(403);
+  await post(t[2], "unblock", "ubob");
+
+  const a = await ws(t[0]);
+  await a.next("hello");
+  a.sock.send(JSON.stringify({ t: "send", ref: "u1", to: "ubob", type: 2, body: b64("x") }));
+  const sent = await a.next("sent");
+  a.sock.send(JSON.stringify({ t: "unsend", ids: [sent.id] }));
+  a.sock.send(JSON.stringify({ t: "ping" }));
+  await a.next("pong");
+  const b = await ws(t[1]);
+  const hb = await b.next("hello");
+  expect(hb.pending).toBe(0);
+
+  const bl = await (await fetch(base + "/v1/blobs?to=ubob", { method: "PUT", headers: { authorization: "Bearer " + t[0] }, body: "abc" })).json();
+  expect((await fetch(base + "/v1/blobs/" + bl.id, { method: "DELETE", headers: H(t[1]) })).status).toBe(404);
+  expect((await fetch(base + "/v1/blobs/" + bl.id, { method: "DELETE", headers: H(t[0]) })).status).toBe(200);
+  expect((await fetch(base + "/v1/blobs/" + bl.id, { headers: H(t[1]) })).status).toBe(404);
+  a.sock.close(); b.sock.close();
+});
