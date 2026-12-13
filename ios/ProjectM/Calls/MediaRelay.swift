@@ -52,7 +52,7 @@ final class MediaRelay: @unchecked Sendable {
         conn.receiveMessage { [weak self] data, _, _, err in
             guard let self else { return }
             if let data, data.count > CallCrypto.headerSize,
-               let (s, seq, k, payload) = try? CallCrypto.open(key: recvKey, packet: data), s == 1 - side,
+               case let (s, seq, k, payload)? = try? CallCrypto.open(key: recvKey, packet: data), s == 1 - side,
                seq > lastSeq, let kind = Kind(rawValue: k) {
                 lastSeq = seq                    // late or replayed packets are dropped
                 onPacket?(kind, seq, payload)
