@@ -19,7 +19,11 @@ struct ProjectMApp: App {
             .task { await model.checkForUpdate() }
             .onChange(of: phase) { _, p in
                 guard model.isRegistered else { return }
-                if p == .active { model.connect() } else if p == .background { model.disconnect() }
+                if p == .active { model.connect() }
+                else if p == .background {
+                    // final encrypted backup before iOS suspends the app
+                    Task { await model.uploadBackupNow(); model.disconnect() }
+                }
             }
         }
     }
@@ -59,6 +63,8 @@ struct RootView: View {
     var body: some View {
         TabView {
             Tab("الرسائل", systemImage: "message.fill") { ChatListView() }
+            Tab("جهات الاتصال", systemImage: "person.2.fill") { ContactsView() }
+                .badge(model.contacts.incoming.count)
             Tab("المكالمات", systemImage: "phone.fill") {
                 ComingSoonView(title: "المكالمات", icon: "phone.fill", text: "المكالمات الصوتية والمرئية المشفّرة قادمة في إصدار لاحق.")
             }
