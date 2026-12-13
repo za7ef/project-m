@@ -75,7 +75,7 @@ private fun InfoCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun MemberPicker(core: Core, title: String, confirm: String, askName: Boolean, initialName: String = "", initial: Set<String> = emptySet(),
                  exclude: Set<String> = emptySet(), max: Int = GroupInfo.MAX_MEMBERS - 1,
-                 onDone: (name: String, members: List<String>) -> Unit, onDismiss: () -> Unit) {
+                 onDone: (name: String, members: List<String>) -> Unit, onDismiss: () -> Unit, allowEmpty: Boolean = false) {
     val contacts by core.contacts.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf(initialName) }
     var picked by remember { mutableStateOf(initial) }
@@ -115,8 +115,8 @@ fun MemberPicker(core: Core, title: String, confirm: String, askName: Boolean, i
             }
         }
         SoftTopBar(title, back = onDismiss, actions = {
-            TextButton(onClick = { onDone(name.trim(), picked.toList()) }, enabled = picked.isNotEmpty() && (!askName || name.isNotBlank())) {
-                Text(confirm, color = if (picked.isNotEmpty() && (!askName || name.isNotBlank())) PM.accent else PM.tertiary, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { onDone(name.trim(), picked.toList()) }, enabled = (allowEmpty || picked.isNotEmpty()) && (!askName || name.isNotBlank())) {
+                Text(confirm, color = if ((allowEmpty || picked.isNotEmpty()) && (!askName || name.isNotBlank())) PM.accent else PM.tertiary, fontWeight = FontWeight.SemiBold)
             }
         })
     }

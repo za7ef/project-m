@@ -431,6 +431,11 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     if (m.text.isNotEmpty()) Text(m.text, fontSize = 17.sp, lineHeight = 22.sp, color = Color.White,
                         style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
                 } else {
+                    // a reply to a status: the status label as a quote
+                    if (m.statusRef != null && m.deleted != true) Row(Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Text("ردًّا على التحديث: " + m.statusRef, fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 2)
+                    }
                     val body = when {
                         m.deleted == true -> "🚫 تم حذف هذه الرسالة"
                         m.hasGame -> "🎮 لعبة (تُفتح في إصدار قادم)"
