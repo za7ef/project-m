@@ -47,10 +47,26 @@ enum Theme {
     ]
 }
 
+/// Contact photo if shared, otherwise the gradient initial.
+struct PeerAvatar: View {
+    @Environment(AppModel.self) private var model
+    let peer: String
+    var size: CGFloat = 50
+    var body: some View { Avatar(name: model.displayName(peer), size: size, image: model.photo(peer)) }
+}
+
 struct Avatar: View {
     let name: String
     var size: CGFloat = 50
+    var image: UIImage? = nil
     var body: some View {
+        if let image {
+            Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle)
+        } else {
+            initial
+        }
+    }
+    @ViewBuilder var initial: some View {
         let g = Theme.avatarGradients[abs(name.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Theme.avatarGradients.count]
         Circle()
             .fill(LinearGradient(colors: g, startPoint: .top, endPoint: .bottom))
