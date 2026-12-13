@@ -117,3 +117,18 @@ X25519، وEd25519، وHKDF-SHA256، وHMAC-SHA256، وAES-256-GCM، وSHA-512.
 
 ### الإعدادات
 - المظهر والخصوصية والمحادثات وخلفيات المحادثات على الجهاز (`settings.json`) وداخل النسخة الاحتياطية المشفّرة. صور الخلفيات تبقى على الجهاز فقط.
+
+
+## 2.5 Statuses («التحديثات»)
+
+- Plaintext: `"S1" | u32 BE json length | JSON {kind: text|image|video, text?, bg?: [r,g,b], dur?, v:1} | media bytes`.
+- Sealed exactly like attachments: random 256-bit key, AES-256-GCM, AAD `ProjectM_Attachment_v1`, blob = nonce|ct|tag, SHA-256 of blob.
+- `PUT /v1/statuses?to=a,b,c` (raw body, ≤16 MB, ≤30 live per owner, audience must all be contacts) → `{id, created, expires}` (expires = created + 24 h).
+- `GET /v1/statuses/<id>`: owner or audience member who is still a contact; else 404. `DELETE /v1/statuses/<id>`: owner only.
+- Server purges expired rows hourly; remove/block revokes audience both ways; account deletion drops all; handle rename cascades.
+- PM1 payloads (1:1 only, never shown in a chat):
+  - `{kind:"status", id, key(b64), sha256, created, expires}` owner → each audience member.
+  - `{kind:"statusSeen", id}` viewer → owner, only if the viewer's read receipts are on.
+  - `{kind:"statusDelete", id}` owner → audience.
+- Replies are normal `text` messages with `sref` (short label of the status) shown as a quote.
+- Client: expiry is capped at now + 24 h on receipt; statuses of non-contacts are dropped.
