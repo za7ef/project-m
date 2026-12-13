@@ -191,6 +191,7 @@ struct ContactProfileView: View {
     @State private var showSafety = false
     @State private var confirmBlock = false
     @State private var confirmRemove = false
+    @State private var showWallpaper = false
 
     var body: some View {
         NavigationStack {
@@ -221,6 +222,7 @@ struct ContactProfileView: View {
                 }
                 Section {
                     Button { showSafety = true } label: { Label("رقم الأمان", systemImage: "checkmark.shield") }
+                    Button { showWallpaper = true } label: { Label("خلفية المحادثة", systemImage: "photo.on.rectangle.angled") }
                 }
                 if model.isContact(peer) {
                     Section {
@@ -233,6 +235,7 @@ struct ContactProfileView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
             .sheet(isPresented: $showSafety) { SafetyNumberView(peer: peer) }
+            .sheet(isPresented: $showWallpaper) { WallpaperPicker(chat: peer) }
             .confirmationDialog("إزالة @\(peer)؟", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("إزالة", role: .destructive) { Task { await model.contact(.remove, peer); dismiss() } }
             } message: { Text("لن تتمكنا من المراسلة أو الاتصال حتى تُرسل طلب إضافة جديدًا.") }
