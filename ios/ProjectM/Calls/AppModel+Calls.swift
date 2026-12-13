@@ -1,0 +1,315 @@
+// Copyright © 2026 za7ef
+// 1:1 voice calls. Signaling ("call" payloads) travels inside the PM1 end-to-end session, so the server
+// only sees encrypted messages. Media goes through the UDP relay, sealed with a per-call key from that signaling.
+import AVFoundation
+import CallKit
+import Foundation
+import UIKit
+
+extension AppModel {
+    static let ringTimeout: Double = 45
+    static let connectTimeout: Double = 20
+
+    private static func random(_ n: Int) -> Data {
+        var b = [UInt8](repeating: 0, count: n)
+        _ = SecRandomCopyBytes(kSecRandomDefault, n, &b)
+        return Data(b)
+    }
+
+    private func signal(_ peer: String, _ op: String, _ c: ActiveCall, extra: [String: Any] = [:]) async {
+        var p: [String: Any] = ["kind": "call", "op": op, "id": c.callIdHex, "ts": Int(Date().timeIntervalSince1970 * 1000), "v": 1]
+        p.merge(extra) { $1 }
+        try? await encryptAndSend(peer: peer, payload: p)
+    }
+
+    // MARK: outgoing
+
+    func startCall(to peer: String) {
+        guard call == nil, isContact(peer) else { return }
+        guard AVAudioApplication.shared.recordPermission != .denied else {
+            lastError = "اسمح للتطبيق باستخدام الميكروفون من «الإعدادات» لإجراء المكالمات."; return
+        }
+        let c = ActiveCall(callId: Self.random(16), peer: peer, outgoing: true, secret: Self.random(32))
+        call = c
+        callKit.startOutgoing(c.uuid, peer: peer)
+        Task {
+            guard await AVAudioApplication.requestRecordPermission() else { finishCall(.failed, reason: "الميكروفون غير مسموح"); return }
+            do {
+                try await openRelay(c, side: 0)
+                await signal(peer, "invite", c, extra: ["secret": c.secret.base64EncodedString(), "media": "audio"])
+            } catch {
+                finishCall(.failed, reason: (error as? APIError)?.errorDescription ?? "تعذّر بدء المكالمة")
+                return
+            }
+            armTimer(Self.ringTimeout) { [weak self] in
+                guard let self, let cur = self.call, cur === c, cur.phase == .calling else { return }
+                Task { await self.signal(peer, "cancel", c) }
+                self.callKit.reportEnded(c.uuid, .unanswered)
+                self.finishCall(.noAnswer, reason: "لم يُرَد")
+            }
+        }
+    }
+
+    private func openRelay(_ c: ActiveCall, side: UInt8) async throws {
+        guard let api else { throw APIError(code: "unauthorized", status: 401) }
+        let d = try await api.request("POST", "v1/call/ticket", body: ["peer": c.peer, "callId": c.callIdHex, "side": Int(side)])
+        guard let j = try JSONSerialization.jsonObject(with: d) as? [String: Any], let host = j["host"] as? String,
+              let port = j["port"] as? Int, let expiry = j["expiry"] as? Int,
+              let tb = j["ticket"] as? String, let ticket = Data(base64Encoded: tb) else { throw PM1Error.badMessage }
+        let r = MediaRelay(host: host, port: UInt16(port), callId: c.callId, side: side, expiry: UInt32(expiry), ticket: ticket, secret: c.secret)
+        // runs on the relay queue: touch only the thread-safe sink, then hop to the main actor for UI state
+        let sink = callSink
+        r.onPacket = { kind, _, data in
+            if kind == .opus { sink.audio?.play(data) }
+            if !sink.connected {
+                sink.connected = true
+                Task { @MainActor [weak self] in self?.mediaArrived(c) }
+            }
+        }
+        r.start()
+        callRelay = r
+    }
+
+    // MARK: incoming signaling
+
+    func handleCallSignal(_ p: [String: Any], from peer: String) {
+        guard let op = p["op"] as? String, let idHex = p["id"] as? String, idHex.count == 32 else { return }
+        let ts = Date(timeIntervalSince1970: Double(p["ts"] as? Int ?? 0) / 1000)
+        let current = call.flatMap { $0.peer == peer && $0.callIdHex == idHex ? $0 : nil }
+
+        switch op {
+        case "invite":
+            guard let sb = p["secret"] as? String, let secret = Data(base64Encoded: sb), secret.count == 32,
+                  let cid = Data(hexString: idHex) else { return }
+            // signaling is stored while offline: an old invite is only a missed call
+            if ts.timeIntervalSinceNow < -Self.ringTimeout || !isContact(peer) {
+                logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed)); return
+            }
+            if call != nil {
+                let busy = ActiveCall(callId: cid, peer: peer, outgoing: false, secret: secret)
+                Task { await signal(peer, "busy", busy) }
+                logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed)); return
+            }
+            let c = ActiveCall(callId: cid, peer: peer, outgoing: false, secret: secret)
+            call = c
+            callKit.reportIncoming(c.uuid, peer: peer)
+            Task { await signal(peer, "ringing", c) }
+            armTimer(Self.ringTimeout) { [weak self] in
+                guard let self, let cur = self.call, cur === c, cur.phase == .incoming else { return }
+                self.callKit.reportEnded(c.uuid, .unanswered)
+                self.finishCall(.missed, reason: "مكالمة فائتة")
+            }
+        case "ringing":
+            current?.peerRinging = true
+        case "accept":
+            guard let c = current, c.outgoing, c.phase == .calling else { return }
+            c.phase = .connecting
+            callKit.reportConnecting(c.uuid)
+            startMediaIfReady()
+            if callSink.connected { mediaArrived(c); return }   // packets raced ahead of the accept message
+            armTimer(Self.connectTimeout) { [weak self] in
+                guard let self, let cur = self.call, cur === c, cur.phase == .connecting else { return }
+                Task { await self.signal(peer, "end", c) }
+                self.callKit.reportEnded(c.uuid, .failed)
+                self.finishCall(.failed, reason: "تعذّر الاتصال")
+            }
+        case "decline", "busy":
+            guard let c = current, c.outgoing else { return }
+            callKit.reportEnded(c.uuid, .remoteEnded)
+            finishCall(op == "busy" ? .busy : .declined, reason: op == "busy" ? "الطرف الآخر في مكالمة" : "رُفضت المكالمة")
+        case "cancel":
+            if let c = current, !c.outgoing, c.phase == .incoming {
+                callKit.reportEnded(c.uuid, .remoteEnded)
+                finishCall(.missed, reason: "مكالمة فائتة")
+            } else if current == nil, !callLog.contains(where: { $0.id == idHex }) {
+                logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed))
+            }
+        case "end":
+            guard let c = current else { return }
+            callKit.reportEnded(c.uuid, .remoteEnded)
+            finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة")
+        default: break
+        }
+    }
+
+    // MARK: answering, hanging up
+
+    /// Answer button on our screen: goes through CallKit so the system UI and audio session stay in sync.
+    func answerFromUI() { if let c = call, c.phase == .incoming { callKit.requestAnswer(c.uuid) } }
+
+    /// CallKit answered (from our screen or the system UI).
+    func acceptIncomingCall() {
+        guard let c = call, !c.outgoing, c.phase == .incoming else { return }
+        c.phase = .connecting
+        callTimer?.cancel()
+        Task {
+            guard await AVAudioApplication.requestRecordPermission() else {
+                await signal(c.peer, "decline", c); callKit.reportEnded(c.uuid, .failed)
+                finishCall(.failed, reason: "الميكروفون غير مسموح"); return
+            }
+            do {
+                try await openRelay(c, side: 1)
+                await signal(c.peer, "accept", c)
+                startMediaIfReady()
+            } catch {
+                await signal(c.peer, "end", c)
+                callKit.reportEnded(c.uuid, .failed)
+                finishCall(.failed, reason: "تعذّر الاتصال"); return
+            }
+            armTimer(Self.connectTimeout) { [weak self] in
+                guard let self, let cur = self.call, cur === c, cur.phase == .connecting else { return }
+                Task { await self.signal(c.peer, "end", c) }
+                self.callKit.reportEnded(c.uuid, .failed)
+                self.finishCall(.failed, reason: "تعذّر الاتصال")
+            }
+        }
+    }
+
+    /// End button on our screen.
+    func endFromUI() {
+        guard let c = call else { return }
+        if case .ended = c.phase { call = nil; return }
+        callKit.requestEnd(c.uuid)
+    }
+
+    /// CallKit ended the call (our button, the system UI, or the lock screen).
+    func hangUp(fromSystem: Bool) {
+        guard let c = call else { return }
+        if case .ended = c.phase { return }
+        switch c.phase {
+        case .calling:
+            Task { await signal(c.peer, "cancel", c) }; finishCall(.cancelled, reason: "أُلغيت المكالمة")
+        case .incoming:
+            Task { await signal(c.peer, "decline", c) }; finishCall(.declined, reason: "رُفضت المكالمة")
+        default:
+            Task { await signal(c.peer, "end", c) }
+            finishCall(c.connectedAt == nil ? .cancelled : .completed, reason: "انتهت المكالمة")
+        }
+    }
+
+    func callEndedBySystem() { hangUp(fromSystem: true) }
+
+    /// CallKit refused a request (rare, e.g. restricted device): run the call without it.
+    func callKitUnavailable(_ action: String) {
+        guard let c = call else { return }
+        switch action {
+        case "start", "answer":
+            try? CallAudio.configureSession()
+            try? AVAudioSession.sharedInstance().setActive(true)
+            if action == "answer" { acceptIncomingCall() }
+            audioSessionActivated()
+        case "end": hangUp(fromSystem: true)
+        case "mute": setMuted(!c.muted, fromSystem: true)
+        default: break
+        }
+    }
+
+    func setMuted(_ on: Bool, fromSystem: Bool) {
+        guard let c = call else { return }
+        if !fromSystem { callKit.requestMute(c.uuid, on); return }
+        c.muted = on
+        callAudio?.muted = on
+    }
+
+    func toggleSpeaker() {
+        guard let c = call else { return }
+        c.speaker.toggle()
+        CallAudio.setSpeaker(c.speaker)
+    }
+
+    // MARK: media
+
+    func audioSessionActivated() {
+        callAudioActive = true
+        startMediaIfReady()
+    }
+
+    /// Audio starts once the call is accepted, the relay is open, and CallKit activated the audio session.
+    private func startMediaIfReady() {
+        guard let c = call, c.phase == .connecting || c.phase == .active, callAudioActive,
+              let relay = callRelay, callAudio == nil else { return }
+        let audio = CallAudio()
+        audio.onEncoded = { [weak relay] pkt in relay?.send(.opus, pkt) }
+        audio.muted = c.muted
+        do {
+            try audio.start()
+            callAudio = audio
+            callSink.audio = audio
+            CallAudio.setSpeaker(c.speaker)
+        } catch {
+            Task { await signal(c.peer, "end", c) }
+            callKit.reportEnded(c.uuid, .failed)
+            finishCall(.failed, reason: error.localizedDescription)
+        }
+    }
+
+    private func mediaArrived(_ c: ActiveCall) {
+        guard call === c, c.phase == .connecting else { return }
+        c.phase = .active
+        c.connectedAt = Date()
+        callTimer?.cancel()
+        if c.outgoing { callKit.reportConnected(c.uuid) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func armTimer(_ seconds: Double, _ fire: @escaping @MainActor () -> Void) {
+        callTimer?.cancel()
+        callTimer = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { fire() }
+        }
+    }
+
+    /// Stops media, writes the call to the log, shows the reason briefly, then closes the call screen.
+    func finishCall(_ outcome: CallOutcome, reason: String) {
+        guard let c = call else { return }
+        if case .ended = c.phase { return }
+        callTimer?.cancel(); callTimer = nil
+        callAudio?.stop(); callAudio = nil
+        callSink.audio = nil; callSink.connected = false
+        callRelay?.stop(); callRelay = nil
+        callAudioActive = false
+        // harmless if CallKit already ended it; needed when we fail before CallKit hears about it
+        callKit.reportEnded(c.uuid, outcome == .failed ? .failed : (outcome == .missed || outcome == .noAnswer) ? .unanswered : .remoteEnded)
+        c.outcome = outcome
+        let dur = c.connectedAt.map { Date().timeIntervalSince($0) } ?? 0
+        logCall(CallRecord(id: c.callIdHex, peer: c.peer, outgoing: c.outgoing, date: Date().addingTimeInterval(-dur), duration: dur, outcome: outcome))
+        c.phase = .ended(reason)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            if self.call === c { self.call = nil }
+        }
+    }
+
+    func logCall(_ r: CallRecord) {
+        guard !callLog.contains(where: { $0.id == r.id && $0.outgoing == r.outgoing }) else { return }
+        var r = r
+        if r.outgoing { r.seen = true }
+        callLog.insert(r, at: 0)
+        LocalStore.saveCalls(callLog)
+        scheduleBackup()
+    }
+
+    func clearCallLog() { callLog = []; LocalStore.saveCalls([]); scheduleBackup() }
+    func deleteCall(_ id: String) { callLog.removeAll { $0.id == id }; LocalStore.saveCalls(callLog); scheduleBackup() }
+}
+
+/// Shared between the main actor and the relay queue.
+final class CallSink: @unchecked Sendable {
+    var audio: CallAudio?
+    var connected = false
+}
+
+extension Data {
+    init?(hexString s: String) {
+        guard s.count % 2 == 0 else { return nil }
+        var out = Data(capacity: s.count / 2)
+        var i = s.startIndex
+        while i < s.endIndex {
+            let j = s.index(i, offsetBy: 2)
+            guard let b = UInt8(s[i..<j], radix: 16) else { return nil }
+            out.append(b); i = j
+        }
+        self = out
+    }
+}

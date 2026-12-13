@@ -1,0 +1,68 @@
+// Copyright © 2026 za7ef
+// UDP link to the Project M media relay (Network.framework only).
+import CryptoKit
+import Foundation
+import Network
+
+final class MediaRelay: @unchecked Sendable {
+    enum Kind: UInt8 { case hello = 0, opus = 1 }
+
+    private let conn: NWConnection
+    private let header: Data
+    private let side: UInt8
+    private let sendKey: SymmetricKey
+    private let recvKey: SymmetricKey
+    private let queue = DispatchQueue(label: "pm.relay")
+    private var seq: UInt64 = 0
+    private var lastSeq: UInt64 = 0
+    private var timer: DispatchSourceTimer?
+    /// Called on the relay queue for every authentic packet from the other side.
+    var onPacket: ((Kind, UInt64, Data) -> Void)?
+
+    init(host: String, port: UInt16, callId: Data, side: UInt8, expiry: UInt32, ticket: Data, secret: Data) {
+        header = CallCrypto.header(callId: callId, side: side, expiry: expiry, ticket: ticket)
+        self.side = side
+        sendKey = CallCrypto.key(secret: secret, callId: callId, side: side)
+        recvKey = CallCrypto.key(secret: secret, callId: callId, side: 1 - side)
+        let params = NWParameters.udp
+        params.serviceClass = .interactiveVoice
+        conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: params)
+    }
+
+    func start() {
+        conn.stateUpdateHandler = { [weak self] st in if case .ready = st { self?.receive() } }
+        conn.start(queue: queue)
+        // keepalive: registers our address with the relay and keeps the NAT mapping open
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now(), repeating: 1)
+        t.setEventHandler { [weak self] in self?.send(.hello, Data()) }
+        t.resume()
+        timer = t
+    }
+
+    func send(_ kind: Kind, _ data: Data) {
+        queue.async { [self] in
+            seq += 1
+            guard let pkt = try? CallCrypto.seal(key: sendKey, side: side, seq: seq, header: header, kind: kind.rawValue, data: data) else { return }
+            conn.send(content: pkt, completion: .idempotent)
+        }
+    }
+
+    private func receive() {
+        conn.receiveMessage { [weak self] data, _, _, err in
+            guard let self else { return }
+            if let data, data.count > CallCrypto.headerSize,
+               let (s, seq, k, payload) = try? CallCrypto.open(key: recvKey, packet: data), s == 1 - side,
+               seq > lastSeq, let kind = Kind(rawValue: k) {
+                lastSeq = seq                    // late or replayed packets are dropped
+                onPacket?(kind, seq, payload)
+            }
+            if err == nil { receive() }
+        }
+    }
+
+    func stop() {
+        timer?.cancel(); timer = nil
+        conn.cancel()
+    }
+}

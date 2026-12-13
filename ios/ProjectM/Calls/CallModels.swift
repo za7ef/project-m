@@ -1,0 +1,61 @@
+// Copyright © 2026 za7ef
+import Foundation
+import Observation
+
+enum CallOutcome: String, Codable {
+    case completed, missed, declined, busy, noAnswer, cancelled, failed
+    var label: String {
+        switch self {
+        case .completed: return "مكالمة"
+        case .missed: return "فائتة"
+        case .declined: return "مرفوضة"
+        case .busy: return "مشغول"
+        case .noAnswer: return "لم يُرَد"
+        case .cancelled: return "ملغاة"
+        case .failed: return "تعذّر الاتصال"
+        }
+    }
+}
+
+struct CallRecord: Codable, Identifiable, Equatable {
+    var id: String
+    var peer: String
+    var outgoing: Bool
+    var video = false
+    var date: Date
+    var duration: TimeInterval = 0
+    var outcome: CallOutcome
+    var seen: Bool? = nil
+}
+
+enum CallPhase: Equatable {
+    case calling          // outgoing, waiting for the other side to answer
+    case incoming         // ringing on this phone
+    case connecting       // accepted, waiting for the first audio packet
+    case active
+    case ended(String)    // reason shown briefly before the screen closes
+}
+
+@Observable
+@MainActor
+final class ActiveCall {
+    let uuid = UUID()
+    let callId: Data            // 16 random bytes, also the relay session id
+    let peer: String
+    let outgoing: Bool
+    let secret: Data            // 32 random bytes, only ever sent inside the PM1 session
+    var phase: CallPhase
+    var connectedAt: Date?
+    var muted = false
+    var speaker = false
+    var level: Float = 0
+    var peerRinging = false     // the other phone confirmed it is ringing
+    var outcome: CallOutcome?
+
+    init(callId: Data, peer: String, outgoing: Bool, secret: Data) {
+        self.callId = callId; self.peer = peer; self.outgoing = outgoing; self.secret = secret
+        phase = outgoing ? .calling : .incoming
+    }
+
+    var callIdHex: String { callId.map { String(format: "%02x", $0) }.joined() }
+}

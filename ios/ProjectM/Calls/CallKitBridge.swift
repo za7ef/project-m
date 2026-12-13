@@ -1,0 +1,80 @@
+// Copyright © 2026 za7ef
+// CallKit integration: system call UI, audio session activation, and interruptions (a phone call, Siri).
+// Without push notifications, incoming calls are reported only while the app is open.
+import AVFoundation
+import CallKit
+
+final class CallKitBridge: NSObject, CXProviderDelegate {
+    let provider: CXProvider
+    let controller = CXCallController()
+    weak var model: AppModel?
+
+    override init() {
+        let cfg = CXProviderConfiguration()
+        cfg.supportsVideo = false
+        cfg.maximumCallGroups = 1
+        cfg.maximumCallsPerCallGroup = 1
+        cfg.supportedHandleTypes = [.generic]
+        cfg.includesCallsInRecents = false
+        provider = CXProvider(configuration: cfg)
+        super.init()
+        provider.setDelegate(self, queue: nil)
+    }
+
+    func startOutgoing(_ uuid: UUID, peer: String) {
+        let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: peer))
+        controller.request(CXTransaction(action: action)) { [weak self] e in if e != nil { self?.fallback("start") } }
+    }
+
+    private func fallback(_ action: String) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.model?.callKitUnavailable(action) } }
+    }
+
+    func reportIncoming(_ uuid: UUID, peer: String) {
+        let u = CXCallUpdate()
+        u.remoteHandle = CXHandle(type: .generic, value: peer)
+        u.localizedCallerName = peer
+        u.hasVideo = false
+        u.supportsHolding = false; u.supportsGrouping = false; u.supportsUngrouping = false; u.supportsDTMF = false
+        provider.reportNewIncomingCall(with: uuid, update: u) { _ in }
+    }
+
+    func requestAnswer(_ uuid: UUID) { controller.request(CXTransaction(action: CXAnswerCallAction(call: uuid))) { [weak self] e in if e != nil { self?.fallback("answer") } } }
+    func requestEnd(_ uuid: UUID) { controller.request(CXTransaction(action: CXEndCallAction(call: uuid))) { [weak self] e in if e != nil { self?.fallback("end") } } }
+    func requestMute(_ uuid: UUID, _ on: Bool) { controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: on))) { [weak self] e in if e != nil { self?.fallback("mute") } } }
+
+    func reportConnecting(_ uuid: UUID) { provider.reportOutgoingCall(with: uuid, startedConnectingAt: nil) }
+    func reportConnected(_ uuid: UUID) { provider.reportOutgoingCall(with: uuid, connectedAt: nil) }
+    func reportEnded(_ uuid: UUID, _ reason: CXCallEndedReason) { provider.reportCall(with: uuid, endedAt: nil, reason: reason) }
+
+    // MARK: CXProviderDelegate (main queue)
+
+    func providerDidReset(_ provider: CXProvider) { MainActor.assumeIsolated { model?.callEndedBySystem() } }
+
+    func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+        try? CallAudio.configureSession()
+        action.fulfill()
+    }
+
+    func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+        try? CallAudio.configureSession()
+        MainActor.assumeIsolated { model?.acceptIncomingCall() }
+        action.fulfill()
+    }
+
+    func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+        MainActor.assumeIsolated { model?.hangUp(fromSystem: true) }
+        action.fulfill()
+    }
+
+    func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+        MainActor.assumeIsolated { model?.setMuted(action.isMuted, fromSystem: true) }
+        action.fulfill()
+    }
+
+    func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+        MainActor.assumeIsolated { model?.audioSessionActivated() }
+    }
+
+    func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {}
+}
