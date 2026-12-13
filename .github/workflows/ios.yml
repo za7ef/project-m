@@ -54,6 +54,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           mkdir -p build/Payload
           cp -R build/ProjectM.xcarchive/Products/Applications/ProjectM.app build/Payload/
+          test -d build/Payload/ProjectM.app/PlugIns/ScreenShare.appex || { echo "screen share extension missing"; exit 1; }
           (cd build && zip -qry ProjectM.ipa Payload)
           ls -la build/ProjectM.ipa
       - uses: actions/upload-artifact@v4
