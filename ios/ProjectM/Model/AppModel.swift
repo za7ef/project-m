@@ -122,7 +122,7 @@ final class AppModel {
 
     /// Restores the same identity (no key-change warning for contacts), contacts from the server,
     /// and, when a backup exists, chats and ratchet sessions.
-    func login(username: String, password: String) async {
+    func login(username: String, password: String, restoreFile: Data? = nil) async {
         lastError = nil
         guard let client = await reachableClient() else { return }
         let user = username.lowercased()
@@ -140,7 +140,20 @@ final class AppModel {
             var s = Secrets(serverURL: Self.defaultServer, username: user, token: token, identity: identity)
             s.vaultKey = keys.vault
             var restoredChats: [String: Conversation] = [:]
-            if lj?["hasBackup"] as? Bool == true, let b = try? await fetchBackup(client: client, key: keys.vault, username: user) {
+            var backup: BackupPayload?
+            if let file = restoreFile {
+                // a chosen local file wins over the server copy
+                guard let parsed = BackupFile.unwrap(file) else { lastError = "الملف ليس نسخة احتياطية من Project M."; return }
+                let (fileUser, sealed) = parsed
+                guard fileUser == user else { lastError = "هذه النسخة لحساب آخر (\(fileUser))."; return }
+                guard let b = try? Self.openBackup(sealed, key: keys.vault, username: user) else {
+                    lastError = "تعذّر فك النسخة. ربما أُنشئت قبل تغيير كلمة المرور."; return
+                }
+                backup = b
+            } else if lj?["hasBackup"] as? Bool == true {
+                backup = try? await fetchBackup(client: client, key: keys.vault, username: user)
+            }
+            if let b = backup {
                 restoredChats = b.chats
                 s.sessions = b.sessions
                 s.trusted = b.trusted
@@ -243,24 +256,99 @@ final class AppModel {
         }
     }
 
-    func uploadBackupNow() async {
-        guard let s = secrets, let key = s.vaultKey, let api, backupEnabled else { return }
+    /// Sealed backup of the current state; trims the oldest messages from the backup copy if it is too large.
+    private func makeSealedBackup() throws -> Data? {
+        guard let s = secrets, let key = s.vaultKey else { return nil }
         var payload = BackupPayload(chats: chats, sessions: s.sessions, trusted: s.trusted,
                                     signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys)
-        do {
-            var sealed = try Self.sealBackup(payload, key: key, username: s.username)
-            // too big: keep the newest messages, halving the oldest part until it fits
-            while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
-                for (k, c) in payload.chats where c.messages.count > 50 {
-                    payload.chats[k]?.messages = Array(c.messages.suffix(c.messages.count / 2))
-                }
-                sealed = try Self.sealBackup(payload, key: key, username: s.username)
+        var sealed = try Self.sealBackup(payload, key: key, username: s.username)
+        while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
+            for (k, c) in payload.chats where c.messages.count > 50 {
+                payload.chats[k]?.messages = Array(c.messages.suffix(c.messages.count / 2))
             }
+            sealed = try Self.sealBackup(payload, key: key, username: s.username)
+        }
+        return sealed
+    }
+
+    func uploadBackupNow() async {
+        guard let api, backupEnabled else { return }
+        do {
+            guard let sealed = try makeSealedBackup() else { return }
             _ = try await api.request("PUT", "v1/backup", body: ["blob": sealed.base64EncodedString()])
             backupStatus = "آخر نسخة: " + Date().formatted(date: .omitted, time: .shortened)
         } catch {
             backupStatus = "تعذّر رفع النسخة الاحتياطية."
         }
+    }
+
+    // MARK: local backup file (1.3)
+
+    var localBackupFileName: String { "ProjectM-\(secrets?.username ?? "backup").\(BackupFile.fileExtension)" }
+
+    /// File contents for «إنشاء نسخة الآن» (fileExporter).
+    func localBackupData() -> Data? {
+        guard let s = secrets, let sealed = try? makeSealedBackup() else { return nil }
+        return BackupFile.wrap(sealed, username: s.username)
+    }
+
+    func markLocalBackupDone() {
+        secrets?.lastLocalBackup = Date()
+        if let secrets { LocalStore.saveSecrets(secrets) }
+    }
+
+    var localFolderName: String? {
+        guard let b = secrets?.localFolderBookmark else { return nil }
+        var stale = false
+        return (try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale))?.lastPathComponent
+    }
+
+    /// Saves the folder picked with fileImporter for daily automatic backups.
+    func setLocalFolder(_ url: URL) -> String? {
+        guard url.startAccessingSecurityScopedResource() else { return "تعذّر الوصول إلى المجلد." }
+        defer { url.stopAccessingSecurityScopedResource() }
+        do {
+            secrets?.localFolderBookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+            secrets?.localAutoDaily = true
+            if let secrets { LocalStore.saveSecrets(secrets) }
+            return writeLocalBackupToFolder()
+        } catch {
+            return "تعذّر حفظ المجلد."
+        }
+    }
+
+    func disableLocalAuto() {
+        secrets?.localAutoDaily = false
+        secrets?.localFolderBookmark = nil
+        if let secrets { LocalStore.saveSecrets(secrets) }
+    }
+
+    /// Overwrites ProjectM-<user>.pmbackup in the chosen folder. Returns an Arabic error or nil.
+    @discardableResult
+    func writeLocalBackupToFolder() -> String? {
+        guard let b = secrets?.localFolderBookmark else { return "لم يُختر مجلد." }
+        var stale = false
+        guard let folder = try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale) else { return "المجلد لم يعد متاحًا. اختره من جديد." }
+        guard folder.startAccessingSecurityScopedResource() else { return "تعذّر الوصول إلى المجلد. اختره من جديد." }
+        defer { folder.stopAccessingSecurityScopedResource() }
+        if stale, let nb = try? folder.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+            secrets?.localFolderBookmark = nb
+        }
+        guard let data = localBackupData() else { return "تعذّر إنشاء النسخة." }
+        do {
+            try data.write(to: folder.appendingPathComponent(localBackupFileName), options: .atomic)
+            markLocalBackupDone()
+            return nil
+        } catch {
+            return "تعذّر الكتابة في المجلد."
+        }
+    }
+
+    /// Called when the app becomes active or goes to the background.
+    func autoLocalBackupIfDue() {
+        guard secrets?.localAutoDaily == true else { return }
+        if let last = secrets?.lastLocalBackup, last.timeIntervalSinceNow > -24 * 3600 { return }
+        writeLocalBackupToFolder()
     }
 
     private func deleteServerBackup() async {
@@ -277,7 +365,11 @@ final class AppModel {
     private func fetchBackup(client: APIClient, key: Data, username: String) async throws -> BackupPayload {
         let j = try JSONSerialization.jsonObject(with: await client.request("GET", "v1/backup")) as? [String: Any]
         guard let blob = (j?["blob"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw PM1Error.badMessage }
-        let z = try PM1Vault.open(blob, key: key, kind: "Backup", username: username)
+        return try Self.openBackup(blob, key: key, username: username)
+    }
+
+    private static func openBackup(_ sealed: Data, key: Data, username: String) throws -> BackupPayload {
+        let z = try PM1Vault.open(sealed, key: key, kind: "Backup", username: username)
         let json = try (z as NSData).decompressed(using: .zlib) as Data
         return try JSONDecoder().decode(BackupPayload.self, from: json)
     }

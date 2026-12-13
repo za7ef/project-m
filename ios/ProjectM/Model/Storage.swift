@@ -19,6 +19,30 @@ struct Secrets: Codable {
     // 1.2: password accounts. Optional so 1.0/1.1 Keychain data still decodes.
     var vaultKey: Data?                       // derived from the password; never sent to the server
     var backupOff: Bool?                      // nil/false = encrypted chat backup on (default)
+    // 1.3: local backup file in Files
+    var localFolderBookmark: Data?            // security-scoped bookmark of the folder for daily auto backups
+    var localAutoDaily: Bool?
+    var lastLocalBackup: Date?
+}
+
+/// Local backup file: "PMB1" | u8 username length | username | sealed backup (same format as the server copy).
+enum BackupFile {
+    static let magic = Data("PMB1".utf8)
+    static let fileExtension = "pmbackup"
+
+    static func wrap(_ sealed: Data, username: String) -> Data {
+        let u = Data(username.utf8)
+        return magic + Data([UInt8(u.count)]) + u + sealed
+    }
+
+    /// Returns (username, sealed) or nil if the file is not a Project M backup.
+    static func unwrap(_ file: Data) -> (String, Data)? {
+        let f = Data(file)
+        guard f.count > 6, f.prefix(4) == magic else { return nil }
+        let n = Int(f[4])
+        guard f.count > 5 + n + 28, let u = String(data: f.subdata(in: 5..<(5 + n)), encoding: .utf8) else { return nil }
+        return (u, f.subdata(in: (5 + n)..<f.count))
+    }
 }
 
 /// What the encrypted backup holds (zlib-compressed JSON sealed with the vault key).
