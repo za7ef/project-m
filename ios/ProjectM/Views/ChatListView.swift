@@ -9,10 +9,12 @@ struct ChatListView: View {
     @State private var showNewGroup = false
     @State private var showNewList = false
     @State private var confirmGroupDelete: String?
+    @State private var showLocked = false      // 2.8 «الدردشات المقفلة»
 
     var filtered: [Conversation] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return model.sortedChats.filter { q.isEmpty || ($0.peer.contains(q.hasPrefix("@") ? String(q.dropFirst()) : q) || model.chatTitle($0.peer).localizedCaseInsensitiveContains(q)) }
+        // 2.8: locked chats live behind «الدردشات المقفلة» (Face ID), never in the main list or its search
+        return model.sortedChats.filter { $0.locked != true }.filter { q.isEmpty || ($0.peer.contains(q.hasPrefix("@") ? String(q.dropFirst()) : q) || model.chatTitle($0.peer).localizedCaseInsensitiveContains(q)) }
     }
 
     /// No line above the first row or below the last: separators only between chats.
@@ -26,6 +28,15 @@ struct ChatListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if !model.lockedChats.isEmpty && search.isEmpty {
+                    Button { openLocked() } label: {
+                        Label("الدردشات المقفلة", systemImage: "lock.fill")
+                            .font(Theme.plex("Medium", 16)).frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .listRowSeparator(.hidden)
+                }
                 ForEach(filtered) { c in
                     // a plain button + own chevron (next to the time, like iMessage) instead of the system disclosure
                     Button { path.append(c.peer) } label: { ChatRow(conversation: c).contentShape(.rect) }
@@ -47,7 +58,7 @@ struct ChatListView: View {
                 }
             }
             .searchable(text: $search, prompt: "بحث")
-            .navigationTitle("الرسائل")
+            .navigationTitle("الدردشات")
             .scrollEdgeEffectStyle(.soft, for: .all)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -66,6 +77,9 @@ struct ChatListView: View {
                 }
             }
             .navigationDestination(for: String.self) { ChatView(peer: $0) }
+            .navigationDestination(isPresented: $showLocked) {
+                LockedChatsView { peer in path.append(peer) }
+            }
             .sheet(isPresented: $showNewGroup) {
                 NewGroupView { chat in showNewGroup = false; path.append(chat) }
             }
@@ -90,6 +104,12 @@ struct ChatListView: View {
         }
     }
 
+    func openLocked() {
+        Task {
+            if await AppLock.authenticate(reason: "افتح الدردشات المقفلة") { showLocked = true }
+        }
+    }
+
     /// A group we're still in has to be left first (otherwise it comes back on the next sync).
     func delete(_ chat: String) {
         if let gid = ChatID.gid(chat), !(model.groups[gid]?.left ?? true) { confirmGroupDelete = chat; return }
@@ -108,6 +128,10 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: compact ? 1 : 3) {
                 HStack(spacing: 6) {
                     Text(model.chatTitle(conversation.peer)).font(Theme.plex("SemiBold", compact ? 16 : 17)).lineLimit(1)
+                    if conversation.isMuted {
+                        Image(systemName: "bell.slash.fill").font(.system(size: 12)).foregroundStyle(.secondary)
+                            .accessibilityLabel("مكتومة")
+                    }
                     Spacer(minLength: 8)
                     Text(conversation.lastDate == .distantPast ? "" : Self.stamp(conversation.lastDate))
                         .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
@@ -180,5 +204,29 @@ struct NewChatSheet: View {
             .task { await model.refreshContacts() }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// 2.8: chats the user locked from the contact info page. Opened only after Face ID / passcode.
+struct LockedChatsView: View {
+    @Environment(AppModel.self) private var model
+    let open: (String) -> Void
+
+    var body: some View {
+        List {
+            ForEach(model.lockedChats) { c in
+                Button { open(c.peer) } label: { ChatRow(conversation: c).contentShape(.rect) }
+                    .buttonStyle(.plain)
+            }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if model.lockedChats.isEmpty {
+                ContentUnavailableView("لا توجد دردشات مقفلة", systemImage: "lock")
+            }
+        }
+        .navigationTitle("الدردشات المقفلة")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollEdgeEffectStyle(.soft, for: .all)
     }
 }

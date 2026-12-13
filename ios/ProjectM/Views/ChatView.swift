@@ -25,9 +25,8 @@ struct ChatView: View {
     @State private var lockedRecording = false
     @State private var trashing = false
     static let trashDistance: CGFloat = 120
-    static let lockDistance: CGFloat = 80
-    @State private var releasedEarly = false
-    @State private var startingRecord = false
+    static let lockDistance: CGFloat = 60
+    @State private var pressStart: Date?      // 2.8: touch-down time; a release within 0.25 s means «tap» → locked
     @AppStorage("sendOriginalMedia") private var sendOriginal = false
     // 2.4
     @State private var editing: ChatMessage?
@@ -35,11 +34,23 @@ struct ChatView: View {
     @State private var showGroupInfo = false
     @State private var showListInfo = false
     @State private var showGames = false      // 2.7
+    @State private var showStickers = false   // 2.8
     @State private var pinnedOnce = false     // 2.7 open-at-bottom
     @State private var scrollPos = ScrollPosition(edge: .bottom)
     @State private var settling = true
     @State private var atBottom = true
     @State private var editingPick: EditorItem?   // 2.7: a single picked photo/video opens the editor
+    // 2.8 in-chat search (from the contact info page)
+    @State private var searching = false
+    @State private var query = ""
+    @State private var hitIndex = 0
+    // 2.8 iMessage-style send: the new row flies up from the composer field
+    @State private var fieldTop: CGFloat = 0
+    @State private var fieldFrame: CGRect = .zero
+    @State private var flyingID: String?
+    @State private var flyingText = false
+    @State private var ghost: SendGhost?          // 2.8 iMessage-exact text send
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var gid: String? { ChatID.gid(peer) }
     var listId: String? { ChatID.listId(peer) }
     var isDirect: Bool { ChatID.isDirect(peer) }
@@ -51,6 +62,7 @@ struct ChatView: View {
     var body: some View {
         messageScroller
             .safeAreaInset(edge: .bottom) { bottomBar }
+            .overlay { ghostLayer }
             .navigationBarTitleDisplayMode(.inline)
             // the chat owns the bottom edge (input bar): hide the tab bar for chats opened from any tab
             .toolbar(.hidden, for: .tabBar)
@@ -58,10 +70,18 @@ struct ChatView: View {
                 ToolbarItem(placement: .topBarTrailing) { callButton }
                 ToolbarItem(placement: .principal) { headerButton }
             }
-            .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer).scrollEdgeEffectStyle(.soft, for: .all) }
+            .sheet(isPresented: $showSafety) {
+                ContactInfoView(peer: peer, onSearch: { showSafety = false; startSearch() })
+                    .scrollEdgeEffectStyle(.soft, for: .all)
+            }
+            .safeAreaInset(edge: .top) { if searching { searchBar } }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+                model.reportScreenshot(chat: peer)
+            }
             .sheet(isPresented: $showGroupInfo) { if let gid { GroupInfoView(gid: gid).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
+            .sheet(isPresented: $showStickers) { StickerPanel(chat: peer) }
             .fullScreenCover(item: $editingPick) { item in
                 MediaEditor(media: item.media, sendTitle: "إرسال", onRetake: { editingPick = nil }) { result, caption in
                     editingPick = nil
@@ -77,7 +97,9 @@ struct ChatView: View {
             .modifier(DeleteDialog(message: $deleting, chat: peer))
             .modifier(attachmentPickers)
             .onAppear { model.open(peer: peer) }
-            .onDisappear { model.activePeer = nil }
+            .onDisappear {
+                if model.activePeer == peer { model.activePeer = nil; model.watchPresence(nil) }
+            }
     }
 
     // MARK: body parts (split up to keep the type checker fast)
@@ -92,6 +114,8 @@ struct ChatView: View {
         .scrollPosition($scrollPos)
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .all)   // soft fade under the header and the composer
+        // 2.8: the first date capsule starts below the header's blur instead of under it
+        .contentMargins(.top, 18, for: .scrollContent)
         // 2.7: messages load after the view appears, so pinning waits for real content. The list stays hidden
         // until the first pin (or briefly, for an empty chat), so the chat never shows at the top first.
         .opacity(pinnedOnce ? 1 : 0)
@@ -114,6 +138,7 @@ struct ChatView: View {
                 }
             }
         }
+        .task { await recorder.prewarm() }   // 2.8: mic permission + a prepared recorder before the first press
         .task {
             // empty chat: nothing to pin, just show it
             try? await Task.sleep(for: .milliseconds(400))
@@ -122,6 +147,14 @@ struct ChatView: View {
         .onChange(of: conversation.messages.count) { old, new in
             guard new > old, pinnedOnce else { return }
             let mine = conversation.messages.last?.outgoing ?? false
+            if let g = ghost, conversation.messages.last?.id == g.id {
+                jumpToBottom()       // the ghost needs a still target: the list jumps, the ghost does the motion
+                return
+            }
+            if mine, let last = conversation.messages.last, last.status == .sending || last.status == .queued, last.system != true {
+                flyingText = last.attachment == nil
+                flyingID = last.id
+            }
             if settling { jumpToBottom() }
             else if atBottom || mine { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
         }
@@ -152,8 +185,13 @@ struct ChatView: View {
             ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
                 messageRow(i, m, messages: messages, lastOutgoing: lastOutgoing)
             }
-            if model.isTyping(peer) { TypingBubble(label: gid == nil ? nil : model.typingNames(peer)).id("typing") }
+            if model.isTyping(peer) {
+                TypingBubble(chat: peer)
+                    .id("typing")
+                    .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
+            }
         }
+        .animation(.spring(duration: 0.35, bounce: 0.25), value: model.isTyping(peer))
         .padding(.horizontal, 12)
         .animation(.smooth(duration: 0.3), value: messages.count)
     }
@@ -172,7 +210,13 @@ struct ChatView: View {
                     .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
             }
             BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
-                      onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 })
+                      highlight: searching ? query : "", current: searching && currentHit == m.id,
+                      onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 },
+                      onBubbleFrame: ghost?.id == m.id ? { r in ghostTarget(r) } : nil)
+                .opacity(ghost?.id == m.id ? 0 : 1)       // the real row shows once the ghost lands on it
+                .modifier(SendFlight(active: flyingID == m.id, fromY: fieldTop, text: flyingText) {
+                    if flyingID == m.id { flyingID = nil }
+                })
             if m.outgoing && (i == lastOutgoing || listId != nil) && m.system != true {
                 StatusLine(message: m, peer: peer)
             }
@@ -192,6 +236,41 @@ struct ChatView: View {
         .glassEffect(.regular, in: .capsule)
         .padding(.vertical, 12)
         .onTapGesture { openInfo() }
+    }
+
+    // MARK: 2.8 send ghost
+
+    /// The new row reports its bubble frame (every layout pass until the ghost lands): fly the ghost there.
+    func ghostTarget(_ r: CGRect) {
+        guard var g = ghost, r.width > 0 else { return }
+        let first = g.to == nil
+        g.to = r
+        if first {
+            ghost = g
+            withAnimation(.spring(duration: 0.35, bounce: 0.12)) { ghost?.landed = true }
+            let id = g.id
+            Task {
+                try? await Task.sleep(for: .milliseconds(380))
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { if ghost?.id == id { ghost = nil } }
+            }
+        } else if g.to != ghost?.to {
+            withAnimation(.spring(duration: 0.25)) { ghost?.to = r }
+        }
+    }
+
+    @ViewBuilder var ghostLayer: some View {
+        if let g = ghost {
+            GeometryReader { proxy in
+                let origin = proxy.frame(in: .global).origin
+                let r = (g.landed ? (g.to ?? g.from) : g.from).offsetBy(dx: -origin.x, dy: -origin.y)
+                SendGhostView(text: g.text, landed: g.landed, fill: model.sentRGBA(peer).color,
+                              textColor: model.sentRGBA(peer).textColor, textSize: model.settings.textSize)
+                    .frame(width: r.width, height: r.height)
+                    .position(x: r.midX, y: r.midY)
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     func openInfo() {
@@ -233,9 +312,14 @@ struct ChatView: View {
 
     @ViewBuilder var callButton: some View {
         if isDirect && model.isContact(peer) {
-            Button { model.startCall(to: peer) } label: { Image(systemName: "phone.fill") }
-                .accessibilityLabel("اتصال صوتي")
-                .disabled(model.call != nil || !model.connected)
+            HStack(spacing: 2) {
+                // 2.8: video call next to the voice call, like WhatsApp
+                Button { model.startCall(to: peer, video: true) } label: { Image(systemName: "video.fill") }
+                    .accessibilityLabel("مكالمة فيديو")
+                Button { model.startCall(to: peer) } label: { Image(systemName: "phone.fill") }
+                    .accessibilityLabel("اتصال صوتي")
+            }
+            .disabled(model.call != nil || !model.connected)
         }
     }
 
@@ -245,11 +329,78 @@ struct ChatView: View {
                 ChatAvatar(chat: peer, size: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.chatTitle(peer)).font(Theme.plex("SemiBold", 14)).foregroundStyle(.primary).lineLimit(1)
-                    Text(model.chatSubtitle(peer)).font(Theme.plex("Regular", 11))
-                        .foregroundStyle(model.isTyping(peer) ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(HierarchicalShapeStyle.secondary)).lineLimit(1)
+                    let sub = model.chatSubtitle(peer)
+                    if !sub.isEmpty {
+                        Text(sub).font(Theme.plex("Regular", 11)).foregroundStyle(subtitleColor).lineLimit(1)
+                            .contentTransition(.opacity)
+                    }
                 }
             }
             .accessibilityLabel("معلومات \(model.chatTitle(peer))")
+        }
+    }
+
+    /// «يكتب…» in the accent color, «متصل الآن» green, last seen gray.
+    var subtitleColor: Color {
+        if model.isTyping(peer) { return Theme.accent }
+        if isDirect && model.presence[peer]?.online == true && !model.settings.presenceHidden { return Color(red: 0.2, green: 0.78, blue: 0.35) }
+        return Color.secondary
+    }
+
+    // MARK: 2.8 search
+
+    /// Messages that contain the query, oldest first.
+    var hits: [String] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        return conversation.messages.filter { $0.system != true && $0.deleted != true && $0.text.localizedCaseInsensitiveContains(q) }.map(\.id)
+    }
+    var currentHit: String? {
+        let h = hits
+        guard !h.isEmpty else { return nil }
+        return h[min(max(0, hitIndex), h.count - 1)]
+    }
+
+    func startSearch() {
+        query = ""
+        hitIndex = 0
+        withAnimation(.smooth) { searching = true }
+    }
+
+    func jump(to id: String?) {
+        guard let id else { return }
+        withAnimation(.smooth) { scrollPos.scrollTo(id: id, anchor: .center) }
+    }
+
+    var searchBar: some View {
+        let h = hits
+        return HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("بحث في المحادثة", text: $query)
+                    .submitLabel(.search)
+                    .onSubmit { jump(to: currentHit) }
+                if !query.isEmpty {
+                    Text(h.isEmpty ? "لا نتائج" : "\(h.count - hitIndex) من \(h.count)")
+                        .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                }
+            }
+            .padding(.horizontal, 12).frame(height: 40)
+            .glassEffect(.regular, in: .capsule)
+            Button { hitIndex = max(0, hitIndex - 1); jump(to: currentHit) } label: { Image(systemName: "chevron.up") }
+                .frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+                .disabled(h.isEmpty || hitIndex == 0).accessibilityLabel("النتيجة الأقدم")
+            Button { hitIndex = min(h.count - 1, hitIndex + 1); jump(to: currentHit) } label: { Image(systemName: "chevron.down") }
+                .frame(width: 40, height: 40).glassEffect(.regular.interactive(), in: .circle)
+                .disabled(h.isEmpty || hitIndex >= h.count - 1).accessibilityLabel("النتيجة الأحدث")
+            Button("تم") { withAnimation(.smooth) { searching = false; query = "" } }
+                .font(Theme.plex("Medium", 15))
+        }
+        .padding(.horizontal, 12).padding(.bottom, 6)
+        // newest match first, like WhatsApp
+        .onChange(of: query) { _, _ in
+            hitIndex = max(0, hits.count - 1)
+            jump(to: currentHit)
         }
     }
 
@@ -299,6 +450,18 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.layoutDirection, .rightToLeft)   // Arabic text stays right-aligned inside the field
                     .padding(.horizontal, 16).padding(.vertical, 11)
+                    .padding(.leading, 22)          // room for the sticker button (physical left, the field's trailing end in Arabic)
+                    .overlay(alignment: .bottomLeading) {
+                        if !recorder.recording && editing == nil {
+                            Button { showStickers = true } label: {
+                                Image(systemName: "face.smiling").font(.system(size: 20)).foregroundStyle(.secondary)
+                                    .frame(width: 36, height: 44).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 6)
+                            .accessibilityLabel("الملصقات وGIF")
+                        }
+                    }
                     .opacity(recorder.recording ? 0 : 1)
                     .allowsHitTesting(!recorder.recording)
                     .overlay(alignment: .bottom) {
@@ -310,6 +473,7 @@ struct ChatView: View {
                         }
                     }
                     .frame(minHeight: 44)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldFrame = $0; fieldTop = $0.minY }
                     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
                 // send / mic: its own round button outside the field, on the right (like WhatsApp in Arabic)
                 ZStack {
@@ -351,31 +515,26 @@ struct ChatView: View {
                                 VStack(spacing: 16) {
                                     Image(systemName: dragUp < -Self.lockDistance * 0.6 ? "lock.fill" : "lock.open")
                                         .font(.system(size: 22, weight: .regular))
-                                    Image(systemName: "chevron.up").font(.system(size: 16, weight: .semibold))
+                                    LockHintArrow()
                                 }
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 16).padding(.bottom, 52)
                                 .frame(width: 52)
                                 .glassEffect(.regular, in: .capsule)
                                 .offset(y: -44 + max(dragUp, -Self.lockDistance) * 0.4)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
                                 .allowsHitTesting(false)
                             }
                         }
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in
-                                if !recorder.recording && !startingRecord {
-                                    startingRecord = true
+                                // 2.8: touch-down → haptic + recording UI (and the lock pill) in this same frame;
+                                // the audio session and record() come up off the main thread
+                                if pressStart == nil {
+                                    pressStart = Date()
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    releasedEarly = false
-                                    Task {
-                                        _ = await recorder.start()
-                                        startingRecord = false
-                                        // finger lifted while the permission prompt / session was starting: don't leave it recording
-                                        if releasedEarly { _ = recorder.stop(cancel: true); releasedEarly = false }
-                                    }
+                                    if !recorder.startNow() { pressStart = nil; model.lastError = "اسمح للتطبيق باستخدام المايكروفون من الإعدادات." }
                                 }
-                                guard !lockedRecording else { return }
+                                guard !lockedRecording, recorder.recording else { return }
                                 // offsets and translations share the layout direction, so "negative" is toward the trash in LTR and RTL
                                 let x = min(0, max(-Self.trashDistance * 1.3, v.translation.width))
                                 let up = min(0, v.translation.height)
@@ -391,11 +550,19 @@ struct ChatView: View {
                                 }
                             }
                             .onEnded { _ in
-                                if startingRecord { releasedEarly = true; resetDrag(); return }
+                                let quick = pressStart.map { Date().timeIntervalSince($0) < 0.25 } ?? false
+                                pressStart = nil
+                                guard recorder.recording else { resetDrag(); return }
                                 if lockedRecording { return }                     // hands-free: keeps recording
+                                if quick && !cancelRecording {
+                                    // single tap = hands-free recording (locked bar: bin · pause · send)
+                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                    withAnimation(.smooth(duration: 0.2)) { lockedRecording = true; dragX = 0; dragUp = 0 }
+                                    return
+                                }
                                 if cancelRecording { trashRecording() } else { finishRecording(); resetDrag() }
                             })
-                        .accessibilityLabel("اضغط مطولًا لتسجيل رسالة صوتية")
+                        .accessibilityLabel("اضغط للتسجيل، أو اضغط مطولًا للتسجيل أثناء الضغط")
                 }
                 .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
@@ -433,7 +600,14 @@ struct ChatView: View {
             editing = nil
             Task { await model.edit(cid: e.id, chat: peer, text: text) }
         } else {
-            Task { await model.send(text, to: peer) }
+            let cid = UUID().uuidString
+            if !reduceMotion && fieldFrame.width > 0 {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { ghost = SendGhost(id: cid, text: text, from: fieldFrame) }
+                // safety: never leave a ghost (and a hidden row) behind
+                Task { try? await Task.sleep(for: .milliseconds(900)); if ghost?.id == cid { ghost = nil } }
+            }
+            Task { await model.send(text, to: peer, cid: cid) }
         }
         if model.settings.enterToSend { focused = true }
     }
@@ -489,6 +663,12 @@ struct ChatView: View {
             preparing = true
             Task {
                 defer { preparing = false; pickedItems = [] }
+                // 2.8: a GIF goes byte-for-byte (the editor would flatten it to a still JPEG)
+                if item.supportedContentTypes.contains(where: { $0.conforms(to: .gif) }),
+                   let d = try? await item.loadTransferable(type: Data.self), GifTools.isGif(d) {
+                    await model.sendGif(d, ref: nil, to: peer)
+                    return
+                }
                 if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                     if let m = try? await item.loadTransferable(type: PickedMovie.self) { editingPick = EditorItem(media: .video(m.url)) }
                 } else if let d = try? await item.loadTransferable(type: Data.self) {
@@ -512,6 +692,7 @@ struct ChatView: View {
                         try? FileManager.default.removeItem(at: movie.url)
                         if url != movie.url { try? FileManager.default.removeItem(at: url) }
                     } else if let d = try await item.loadTransferable(type: Data.self) {
+                        if GifTools.isGif(d) { await model.sendGif(d, ref: nil, to: peer); continue }
                         let (data, meta) = try MediaPrep.image(d, original: original)
                         await model.sendAttachment(data, meta, caption: caption, to: peer)
                     }
@@ -543,6 +724,10 @@ struct ChatView: View {
         let caption = takeCaption()
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        if url.pathExtension.lowercased() == "gif", let d = try? Data(contentsOf: url), GifTools.isGif(d) {
+            Task { await model.sendGif(d, ref: nil, to: peer) }
+            return
+        }
         guard case let (data, meta)? = try? MediaPrep.file(url) else { model.lastError = "تعذّر قراءة الملف."; return }
         Task { await model.sendAttachment(data, meta, caption: caption, to: peer) }
     }
@@ -568,6 +753,13 @@ struct RecordingStrip: View {
             if locked {
                 // hands-free: trash · waveform · timer (send is the round button on the right)
                 trashButton
+                Button { recorder.togglePause() } label: {
+                    Image(systemName: recorder.paused ? "mic.fill" : "pause.fill")
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.red)
+                        .frame(width: 32, height: 32).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(recorder.paused ? "متابعة التسجيل" : "إيقاف مؤقت")
                 WaveformShape(levels: recorder.levels.suffix(60).map { CGFloat($0) }, alignTrailing: true)
                     .fill(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
@@ -695,16 +887,43 @@ struct BubbleRow: View {
     let tail: Bool
     let peer: String
     var showSender = false
+    var highlight = ""            // 2.8 in-chat search
+    var current = false
     var onEdit: (ChatMessage) -> Void = { _ in }
     var onDelete: (ChatMessage) -> Void = { _ in }
+    var onBubbleFrame: ((CGRect) -> Void)? = nil       // 2.8 send ghost target
     @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
 
-    var fill: Color { message.outgoing ? model.settings.sentColor.color : model.settings.receivedFill(scheme) }
-    var textColor: Color { message.outgoing ? model.settings.sentColor.textColor : model.settings.receivedText(scheme) }
+    // 2.8: «سمة الدردشة» overrides the app colors for this chat
+    var fill: Color {
+        if message.outgoing { return model.sentRGBA(peer).color }
+        return model.receivedRGBA(peer)?.color ?? model.settings.receivedFill(scheme)
+    }
+    var textColor: Color {
+        if message.outgoing { return model.sentRGBA(peer).textColor }
+        return model.receivedRGBA(peer)?.textColor ?? .primary
+    }
+
+    /// Search matches get a yellow mark; the current one stronger.
+    var bodyText: AttributedString {
+        var a = MentionText.render(message.text, members: model.mentionables(peer), me: model.me, color: textColor)
+        let q = highlight.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return a }
+        var from = a.startIndex
+        while from < a.endIndex, let r = a[from...].range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
+            a[r].backgroundColor = Color.yellow.opacity(current ? 0.9 : 0.45)
+            a[r].foregroundColor = Color.black
+            from = r.upperBound
+        }
+        return a
+    }
 
     /// Screen side of the tail: the bubble's outer edge. In RTL sent bubbles sit on the left, received on the right.
-    var tailOnRight: Bool { (direction == .rightToLeft) != message.outgoing }
+    /// 2.8 fix: the bubble row is always laid out right-to-left (see `bubble`), so this no longer reads the outer
+    /// layout direction (the scroller can run LTR, which put the tail and the media inset on opposite sides).
+    var tailOnRight: Bool { !message.outgoing }
+    var isSticker: Bool { message.attachment?.kind == .sticker && message.deleted != true }
 
     @ViewBuilder var content: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -724,16 +943,21 @@ struct BubbleRow: View {
             } else if let g = message.game {
                 GameCard(session: g, chat: peer, color: textColor)
             } else if message.attachment != nil {
-                AttachmentContent(message: message, peer: peer).padding(4)
+                // uniform 3 pt border around photos, videos and maps (the tail has its own extra inset)
+                AttachmentContent(message: message, peer: peer).padding(isSticker ? 0 : 3)
             } else {
-                Text(MentionText.render(message.text, members: model.mentionables(peer), me: model.me, color: textColor))
+                Text(bodyText)
                     .font(Theme.plex("Regular", model.settings.textSize))
                     .foregroundStyle(textColor)
                     .padding(.horizontal, 14).padding(.top, showSender ? 0 : 9).padding(.bottom, message.edited == true ? 2 : 9)
             }
-            if message.edited == true && message.deleted != true {
-                Text("مُعدّلة").font(Theme.plex("Regular", 11)).foregroundStyle(textColor.opacity(0.7))
-                    .padding(.horizontal, 14).padding(.bottom, 7)
+            if (message.edited == true || message.starred == true) && message.deleted != true {
+                HStack(spacing: 4) {
+                    if message.starred == true { Image(systemName: "star.fill").font(.system(size: 10)) }
+                    if message.edited == true { Text("مُعدّلة").font(Theme.plex("Regular", 11)) }
+                }
+                .foregroundStyle(textColor.opacity(0.7))
+                .padding(.horizontal, 14).padding(.bottom, 7)
             }
         }
     }
@@ -757,11 +981,23 @@ struct BubbleRow: View {
             if message.outgoing { Spacer(minLength: 60) }
             content
                 // room for the tail on the outer side (sent sits on the left in Arabic, received on the right)
-                .padding(tailOnRight == (direction == .rightToLeft) ? .leading : .trailing, BubbleShape.tailWidth)  // padding edges follow RTL; the tail side is in screen space
+                // the row below is RTL, so the physical right edge is `.leading`
+                .padding(tailOnRight ? .leading : .trailing, isSticker ? 0 : BubbleShape.tailWidth)
                 .background {
-                    BubbleShape(tail: tail, tailOnRight: tailOnRight)
-                        .fill(message.outgoing ? AnyShapeStyle(fill.gradient) : AnyShapeStyle(fill))
-                        .flipsForRightToLeftLayoutDirection(false)
+                    if !isSticker {
+                        BubbleShape(tail: tail, tailOnRight: tailOnRight)
+                            .fill(message.outgoing ? AnyShapeStyle(fill.gradient) : AnyShapeStyle(fill))
+                            .flipsForRightToLeftLayoutDirection(false)
+                    }
+                }
+                // 2.8: nothing inside (map snapshots, photos) can ever draw past the bubble's outline
+                .mask { if isSticker { Rectangle() } else { BubbleShape(tail: tail, tailOnRight: tailOnRight).flipsForRightToLeftLayoutDirection(false) } }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onBubbleFrame?($0) }
+                .overlay {
+                    if current {
+                        BubbleShape(tail: tail, tailOnRight: tailOnRight).stroke(Color.yellow, lineWidth: 2)
+                            .flipsForRightToLeftLayoutDirection(false)
+                    }
                 }
                 .overlay(alignment: message.outgoing ? .topLeading : .topTrailing) {
                     if let r = message.reaction {
@@ -793,7 +1029,18 @@ struct BubbleRow: View {
         if !message.text.isEmpty, message.game == nil {
             Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         }
-        if let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
+        if model.canExport(peer), let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
+        if message.attachment?.kind == .sticker, model.canExport(peer), model.localURL(message.attachment) != nil {
+            Button("إضافة إلى ملصقاتي", systemImage: "face.smiling") { _ = model.addStickerFromMessage(message) }
+        }
+        if message.attachment?.kind == .gif, model.canExport(peer), model.localURL(message.attachment) != nil {
+            Button("حفظ GIF", systemImage: "square.and.arrow.down") { _ = model.saveGifFromMessage(message, tags: []) }
+        }
+        if message.system != true {
+            Button(message.starred == true ? "إلغاء التمييز بنجمة" : "تمييز بنجمة", systemImage: message.starred == true ? "star.slash" : "star") {
+                model.toggleStar(message.id, chat: peer)
+            }
+        }
         if message.status == .failed {
             Button("إعادة الإرسال", systemImage: "arrow.clockwise") { Task { await model.retry(cid: message.id, to: peer) } }
         }
@@ -904,4 +1151,90 @@ struct ScrollMetrics: Equatable {
     var content: CGFloat
     var container: CGFloat
     var nearBottom: Bool
+}
+
+/// 2.8: iMessage-style send. The new outgoing row starts where the composer field is and springs up into place
+/// while the list settles; text starts slightly squashed like the field and grows into the bubble, media rises
+/// and scales in. Reduce Motion: a plain fade.
+struct SendFlight: ViewModifier {
+    let active: Bool
+    let fromY: CGFloat
+    let text: Bool
+    let done: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rowY: CGFloat = 0
+    @State private var landed = false
+
+    func body(content: Content) -> some View {
+        let flying = active && !landed
+        let dy = flying && !reduceMotion && fromY > 0 && rowY > 0 ? max(0, fromY - rowY) : 0
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { rowY = $0 }
+            .offset(y: dy)
+            .scaleEffect(x: flying && !reduceMotion ? (text ? 1.04 : 0.6) : 1,
+                         y: flying && !reduceMotion ? (text ? 0.9 : 0.6) : 1,
+                         anchor: .bottomLeading)
+            .opacity(flying && (reduceMotion || !text) ? 0 : 1)
+            .onAppear {
+                guard active else { return }
+                landed = false
+                Task { @MainActor in
+                    await Task.yield()          // one frame at the composer, then fly
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.18)) { landed = true }
+                    try? await Task.sleep(for: .milliseconds(400))
+                    done()
+                }
+            }
+    }
+}
+
+/// 2.8: the chevron in the lock pill nudges upward forever with a transform-only animation (no re-layout).
+struct LockHintArrow: View {
+    @State private var up = false
+    var body: some View {
+        Image(systemName: "chevron.up").font(.system(size: 16, weight: .semibold))
+            .offset(y: up ? -5 : 2)
+            .opacity(up ? 1 : 0.45)
+            .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { up = true } }
+    }
+}
+
+/// 2.8: the in-flight copy of a sent text. It starts as the composer field (glass capsule, text where the field
+/// shows it, right-aligned) and its frame, shape and color animate into the real bubble, which stays hidden until then.
+struct SendGhost: Equatable {
+    let id: String
+    let text: String
+    let from: CGRect
+    var to: CGRect?
+    var landed = false
+}
+
+struct SendGhostView: View {
+    let text: String
+    let landed: Bool
+    let fill: Color
+    let textColor: Color
+    let textSize: CGFloat
+
+    var body: some View {
+        Text(text)
+            .font(Theme.plex("Regular", landed ? textSize : 17))
+            .foregroundStyle(landed ? textColor : Color.primary)
+            .multilineTextAlignment(.leading)
+            // field: 16 pt side inset, text on the right; bubble: 14 pt inset past the tail (sent tail is on the left)
+            .padding(.leading, landed ? 14 : 16)
+            .padding(.trailing, landed ? 14 + BubbleShape.tailWidth : 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: landed ? .center : .leading)
+            .background {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial).opacity(landed ? 0 : 1)
+                    BubbleShape(tail: true, tailOnRight: false)
+                        .fill(fill.gradient)
+                        .flipsForRightToLeftLayoutDirection(false)
+                        .opacity(landed ? 1 : 0)
+                }
+            }
+            .environment(\.layoutDirection, .rightToLeft)
+            .clipped()
+    }
 }

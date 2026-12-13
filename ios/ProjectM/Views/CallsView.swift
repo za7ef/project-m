@@ -19,14 +19,14 @@ struct CallsView: View {
                                 Text(model.displayName(r.peer)).font(Theme.plex("SemiBold", 16))
                                     .foregroundStyle(r.outcome == .missed ? .red : .primary)
                                 HStack(spacing: 4) {
-                                    Image(systemName: r.outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left")
+                                    Image(systemName: r.video ? "video.fill" : (r.outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left"))
                                     Text(r.outcome == .completed ? CallView.duration(r.duration) : r.outcome.label)
                                 }
                                 .font(Theme.plex("Regular", 13)).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Text(r.date.formatted(.relative(presentation: .named))).font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
-                            Button { model.startCall(to: r.peer) } label: { Image(systemName: "phone.fill") }
+                            Button { model.startCall(to: r.peer, video: r.video) } label: { Image(systemName: r.video ? "video.fill" : "phone.fill") }
                                 .buttonStyle(.glass)
                                 .buttonBorderShape(.circle)
                                 .disabled(model.call != nil || !model.isContact(r.peer))

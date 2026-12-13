@@ -208,6 +208,9 @@ struct MediaEditor: View {
     }
 
     var body: some View {
+        // 2.8 fix: the root ignores the safe area on purpose and the chrome is padded with the real window insets,
+        // so the toolbar never sits under the status bar / Dynamic Island, whatever presents the editor.
+        let inset = ScreenInsets.current
         ZStack {
             Color.black.ignoresSafeArea()
             GeometryReader { g in
@@ -218,11 +221,13 @@ struct MediaEditor: View {
                     .onAppear { canvasSize = fit }
                     .onChange(of: fit) { _, s in canvasSize = s }
             }
-            .padding(.vertical, 60)
+            .padding(.top, inset.top + 60).padding(.bottom, inset.bottom + 70)
             chrome
+                .padding(.top, inset.top).padding(.bottom, max(inset.bottom, 8))
             if let e = editingText { TextEditLayer(overlay: e) { done in commitText(done) } }
             if exporting { Color.black.opacity(0.4).ignoresSafeArea(); ProgressView().controlSize(.large).tint(.white) }
         }
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .sheet(isPresented: $showEmoji) {
             EmojiPicker { e in
@@ -304,9 +309,8 @@ struct MediaEditor: View {
 
     var chrome: some View {
         VStack {
+            // like WhatsApp in Arabic: tools on the left, ✕ on the top right
             HStack(spacing: 10) {
-                round("xmark", "رجوع") { onRetake() }
-                Spacer()
                 if tool == .draw {
                     round("arrow.uturn.backward", "تراجع") { canvas.undoManager?.undo() }
                     round("checkmark", "تم") { tool = .none }
@@ -318,6 +322,8 @@ struct MediaEditor: View {
                     round("scribble", "رسم") { tool = .draw }
                     if !isVideo { round("crop.rotate", "قص وتدوير") { tool = .crop } }
                 }
+                Spacer()
+                round("xmark", "رجوع") { onRetake() }
             }
             .padding(.horizontal, 14).padding(.top, 8)
             .environment(\.layoutDirection, .leftToRight)
@@ -389,7 +395,7 @@ struct MediaEditor: View {
             .buttonStyle(.glassProminent)
             .disabled(exporting)
         }
-        .padding(.horizontal, 14).padding(.bottom, 14)
+        .padding(.horizontal, 14).padding(.bottom, 6)
     }
 
     // MARK: actions
@@ -629,5 +635,13 @@ struct EmojiPicker: View {
             }
             .padding()
         }
+    }
+}
+
+/// The key window's safe area (status bar / Dynamic Island, home indicator), readable even inside views that ignore it.
+enum ScreenInsets {
+    @MainActor static var current: UIEdgeInsets {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)?.safeAreaInsets ?? UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
     }
 }

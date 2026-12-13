@@ -1,5 +1,6 @@
 // Copyright © 2026 za7ef
 import AVKit
+import ImageIO
 import MapKit
 import Photos
 import QuickLook
@@ -10,6 +11,7 @@ struct AttachmentContent: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     let peer: String
+    var gridThumb = false          // 2.8: square tile for «الوسائط والروابط والمستندات»
     @State private var viewer: URL?
     @State private var quickLook: URL?
 
@@ -18,20 +20,52 @@ struct AttachmentContent: View {
     var busy: Bool { model.downloading.contains(message.id) }
 
     var body: some View {
+        if gridThumb { tile } else { full }
+    }
+
+    var tile: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if (a.kind == .image || a.kind == .sticker), let local, let img = UIImage(contentsOfFile: local.path) {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else if a.kind == .gif, let local {
+                    AnimatedGifView(url: local)
+                } else if let t = a.thumb, let img = UIImage(data: t) {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    Rectangle().fill(.quaternary)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if a.kind == .video {
+                    Image(systemName: "play.fill").font(.system(size: 12)).foregroundStyle(.white).padding(6)
+                }
+            }
+            .clipped()
+            .contentShape(.rect)
+            .onTapGesture { openOrDownload { viewer = $0 } }
+            .fullScreenCover(item: $viewer) { url in MediaViewer(url: url, isVideo: a.kind == .video, allowExport: model.canExport(peer)) }
+            .accessibilityLabel(a.kind == .video ? "فيديو" : "صورة")
+    }
+
+    var full: some View {
         VStack(alignment: .leading, spacing: 6) {
             switch a.kind {
             case .image, .video: media
             case .file: file
             case .voice: VoiceNoteView(message: message, peer: peer)
             case .location: LocationBubble(a: a)
+            case .sticker: sticker
+            case .gif: gif
             }
             if !message.text.isEmpty {
                 Text(message.text).font(Theme.plex("Regular", 17))
-                    .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
+                    .foregroundStyle(message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary))
                     .padding(.horizontal, 8).padding(.bottom, 4)
             }
         }
-        .fullScreenCover(item: $viewer) { url in MediaViewer(url: url, isVideo: a.kind == .video) }
+        .fullScreenCover(item: $viewer) { url in MediaViewer(url: url, isVideo: a.kind == .video, allowExport: model.canExport(peer)) }
         .quickLookPreview($quickLook)
     }
 
@@ -80,6 +114,43 @@ struct AttachmentContent: View {
         .accessibilityLabel(a.kind == .image ? "صورة" : "فيديو")
     }
 
+    // 2.8: stickers have no bubble; GIFs loop muted inside the bubble like photos
+    var sticker: some View {
+        Group {
+            if let local, let img = UIImage(contentsOfFile: local.path) {
+                Image(uiImage: img).resizable().scaledToFit()
+            } else {
+                ProgressView().task { if !busy { await model.downloadAttachment(cid: message.id, peer: peer) } }
+            }
+        }
+        .frame(width: 160, height: 160)
+        .accessibilityLabel("ملصق")
+    }
+
+    var gif: some View {
+        ZStack {
+            if let local {
+                AnimatedGifView(url: local)
+            } else if let t = a.thumb, let img = UIImage(data: t) {
+                Image(uiImage: img).resizable().scaledToFill().blur(radius: 6)
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+            if local == nil {
+                if busy { ProgressView().controlSize(.large).padding(14).glassEffect(.regular, in: .circle) }
+                else {
+                    Text("GIF").font(Theme.plex("SemiBold", 14)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8).glassEffect(.regular, in: .capsule)
+                }
+            }
+        }
+        .frame(width: 240, height: 240 / aspect)
+        .clipShape(.rect(cornerRadius: 15))
+        .contentShape(.rect)
+        .onTapGesture { openOrDownload { viewer = $0 } }
+        .accessibilityLabel("صورة متحركة")
+    }
+
     var file: some View {
         HStack(spacing: 10) {
             ZStack {
@@ -95,7 +166,7 @@ struct AttachmentContent: View {
                     .font(Theme.plex("Regular", 12)).opacity(0.75)
             }
         }
-        .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
+        .foregroundStyle(message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary))
         .padding(6)
         .frame(maxWidth: 250, alignment: .leading)
         .contentShape(.rect)
@@ -140,14 +211,18 @@ struct VoiceNoteView: View {
                         GeometryReader { g in Rectangle().frame(width: g.size.width * progress) }
                     }
             }
-            .frame(width: 130, height: 26)
+            .frame(width: 116, height: 26)
             .environment(\.layoutDirection, .leftToRight)
             Text(CallView.duration(a.duration ?? 0)).font(Theme.plex("Medium", 12)).monospacedDigit()
                 .lineLimit(1).fixedSize()
+                .frame(minWidth: 32)
         }
-        .frame(width: 196, alignment: .leading)   // fixed like iMessage (≈210 pt with the bubble padding); never full width
-        .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
-        .padding(.horizontal, 4)
+        // 2.8: 36 + 8 + 116 + 8 + 32 = 200 fits inside the box, so the time keeps real inner padding (2.7 overflowed 196
+        // and the time touched the bubble edge)
+        .frame(width: 200, alignment: .leading)
+        .padding(.leading, 4).padding(.trailing, 10)
+        .padding(.vertical, 2)
+        .foregroundStyle(message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary))
     }
 }
 
@@ -160,19 +235,19 @@ struct LocationBubble: View {
         VStack(alignment: .leading, spacing: 6) {
             // 2.7: a fixed box that the snapshot fills, then clipped, so the map can never poke out of the bubble
             Color.clear
-                .frame(width: 232, height: 146)
+                .frame(width: 240, height: 150)
                 .overlay {
                     if let snap { Image(uiImage: snap).resizable().scaledToFill() }
                     else { Rectangle().fill(.quaternary).overlay(ProgressView()) }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
             Label(a.place ?? "الموقع", systemImage: "mappin.and.ellipse")
                 .font(Theme.plex("Medium", 13)).lineLimit(2)
-                .frame(width: 232, alignment: .leading)
-                .padding(.horizontal, 4).padding(.bottom, 4)
+                .frame(width: 224, alignment: .leading)
+                .padding(.horizontal, 8).padding(.bottom, 4)
         }
-        .padding(4)
-        .frame(width: 240)
+        // 2.8: every child is exactly 240 wide; the bubble adds one uniform 3 pt border (BubbleRow), nothing else pads.
+        .fixedSize()
         .contentShape(.rect)
         .onTapGesture { showMap = true }
         .fullScreenCover(isPresented: $showMap) {
@@ -188,6 +263,7 @@ struct LocationBubble: View {
 struct MediaViewer: View {
     let url: URL
     let isVideo: Bool
+    var allowExport = true          // 2.8: restricted chats can't save or share
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
@@ -218,10 +294,12 @@ struct MediaViewer: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("إغلاق", systemImage: "xmark") { dismiss() } }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button("حفظ في الصور", systemImage: "square.and.arrow.down") { save() }
-                    Spacer()
-                    ShareLink(item: url)
+                if allowExport {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button("حفظ في الصور", systemImage: "square.and.arrow.down") { save() }
+                        Spacer()
+                        ShareLink(item: url)
+                    }
                 }
             }
             .environment(\.colorScheme, .dark)
@@ -263,5 +341,37 @@ struct CameraPicker: UIViewControllerRepresentable {
             parent.dismiss()
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
+    }
+}
+
+/// Looping, muted animated GIF (ImageIO frames into a UIImageView; no libraries).
+struct AnimatedGifView: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> UIImageView {
+        let v = UIImageView()
+        v.contentMode = .scaleAspectFill
+        v.clipsToBounds = true
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        v.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        v.image = Self.animated(url)
+        return v
+    }
+    func updateUIView(_ v: UIImageView, context: Context) {}
+
+    static func animated(_ url: URL) -> UIImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let n = min(CGImageSourceGetCount(src), 300)
+        var frames: [UIImage] = []
+        var total = 0.0
+        for i in 0..<n {
+            guard let cg = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+            let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            let d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+            total += d < 0.02 ? 0.1 : d
+            frames.append(UIImage(cgImage: cg))
+        }
+        if frames.count <= 1 { return frames.first }
+        return UIImage.animatedImage(with: frames, duration: total)
     }
 }

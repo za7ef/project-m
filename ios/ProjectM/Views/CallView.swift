@@ -6,7 +6,20 @@ struct CallView: View {
     @Environment(AppModel.self) private var model
     let call: ActiveCall
 
+    /// 2.8: video layout whenever a camera is involved (a video call, or a voice call where either side turned one on).
+    var isVideo: Bool { call.video || call.cameraOn || (call.remoteCamera && call.remoteSharing) }
+
     var body: some View {
+        if isVideo {
+            VideoCallStage(call: call)
+                .environment(\.colorScheme, .dark)
+                .transition(.opacity)
+        } else {
+            voice
+        }
+    }
+
+    var voice: some View {
         ZStack {
             LinearGradient(colors: Theme.avatarGradients[abs(call.peer.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Theme.avatarGradients.count]
                 .map { $0.opacity(0.55) } + [.black], startPoint: .top, endPoint: .bottom)
@@ -30,7 +43,7 @@ struct CallView: View {
             .padding(.horizontal, 24)
         }
         .overlay(alignment: .top) {
-            if call.remoteSharing && model.screenViewerHidden {
+            if call.remoteSharing && !call.remoteCamera && model.screenViewerHidden {
                 Button { model.screenViewerHidden = false } label: {
                     Label("عرض شاشة \(model.displayName(call.peer))", systemImage: "rectangle.on.rectangle")
                         .font(Theme.plex("Medium", 14)).padding(.horizontal, 16).padding(.vertical, 10)
@@ -41,7 +54,7 @@ struct CallView: View {
             }
         }
         .overlay {
-            if call.remoteSharing && !model.screenViewerHidden, let layer = model.screenReceiver?.layer {
+            if call.remoteSharing && !call.remoteCamera && !model.screenViewerHidden, let layer = model.screenReceiver?.layer {
                 RemoteScreenView(call: call, layer: layer).transition(.opacity)
             }
         }
@@ -53,7 +66,7 @@ struct CallView: View {
     @ViewBuilder var status: some View {
         switch call.phase {
         case .calling: Text(call.peerRinging ? "يرن…" : "جارٍ الاتصال…")
-        case .incoming: Text("مكالمة صوتية واردة")
+        case .incoming: Text(call.video ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة")
         case .connecting: Text("جارٍ التوصيل…")
         case .active:
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -78,13 +91,14 @@ struct CallView: View {
             }
         } else {
             VStack(spacing: 28) {
-                GlassEffectContainer(spacing: 24) {
-                    HStack(spacing: 24) {
+                GlassEffectContainer(spacing: 14) {
+                    HStack(spacing: 14) {
                         RoundButton(icon: call.muted ? "mic.slash.fill" : "mic.fill", title: "كتم", on: call.muted) {
                             model.setMuted(!call.muted, fromSystem: false)
                         }
                         RoundButton(icon: "speaker.wave.3.fill", title: "مكبر الصوت", on: call.speaker) { model.toggleSpeaker() }
-                        // 2.6: screen share (camera video comes later)
+                        // 2.8: voice → video
+                        RoundButton(icon: "video.fill", title: "فيديو", disabled: call.phase != .active) { model.startCamera() }
                         ScreenShareButton(call: call)
                     }
                 }

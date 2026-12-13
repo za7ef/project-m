@@ -210,7 +210,8 @@ struct CameraCaptureView: View {
     }
 
     var camera: some View {
-        ZStack {
+        let inset = ScreenInsets.current
+        return ZStack {
             if engine.denied {
                 ContentUnavailableView("لا يمكن الوصول إلى الكاميرا", systemImage: "camera.fill",
                                        description: Text("اسمح بالوصول إلى الكاميرا من «الإعدادات»، أو اختر من الصور."))
@@ -219,7 +220,7 @@ struct CameraCaptureView: View {
             }
             VStack {
                 HStack {
-                    circleButton("xmark", label: "إغلاق") { dismiss() }
+                    circleButton(engine.flash ? "bolt.fill" : "bolt.slash", label: "الفلاش") { engine.flash.toggle() }
                     Spacer()
                     if engine.recording, let start = engine.recordStart {
                         TimelineView(.periodic(from: start, by: 1)) { ctx in
@@ -230,9 +231,10 @@ struct CameraCaptureView: View {
                         }
                     }
                     Spacer()
-                    circleButton(engine.flash ? "bolt.fill" : "bolt.slash", label: "الفلاش") { engine.flash.toggle() }
+                    circleButton("xmark", label: "إغلاق") { dismiss() }
                 }
-                .padding(.horizontal, 16).padding(.top, 8)
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(.horizontal, 16).padding(.top, inset.top + 8)
                 Spacer()
                 Text("اضغط للصورة، واضغط مطولًا للفيديو")
                     .font(Theme.plex("Regular", 13)).foregroundStyle(.white.opacity(0.85))
@@ -255,8 +257,9 @@ struct CameraCaptureView: View {
                     circleButton("arrow.triangle.2.circlepath.camera", label: "تبديل الكاميرا") { engine.flip() }
                         .opacity(engine.recording ? 0 : 1)
                 }
-                .padding(.horizontal, 28).padding(.bottom, 24)
+                .padding(.horizontal, 28).padding(.bottom, max(inset.bottom, 12) + 16)
             }
+            .ignoresSafeArea()
             if loading { ProgressView().controlSize(.large) }
         }
         .environment(\.layoutDirection, .leftToRight)
