@@ -35,6 +35,10 @@ struct ChatView: View {
     @State private var showGroupInfo = false
     @State private var showListInfo = false
     @State private var showGames = false      // 2.7
+    @State private var pinnedOnce = false     // 2.7 open-at-bottom
+    @State private var scrollPos = ScrollPosition(edge: .bottom)
+    @State private var settling = true
+    @State private var atBottom = true
     @State private var editingPick: EditorItem?   // 2.7: a single picked photo/video opens the editor
     var gid: String? { ChatID.gid(peer) }
     var listId: String? { ChatID.listId(peer) }
@@ -79,27 +83,63 @@ struct ChatView: View {
     // MARK: body parts (split up to keep the type checker fast)
 
     var messageScroller: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                messageStack
+        ScrollView {
+            messageStack
+        }
+        // short chats fill from the top (alignment only matters when the content is shorter than the screen)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollPosition($scrollPos)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .all)   // soft fade under the header and the composer
+        // 2.7: messages load after the view appears, so pinning waits for real content. The list stays hidden
+        // until the first pin (or briefly, for an empty chat), so the chat never shows at the top first.
+        .opacity(pinnedOnce ? 1 : 0)
+        .onScrollGeometryChange(for: ScrollMetrics.self) { g in
+            ScrollMetrics(content: g.contentSize.height, container: g.containerSize.height,
+                          nearBottom: g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 120)
+        } action: { _, m in
+            atBottom = m.nearBottom
+            guard !conversation.messages.isEmpty, m.content > 0 else { return }
+            // until settled (and later while the reader is at the bottom), any height change re-pins instantly:
+            // LazyVStack estimates, images, map snapshots and voice bubbles all change heights after layout
+            if settling || atBottom || !pinnedOnce { jumpToBottom() }
+            if !pinnedOnce {
+                Task { @MainActor in
+                    await Task.yield()
+                    jumpToBottom()
+                    pinnedOnce = true
+                    try? await Task.sleep(for: .milliseconds(1200))
+                    settling = false
+                }
             }
-            // short chats fill from the top; long chats open at the newest message and follow new content and the keyboard
-            .defaultScrollAnchor(.top, for: .alignment)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: .all)   // soft fade under the header and the composer
-            .onChange(of: conversation.messages.count) { scrollToLast(proxy) }
-            .onChange(of: focused) { _, f in
-                guard f else { return }
-                Task { try? await Task.sleep(for: .milliseconds(300)); scrollToLast(proxy) }
+        }
+        .task {
+            // empty chat: nothing to pin, just show it
+            try? await Task.sleep(for: .milliseconds(400))
+            if conversation.messages.isEmpty { pinnedOnce = true; settling = false }
+        }
+        .onChange(of: conversation.messages.count) { old, new in
+            guard new > old, pinnedOnce else { return }
+            let mine = conversation.messages.last?.outgoing ?? false
+            if settling { jumpToBottom() }
+            else if atBottom || mine { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
+        }
+        .onChange(of: focused) { _, f in
+            guard f else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                if atBottom { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
             }
         }
     }
 
-    func scrollToLast(_ proxy: ScrollViewProxy) {
-        guard let id = conversation.messages.last?.id else { return }
-        withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) }
+    /// Instant, no animation. `scrollTo(edge:)` uses the real content end, so it works with lazy rows
+    /// (scrollTo(id:) landed short on estimated heights). A short chat has nowhere to scroll, so it stays at the top.
+    func jumpToBottom() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { scrollPos.scrollTo(edge: .bottom) }
     }
 
     var messageStack: some View {
@@ -859,3 +899,9 @@ struct AttachmentPickers: ViewModifier {
     }
 }
 
+/// 2.7: what the chat scroller watches to stay pinned at the newest message.
+struct ScrollMetrics: Equatable {
+    var content: CGFloat
+    var container: CGFloat
+    var nearBottom: Bool
+}
