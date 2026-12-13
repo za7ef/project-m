@@ -287,6 +287,12 @@ struct PrivacySettingsView: View {
                 Toggle("إشعارات القراءة", isOn: $m.settings.readReceipts)
             } footer: { Text("عند إيقافها لا تُرسل إشعارات قراءتك، ولا ترى إشعارات قراءة الآخرين. لا تؤثّر على المجموعات للمرسل نفسه.") }
             Section {
+                Picker("آخر ظهور والاتصال", selection: Binding(get: { m.settings.presenceHidden }, set: { m.settings.presenceHidden = $0; model.sendPresenceConfig() })) {
+                    Text("جهات الاتصال").tag(false)
+                    Text("لا أحد").tag(true)
+                }
+            } footer: { Text("إذا اخترت «لا أحد» فلن ترى آخر ظهور واتصال الآخرين أيضًا. «يكتب…» يتبع إعداد مؤشر الكتابة.") }
+            Section {
                 Toggle("مؤشر الكتابة", isOn: $m.settings.typingIndicator)
             } footer: { Text("عند إيقافه لا يُرسل «يكتب…» ولا يظهر من الآخرين.") }
             Section {
@@ -327,6 +333,10 @@ struct ChatsSettingsView: View {
             Section {
                 Toggle("الإرسال بزر الإدخال", isOn: $m.settings.enterToSend)
             } footer: { Text("زر الإدخال في لوحة المفاتيح يرسل الرسالة بدل سطر جديد.") }
+            Section {
+                Toggle("حفظ الوسائط الواردة في الصور", isOn: $m.settings.saveToPhotos)
+                Toggle("أصوات الإرسال والاستلام", isOn: $m.settings.chatSounds)
+            } footer: { Text("الإعداد الافتراضي لكل المحادثات، ويمكن تغييره لكل محادثة من معلومات جهة الاتصال. لا يُحفظ شيء من الدردشات المقيّدة.") }
             Section("التنزيل التلقائي") {
                 autoRow("الصور", $m.settings.autoPhoto)
                 autoRow("الرسائل الصوتية", $m.settings.autoVoice)

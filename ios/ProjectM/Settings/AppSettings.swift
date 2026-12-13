@@ -85,6 +85,10 @@ struct AppSettings: Codable, Equatable {
     var autoVoice: AutoDownload = .always
     var autoVideo: AutoDownload = .wifi
     var autoFile: AutoDownload = .wifi
+    // 2.8
+    var presenceHidden = false               // «آخر ظهور والاتصال»: لا أحد (reciprocal)
+    var saveToPhotos = false                 // default for «حفظ في الصور»
+    var chatSounds = true                    // «أصوات الإرسال والاستلام»
 
     static let presets: [(String, RGBA)] = [("أزرق", .blue), ("أخضر", .green), ("بنفسجي", .purple), ("برتقالي", .orange), ("وردي", .pink), ("جرافيت", .graphite)]
 
@@ -112,6 +116,9 @@ struct AppSettings: Codable, Equatable {
         autoVoice = (try? c.decode(AutoDownload.self, forKey: .autoVoice)) ?? d.autoVoice
         autoVideo = (try? c.decode(AutoDownload.self, forKey: .autoVideo)) ?? d.autoVideo
         autoFile = (try? c.decode(AutoDownload.self, forKey: .autoFile)) ?? d.autoFile
+        presenceHidden = (try? c.decode(Bool.self, forKey: .presenceHidden)) ?? false
+        saveToPhotos = (try? c.decode(Bool.self, forKey: .saveToPhotos)) ?? false
+        chatSounds = (try? c.decode(Bool.self, forKey: .chatSounds)) ?? true
     }
 
     func receivedFill(_ scheme: ColorScheme) -> Color {
@@ -125,6 +132,7 @@ struct AppSettings: Codable, Equatable {
 extension LocalStore {
     static var settingsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("settings.json") }
     static var groupsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("groups.json") }
+    static var stickersURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("stickers.json") }
     static var listsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("lists.json") }
 
     static func loadJSON<T: Decodable>(_ type: T.Type, _ url: URL) -> T? {
@@ -138,6 +146,6 @@ extension LocalStore {
         var rv = URLResourceValues(); rv.isExcludedFromBackup = true; try? u.setResourceValues(rv)
     }
     static func wipeExtras() {
-        for u in [settingsURL, groupsURL, listsURL, statusesURL] { try? FileManager.default.removeItem(at: u) }
+        for u in [settingsURL, groupsURL, listsURL, statusesURL, stickersURL] { try? FileManager.default.removeItem(at: u) }
     }
 }
