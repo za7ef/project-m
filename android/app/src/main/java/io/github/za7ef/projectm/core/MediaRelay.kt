@@ -1,0 +1,92 @@
+// Copyright © 2026 za7ef
+// UDP link to the Project M media relay (iOS MediaRelay.swift), java.net only.
+package io.github.za7ef.projectm.core
+
+import io.github.za7ef.projectm.crypto.CallCrypto
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class MediaRelay(private val host: String, private val port: Int, callId: ByteArray, private val side: Int, expiry: Long,
+                 ticket: ByteArray, secret: ByteArray) {
+    companion object { const val HELLO = 0; const val OPUS = 1; const val VIDEO = 2; const val VIDEO_CTL = 3 }
+
+    private val header = CallCrypto.header(callId, side, expiry, ticket)
+    private val sendKey = CallCrypto.key(secret, callId, side)
+    private val recvKey = CallCrypto.key(secret, callId, 1 - side)
+    private val sendQ = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "pm.relay.send").apply { priority = Thread.MAX_PRIORITY } }
+    @Volatile private var socket: DatagramSocket? = null
+    @Volatile private var addr: InetAddress? = null
+    private var seq = 0L                       // send queue only
+    private var lastSeq = 0L; private var lastAudioSeq = 0L; private var window = 0L   // receive thread only
+    @Volatile private var running = false
+    /** Called on the receive thread for every authentic packet from the other side. */
+    @Volatile var onPacket: ((kind: Int, seq: Long, data: ByteArray) -> Unit)? = null
+
+    fun start() {
+        running = true
+        sendQ.execute {
+            runCatching {
+                addr = InetAddress.getByName(host)
+                socket = DatagramSocket().also { it.trafficClass = 0xB8 }   // EF: interactive voice
+            }
+        }
+        // keepalive: registers our address with the relay and keeps the NAT mapping open
+        sendQ.scheduleWithFixedDelay({ send(HELLO, ByteArray(0)) }, 0, 1, TimeUnit.SECONDS)
+        Thread({ receive() }, "pm.relay.recv").apply { priority = Thread.MAX_PRIORITY; isDaemon = true }.start()
+    }
+
+    fun send(kind: Int, data: ByteArray) = sendBatch(kind, listOf(data))
+
+    /** Several packets at once (a video frame's fragments), sealed in order. */
+    fun sendBatch(kind: Int, parts: List<ByteArray>) {
+        if (!running) return
+        runCatching {
+            sendQ.execute {
+                val s = socket ?: return@execute; val a = addr ?: return@execute
+                for (d in parts) {
+                    seq++
+                    val pkt = runCatching { CallCrypto.seal(sendKey, side, seq, header, kind, d) }.getOrNull() ?: continue
+                    runCatching { s.send(DatagramPacket(pkt, pkt.size, a, port)) }
+                }
+            }
+        }
+    }
+
+    private fun receive() {
+        val buf = ByteArray(2048)
+        while (running) {
+            val s = socket
+            if (s == null) { Thread.sleep(20); continue }
+            val p = DatagramPacket(buf, buf.size)
+            try { s.receive(p) } catch (e: Exception) { if (!running) return else { Thread.sleep(20); continue } }
+            if (p.length <= CallCrypto.HEADER) continue
+            val o = runCatching { CallCrypto.open(recvKey, buf, p.length) }.getOrNull() ?: continue
+            if (o.side != 1 - side || o.kind > VIDEO_CTL || !accept(o.seq)) continue
+            if (o.kind == OPUS) { if (o.seq <= lastAudioSeq) continue; lastAudioSeq = o.seq }   // audio: late = dropped
+            runCatching { onPacket?.invoke(o.kind, o.seq, o.data) }
+        }
+    }
+
+    /** Anti-replay with reordering: newer than anything seen, or within the last 64 and not seen before. */
+    private fun accept(seq: Long): Boolean {
+        if (seq > lastSeq) {
+            val shift = seq - lastSeq
+            window = if (shift >= 64) 1L else (window shl shift.toInt()) or 1L
+            lastSeq = seq
+            return true
+        }
+        val back = lastSeq - seq
+        if (back >= 64 || window and (1L shl back.toInt()) != 0L) return false
+        window = window or (1L shl back.toInt())
+        return true
+    }
+
+    fun stop() {
+        running = false
+        runCatching { socket?.close() }
+        sendQ.shutdownNow()
+    }
+}

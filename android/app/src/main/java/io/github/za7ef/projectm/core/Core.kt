@@ -55,6 +55,14 @@ class Core(private val context: Context) {
     val lists = MutableStateFlow<Map<String, BroadcastList>>(emptyMap())
     /** 2.5 «التحديثات»: 24-hour statuses (this phone only, never in the backup) */
     val statuses = MutableStateFlow<List<StatusItem>>(emptyList())
+    /** 2.0 calls + 2.6 screen share */
+    val calls by lazy {
+        Calls(context, scope, signalOut = { peer, p -> encryptAndSend(peer, p) },
+            ticket = { peer, id, side -> (api ?: throw ApiException("unauthorized", 401)).request("POST", "v1/call/ticket",
+                buildJsonObject { put("peer", peer); put("callId", id); put("side", side) }) },
+            isContact = { isContact(it) },
+            logChanged = { store.write("calls.json", CallRecord.listTo(calls.log.value)); scheduleBackup() })
+    }
     /** chat currently on screen: no notification, read receipts sent at once */
     @Volatile var activePeer: String? = null
 
@@ -88,6 +96,7 @@ class Core(private val context: Context) {
             groups.value = GroupInfo.mapFrom(store.readObject("groups.json"))
             lists.value = BroadcastList.mapFrom(store.readObject("lists.json"))
             statuses.value = StatusItem.listFrom(runCatching { store.read("statuses.json") }.getOrNull())
+            calls.log.value = CallRecord.listFrom(runCatching { store.read("calls.json") }.getOrNull())
             me.value = s.username
             signedIn.value = true
         }
@@ -244,7 +253,8 @@ class Core(private val context: Context) {
                 s.groupKeys = GroupSecrets.mapFrom(b.extra["groupKeys"])
                 restoredGroups = GroupInfo.mapFrom(b.extra["groups"])
                 restoredLists = BroadcastList.mapFrom(b.extra["lists"])
-                s.backupExtra = JsonObject(b.extra - setOf("groups", "groupKeys", "lists"))
+                b.extra["calls"]?.let { e -> calls.log.value = CallRecord.listFrom(e); store.write("calls.json", CallRecord.listTo(calls.log.value)) }
+                s.backupExtra = JsonObject(b.extra - setOf("groups", "groupKeys", "lists", "calls"))
                 b.myProfile?.let { prof[user] = it }
             }
             // fresh prekeys with ids that cannot collide with the old ones (same rule as iOS)
@@ -290,7 +300,7 @@ class Core(private val context: Context) {
         MediaFiles.wipe(context)
         secrets = null; api = null
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
-        groups.value = emptyMap(); lists.value = emptyMap(); statuses.value = emptyList()
+        groups.value = emptyMap(); lists.value = emptyMap(); statuses.value = emptyList(); calls.reset()
         me.value = null; contactsLoaded = false; contactsKnown = false
         signedIn.value = false
     }
@@ -315,7 +325,8 @@ class Core(private val context: Context) {
     private fun makeBackup(): BackupPayload? {
         val s = secrets ?: return null
         val extra = JsonObject(s.backupExtra + mapOf("groups" to GroupInfo.mapTo(groups.value),
-            "groupKeys" to GroupSecrets.mapTo(s.groupKeys), "lists" to BroadcastList.mapTo(lists.value)))
+            "groupKeys" to GroupSecrets.mapTo(s.groupKeys), "lists" to BroadcastList.mapTo(lists.value),
+            "calls" to CallRecord.listTo(calls.log.value)))
         return BackupPayload(chats.value, s.sessions, s.trusted, s.signedPreKeys, s.oneTimePreKeys, s.profileKey,
             s.peerProfileKeys, profiles.value[s.username], extra)
     }
@@ -714,13 +725,7 @@ class Core(private val context: Context) {
                     for (l in lists.value.keys) markReadBy(peer, ids, ChatID.list(l))   // a broadcast-list message
                 }
             }
-            "call" -> {
-                // calls arrive in a later Android phase; an invite still leaves a trace so nothing is silently lost
-                if (gid == null && p["op"]?.jsonPrimitive?.contentOrNull == "invite") {
-                    appendSystem(peer, "مكالمة فائتة (المكالمات قادمة في نسخة أندرويد قريبة).", date)
-                    notifier?.invoke(peer, displayName(peer), "مكالمة فائتة")
-                }
-            }
+            "call" -> if (gid == null) { val pp = p; scope.launch(Dispatchers.Main) { calls.handleSignal(pp, peer) } }
             "status", "statusSeen", "statusDelete" -> if (gid == null) runCatching { handleStatusPayload(kind, p, peer, date) }
             else -> {}   // sync, game…: later phases
         }

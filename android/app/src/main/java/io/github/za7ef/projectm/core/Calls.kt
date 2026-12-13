@@ -1,0 +1,329 @@
+// Copyright © 2026 za7ef
+// 1:1 voice calls + 2.6 screen share (iOS AppModel+Calls.swift). Signaling ("call" payloads) travels inside the PM1
+// session, so the server only sees encrypted messages. Media goes through the UDP relay, sealed with a per-call key.
+package io.github.za7ef.projectm.core
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.media.projection.MediaProjection
+import android.os.VibrationEffect
+import android.os.Vibrator
+import io.github.za7ef.projectm.crypto.Prim
+import io.github.za7ef.projectm.crypto.toHex
+import io.github.za7ef.projectm.data.SwiftJson
+import io.github.za7ef.projectm.data.SwiftJson.bool
+import io.github.za7ef.projectm.data.SwiftJson.str
+import io.github.za7ef.projectm.net.ApiException
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.*
+
+enum class CallOutcome(val label: String) {
+    completed("مكالمة"), missed("فائتة"), declined("مرفوضة"), busy("مشغول"), noAnswer("لم يُرَد"), cancelled("ملغاة"), failed("تعذّر الاتصال")
+}
+
+/** iOS CallRecord (Swift Codable: every non-optional key is written). */
+data class CallRecord(val id: String, val peer: String, val outgoing: Boolean, val video: Boolean = false, val date: Long,
+                      val duration: Double = 0.0, val outcome: CallOutcome, val seen: Boolean? = null) {
+    fun toJson() = buildJsonObject {
+        put("id", id); put("peer", peer); put("outgoing", outgoing); put("video", video); put("date", SwiftJson.date(date))
+        put("duration", duration); put("outcome", outcome.name); seen?.let { put("seen", it) }
+    }
+    companion object {
+        fun from(o: JsonObject): CallRecord? = runCatching {
+            CallRecord(o.str("id")!!, o.str("peer")!!, o.bool("outgoing") ?: false, o.bool("video") ?: false, SwiftJson.date(o["date"]),
+                (o["duration"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, CallOutcome.valueOf(o.str("outcome")!!), o.bool("seen"))
+        }.getOrNull()
+        fun listFrom(e: JsonElement?) = (e as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::from) } ?: emptyList()
+        fun listTo(l: List<CallRecord>) = JsonArray(l.map { it.toJson() })
+    }
+}
+
+enum class CallPhase { calling, incoming, connecting, active, ended }
+
+/** What the call screen shows. */
+data class CallState(val peer: String, val outgoing: Boolean, val phase: CallPhase, val connectedAt: Long? = null,
+                     val muted: Boolean = false, val speaker: Boolean = false, val peerRinging: Boolean = false,
+                     val endedReason: String? = null, val sharing: Boolean = false, val remoteSharing: Boolean = false,
+                     val remoteRotation: Int = 1, val remoteSize: Pair<Int, Int>? = null)
+
+class Calls(private val ctx: Context, private val scope: CoroutineScope,
+            private val signalOut: suspend (String, JsonObject) -> Unit,
+            private val ticket: suspend (peer: String, callId: String, side: Int) -> JsonObject,
+            private val isContact: (String) -> Boolean,
+            private val logChanged: () -> Unit) {
+    companion object {
+        const val RING_TIMEOUT_MS = 45_000L
+        const val CONNECT_TIMEOUT_MS = 20_000L
+    }
+
+    private class Active(val callId: ByteArray, val peer: String, val outgoing: Boolean, val secret: ByteArray) {
+        val idHex: String = callId.toHex()
+    }
+
+    val state = MutableStateFlow<CallState?>(null)
+    val log = MutableStateFlow<List<CallRecord>>(emptyList())
+    /** speaking level 0…1 (own mic) */
+    val level = MutableStateFlow(0f)
+    /** set by the UI: shows an incoming-call notification when the app is in the background */
+    var ringNotifier: ((peer: String?) -> Unit)? = null
+    /** set by the UI: starts/stops the foreground call service (microphone) */
+    var serviceControl: ((Boolean) -> Unit)? = null
+
+    private var cur: Active? = null
+    private var timer: Job? = null
+    private var relay: MediaRelay? = null
+    private var audio: CallAudio? = null
+    private var rx: ScreenReceiver? = null
+    private var tx: ScreenSender? = null
+    @Volatile private var mediaConnected = false
+    private var ringtone: Ringtone? = null
+
+    private fun update(f: (CallState) -> CallState) { state.value?.let { state.value = f(it) } }
+
+    private suspend fun signal(c: Active, op: String, extra: JsonObject? = null) {
+        val p = buildJsonObject {
+            put("kind", "call"); put("op", op); put("id", c.idHex); put("ts", System.currentTimeMillis()); put("v", 1)
+            extra?.forEach { (k, v) -> put(k, v) }
+        }
+        runCatching { signalOut(c.peer, p) }
+    }
+
+    private fun arm(ms: Long, fire: suspend () -> Unit) {
+        timer?.cancel()
+        timer = scope.launch { delay(ms); fire() }
+    }
+
+    // MARK: outgoing
+
+    fun start(peer: String): String? {
+        if (cur != null) return "هناك مكالمة جارية."
+        if (!isContact(peer)) return "المكالمات لجهات الاتصال فقط."
+        val c = Active(Prim.random(16), peer, true, Prim.random(32))
+        cur = c
+        state.value = CallState(peer, true, CallPhase.calling)
+        serviceControl?.invoke(true)
+        scope.launch {
+            try {
+                openRelay(c, 0)
+                signal(c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", "audio") })
+            } catch (e: Exception) {
+                finish(CallOutcome.failed, (e as? ApiException)?.arabic ?: "تعذّر بدء المكالمة"); return@launch
+            }
+            arm(RING_TIMEOUT_MS) {
+                if (cur === c && state.value?.phase == CallPhase.calling) { signal(c, "cancel"); finish(CallOutcome.noAnswer, "لم يُرَد") }
+            }
+        }
+        return null
+    }
+
+    private suspend fun openRelay(c: Active, side: Int) {
+        val j = ticket(c.peer, c.idHex, side)
+        val host = j["host"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
+        val port = j["port"]?.jsonPrimitive?.intOrNull ?: throw ApiException("bad_response", 200)
+        val expiry = j["expiry"]?.jsonPrimitive?.longOrNull ?: throw ApiException("bad_response", 200)
+        val tk = j["ticket"]?.jsonPrimitive?.contentOrNull?.let { Prim.unb64(it) } ?: throw ApiException("bad_response", 200)
+        val r = MediaRelay(host, port, c.callId, side, expiry, tk, c.secret)
+        val receiver = ScreenReceiver().apply {
+            sendCtl = { d -> r.send(MediaRelay.VIDEO_CTL, d) }
+            onActive = { on -> if (cur === c) update { it.copy(remoteSharing = on) } }
+            onRotation = { rot -> if (cur === c) update { it.copy(remoteRotation = rot) } }
+            onSize = { w, h -> if (cur === c) update { it.copy(remoteSize = w to h) } }
+        }
+        val sender = ScreenSender(ctx, r).apply { onState = { on -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(sharing = on) } } } }
+        rx = receiver; tx = sender
+        r.onPacket = { kind, _, data ->
+            when (kind) {
+                MediaRelay.OPUS -> audio?.play(data)
+                MediaRelay.VIDEO -> receiver.fragment(data)
+                MediaRelay.VIDEO_CTL -> {
+                    // PLI and reports are for our sender; start/stop are about the other side's stream
+                    val op = data.firstOrNull()?.toInt()
+                    if (op == ScreenWire.PLI || op == ScreenWire.REPORT) sender.control(data) else receiver.control(data)
+                }
+                MediaRelay.HELLO -> receiver.tick()
+            }
+            if (!mediaConnected) { mediaConnected = true; scope.launch(Dispatchers.Main) { mediaArrived(c) } }
+        }
+        mediaConnected = false
+        r.start()
+        relay = r
+    }
+
+    // MARK: incoming signaling (from Core.apply, main-safe)
+
+    fun handleSignal(p: JsonObject, peer: String) {
+        val op = p.str("op") ?: return
+        val idHex = p.str("id")?.lowercase() ?: return
+        if (idHex.length != 32) return
+        val ts = (p["ts"] as? JsonPrimitive)?.longOrNull ?: 0L
+        val c = cur?.takeIf { it.peer == peer && it.idHex == idHex }
+        when (op) {
+            "invite" -> {
+                val secret = p.str("secret")?.let { runCatching { Prim.unb64(it) }.getOrNull() } ?: return
+                val cid = runCatching { ByteArray(16) { i -> idHex.substring(2 * i, 2 * i + 2).toInt(16).toByte() } }.getOrNull() ?: return
+                if (secret.size != 32) return
+                // signaling is stored while offline: an old invite is only a missed call
+                if (System.currentTimeMillis() - ts > RING_TIMEOUT_MS || !isContact(peer)) {
+                    logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed)); return
+                }
+                if (cur != null) {
+                    val busy = Active(cid, peer, false, secret)
+                    scope.launch { signal(busy, "busy") }
+                    logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed)); return
+                }
+                val a = Active(cid, peer, false, secret)
+                cur = a
+                state.value = CallState(peer, false, CallPhase.incoming)
+                ring(true)
+                ringNotifier?.invoke(peer)
+                scope.launch { signal(a, "ringing") }
+                arm(RING_TIMEOUT_MS) { if (cur === a && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, "مكالمة فائتة") }
+            }
+            "ringing" -> if (c != null) update { it.copy(peerRinging = true) }
+            "accept" -> {
+                if (c == null || !c.outgoing || state.value?.phase != CallPhase.calling) return
+                update { it.copy(phase = CallPhase.connecting) }
+                startMedia()
+                if (mediaConnected) { mediaArrived(c); return }   // packets raced ahead of the accept message
+                arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, "تعذّر الاتصال") } }
+            }
+            "decline", "busy" -> if (c != null && c.outgoing)
+                finish(if (op == "busy") CallOutcome.busy else CallOutcome.declined, if (op == "busy") "الطرف الآخر في مكالمة" else "رُفضت المكالمة")
+            "cancel" -> {
+                if (c != null && !c.outgoing && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, "مكالمة فائتة")
+                else if (c == null && log.value.none { it.id == idHex }) logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed))
+            }
+            "end" -> if (c != null) finish(if (state.value?.connectedAt == null) CallOutcome.failed else CallOutcome.completed, "انتهت المكالمة")
+        }
+    }
+
+    // MARK: answering, hanging up
+
+    fun answer() {
+        val c = cur ?: return
+        if (c.outgoing || state.value?.phase != CallPhase.incoming) return
+        ring(false); ringNotifier?.invoke(null)
+        update { it.copy(phase = CallPhase.connecting) }
+        timer?.cancel()
+        serviceControl?.invoke(true)
+        scope.launch {
+            try {
+                openRelay(c, 1)
+                signal(c, "accept")
+                startMedia()
+            } catch (e: Exception) {
+                signal(c, "end"); finish(CallOutcome.failed, "تعذّر الاتصال"); return@launch
+            }
+            arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, "تعذّر الاتصال") } }
+        }
+    }
+
+    fun hangUp() {
+        val c = cur ?: run { state.value = null; return }
+        when (state.value?.phase) {
+            CallPhase.ended -> { state.value = null; return }
+            CallPhase.calling -> { scope.launch { signal(c, "cancel") }; finish(CallOutcome.cancelled, "أُلغيت المكالمة") }
+            CallPhase.incoming -> { scope.launch { signal(c, "decline") }; finish(CallOutcome.declined, "رُفضت المكالمة") }
+            else -> { scope.launch { signal(c, "end") }; finish(if (state.value?.connectedAt == null) CallOutcome.cancelled else CallOutcome.completed, "انتهت المكالمة") }
+        }
+    }
+
+    fun setMuted(on: Boolean) { audio?.muted = on; update { it.copy(muted = on) } }
+    fun toggleSpeaker() { val on = !(state.value?.speaker ?: false); CallAudio.setSpeaker(ctx, on); update { it.copy(speaker = on) } }
+
+    // MARK: media
+
+    private fun startMedia() {
+        val st = state.value ?: return
+        if ((st.phase != CallPhase.connecting && st.phase != CallPhase.active) || relay == null || audio != null) return
+        val r = relay ?: return
+        val a = CallAudio(ctx)
+        a.onEncoded = { pkt -> r.send(MediaRelay.OPUS, pkt) }
+        a.onLevel = { l -> level.value = l }
+        a.muted = st.muted
+        try {
+            a.start()
+            audio = a
+            CallAudio.setSpeaker(ctx, st.speaker)
+        } catch (e: Exception) {
+            runCatching { a.stop() }
+            cur?.let { c -> scope.launch { signal(c, "end") } }
+            finish(CallOutcome.failed, e.message ?: "تعذّر تشغيل الصوت")
+        }
+    }
+
+    private fun mediaArrived(c: Active) {
+        if (cur !== c || state.value?.phase != CallPhase.connecting) return
+        update { it.copy(phase = CallPhase.active, connectedAt = System.currentTimeMillis()) }
+        timer?.cancel()
+        vibrate(40)
+    }
+
+    /** Stops media, logs the call, shows the reason briefly, then closes the call screen. */
+    fun finish(outcome: CallOutcome, reason: String) {
+        val c = cur ?: return
+        val st = state.value ?: return
+        if (st.phase == CallPhase.ended) return
+        timer?.cancel(); timer = null
+        ring(false); ringNotifier?.invoke(null)
+        audio?.stop(); audio = null
+        tx?.close(); tx = null
+        rx?.close(); rx = null
+        relay?.stop(); relay = null
+        mediaConnected = false
+        level.value = 0f
+        serviceControl?.invoke(false)
+        val dur = st.connectedAt?.let { (System.currentTimeMillis() - it) / 1000.0 } ?: 0.0
+        logCall(CallRecord(c.idHex, c.peer, c.outgoing, date = System.currentTimeMillis() - (dur * 1000).toLong(), duration = dur, outcome = outcome))
+        state.value = st.copy(phase = CallPhase.ended, endedReason = reason, sharing = false, remoteSharing = false)
+        scope.launch {
+            delay(1500)
+            if (cur === c) { cur = null; state.value = null }
+        }
+    }
+
+    // MARK: screen share
+
+    fun setRemoteSurface(s: android.view.Surface?) { rx?.setSurface(s) }
+    val canShare get() = state.value?.phase == CallPhase.active && tx != null
+    fun startShare(p: MediaProjection): Boolean = tx?.start(p) ?: run { p.stop(); false }
+    fun stopShare() { tx?.stop() }
+
+    // MARK: ringing
+
+    private fun ring(on: Boolean) {
+        if (on) {
+            runCatching {
+                ringtone = RingtoneManager.getRingtone(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply {
+                    audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
+                    if (android.os.Build.VERSION.SDK_INT >= 28) isLooping = true
+                    play()
+                }
+            }
+            runCatching {
+                ctx.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 800, 1200), 0))
+            }
+        } else {
+            runCatching { ringtone?.stop() }; ringtone = null
+            runCatching { ctx.getSystemService(Vibrator::class.java)?.cancel() }
+        }
+    }
+
+    private fun vibrate(ms: Long) { runCatching { ctx.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(ms, 80)) } }
+
+    // MARK: log
+
+    fun logCall(r: CallRecord) {
+        if (log.value.any { it.id == r.id && it.outgoing == r.outgoing }) return
+        log.value = listOf(if (r.outgoing) r.copy(seen = true) else r) + log.value
+        logChanged()
+    }
+    val unseenMissed get() = log.value.takeWhile { it.seen != true }.count { it.outcome == CallOutcome.missed }
+    fun markSeen() { if (log.value.any { it.seen != true }) { log.value = log.value.map { it.copy(seen = true) }; logChanged() } }
+    fun clearLog() { log.value = emptyList(); logChanged() }
+    fun deleteCall(id: String) { log.value = log.value.filter { it.id != id }; logChanged() }
+    fun reset() { if (cur != null) hangUp(); log.value = emptyList() }
+}
