@@ -300,10 +300,11 @@ export class Store {
   contactsOf(me: string) {
     const q = (sql: string) => this.db.query(sql).all(me) as any[];
     return {
-      contacts: q("SELECT peer AS username, since FROM contacts WHERE owner = ? ORDER BY peer"),
+      // uid (2.3) is the immutable id: clients use it to follow handle changes
+      contacts: q("SELECT c.peer AS username, c.since, u.uid FROM contacts c JOIN users u ON u.username = c.peer WHERE c.owner = ? ORDER BY c.peer"),
       incoming: q("SELECT sender AS username, ts FROM requests WHERE recipient = ? AND ignored = 0 ORDER BY ts DESC"),
-      outgoing: q("SELECT recipient AS username, ts FROM requests WHERE sender = ? ORDER BY ts DESC"),
-      blocked: q("SELECT peer AS username FROM blocks WHERE owner = ? ORDER BY peer"),
+      outgoing: q("SELECT r.recipient AS username, r.ts, u.uid FROM requests r JOIN users u ON u.username = r.recipient WHERE r.sender = ? ORDER BY r.ts DESC"),
+      blocked: q("SELECT b.peer AS username, u.uid FROM blocks b JOIN users u ON u.username = b.peer WHERE b.owner = ? ORDER BY b.peer"),
     };
   }
 

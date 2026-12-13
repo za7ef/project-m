@@ -2,6 +2,10 @@
 // مصمَّم ليستوعب المراحل القادمة: نوع "relay" يمرّر إشارات WebRTC (المرحلة 2) ورسائل الألعاب (المرحلة 4) لحظياً دون تخزين.
 import { Store, type PreKey, type SignedPreKey } from "./db";
 import { makeTicket, startRelay, TICKET_TTL_S } from "./relay";
+import { Accounts, HANDLE_COOLDOWN_MS, LOGIN_RE } from "./accounts";
+import { BlobStore, MAX_BLOB, MAX_RECIPIENTS, USER_QUOTA } from "./blobs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 
 export const PROTOCOL_VERSION = 1;
 const USERNAME_RE = /^[a-z0-9_]{3,24}$/;
@@ -64,12 +68,19 @@ class RateLimiter {
 
 type WsData = { username: string };
 
-export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number }) {
+export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string }) {
   const store = new Store(opts.dbPath);
+  // 2.2 profiles: one encrypted blob per user, readable by the owner and accepted contacts only
+  store.db.exec("CREATE TABLE IF NOT EXISTS profiles (username TEXT PRIMARY KEY, blob BLOB NOT NULL, updated INTEGER NOT NULL)");
+  const MAX_PROFILE = 1_500_000;
+  const blobs = new BlobStore(store.db, opts.blobDir ??
+    (opts.dbPath === ":memory:" ? join(tmpdir(), "pm-blobs-" + crypto.randomUUID()) : join(dirname(opts.dbPath), "blobs")));
+  const accounts = new Accounts(store.db, store.secret());
+  const handleLimiter = new RateLimiter(60, 60_000);
   const sockets = new Map<string, Set<import("bun").ServerWebSocket<WsData>>>();
   const registerLimiter = new RateLimiter(opts.registerLimit ?? 10, 3600_000);
   const apiLimiter = new RateLimiter(300, 60_000);
-  const loginIpLimiter = new RateLimiter(20, 15 * 60_000);
+  const loginIpLimiter = new RateLimiter(opts.loginIpLimit ?? 20, 15 * 60_000);
   const loginUserLimiter = new RateLimiter(10, 15 * 60_000);
   const pepper = store.secret();
   const relaySecret = pepper + ":relay";
@@ -99,12 +110,12 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     return true;
   }
 
-  const purgeTimer = setInterval(() => store.purgeOlderThan(MESSAGE_TTL_MS), 3600_000);
+  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); }, 3600_000);
 
   const server = Bun.serve<WsData, {}>({
     port: opts.port,
     hostname: opts.hostname ?? "0.0.0.0",
-    maxRequestBodySize: MAX_BACKUP_B64 + 64 * 1024,
+    maxRequestBodySize: Math.max(MAX_BACKUP_B64, MAX_BLOB) + 64 * 1024,
     async fetch(req, srv) {
       const url = new URL(req.url);
       const ip = srv.requestIP(req)?.address ?? "?";
@@ -127,9 +138,12 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (!isId(b.registrationId) || !isB64(b.identityKey) || !validSpk(b.signedPreKey) || !validPreKeys(b.preKeys))
           return json({ error: "bad_keys" }, 400);
         if (b.auth !== undefined) {
-          // الإصدار 1.2+: اسم مستخدم وكلمة مرور
+          // الإصدار 1.2+: كلمة مرور. 2.3+: اسم دخول خاص (login) منفصل عن المعرّف العام (username)
           if (!validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
-          if (store.userExists(username)) return json({ error: "username_taken" }, 409);
+          const login = typeof b.login === "string" ? b.login.toLowerCase() : username;
+          if (!LOGIN_RE.test(login)) return json({ error: "bad_login" }, 400);
+          if (!accounts.handleAvailable(username)) return json({ error: "username_taken" }, 409);
+          if (accounts.loginTaken(login)) return json({ error: "login_taken" }, 409);
           const h = await hashAuth(b.auth.key);
           try {
             store.createUser(username, "", b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
@@ -137,37 +151,56 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             return json({ error: "username_taken" }, 409);
           }
           store.setAuth(username, h, b.auth.salt, b.auth.iterations, b.keyBlob);
-          return json({ ok: true, username, token: await startSession(username) });
+          accounts.setIdentity(username, login);
+          return json({ ok: true, username, uid: accounts.row(username)!.uid, token: await startSession(username) });
         }
         // الإصدار 1.0/1.1: رمز يولّده الجهاز، بلا كلمة مرور
         if (typeof b.token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(b.token))
           return json({ error: "bad_token" }, 400);
-        if (store.userExists(username)) return json({ error: "username_taken" }, 409);
+        if (!accounts.handleAvailable(username) || accounts.loginTaken(username)) return json({ error: "username_taken" }, 409);
         const th = await sha256Hex(b.token);
         store.createUser(username, th, b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
+        accounts.setIdentity(username, username);
         store.addSession(th, username);
         return json({ ok: true, username });
       }
 
-      const pm = /^\/v1\/login\/params\/([A-Za-z0-9_]{1,24})$/.exec(url.pathname);
-      if (pm && req.method === "GET") {
-        // لاسم غير موجود يُرجَع ملح ثابت مزيّف حتى لا تكشف هذه النقطة وجود الحسابات
-        const u = pm[1].toLowerCase();
-        const a = store.authOf(u);
+      // by LOGIN name (2.3). An unknown name gets a stable fake salt, so this never reveals whether an account exists.
+      const loginParams = (raw: string) => {
+        const u = raw.toLowerCase();
+        const acc = LOGIN_RE.test(u) ? accounts.byLogin(u) : null;
+        const a = acc ? store.authOf(acc.username) : null;
         if (a?.auth_hash) return json({ salt: a.kdf_salt, iterations: a.kdf_iter });
         const fake = new Bun.CryptoHasher("sha256", pepper).update("salt:" + u).digest().subarray(0, 16);
         return json({ salt: Buffer.from(fake).toString("base64"), iterations: 600_000 });
+      };
+      const pm = /^\/v1\/login\/params\/([A-Za-z0-9_.]{1,32})$/.exec(url.pathname);
+      if (pm && req.method === "GET") return loginParams(pm[1]);
+      if (url.pathname === "/v1/login/params" && req.method === "POST") {
+        const b: any = await req.json().catch(() => null);
+        return loginParams(typeof b?.login === "string" ? b.login.slice(0, 32) : "");
+      }
+
+      const hm = /^\/v1\/handle\/([a-z0-9_]{3,24})$/.exec(url.pathname);
+      if (hm && req.method === "GET") {
+        if (!handleLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
+        const mine = await auth(req);
+        const uid = mine ? accounts.row(mine)?.uid ?? null : null;
+        return json({ available: hm[1] === mine || accounts.handleAvailable(hm[1], uid) });
       }
 
       if (url.pathname === "/v1/login" && req.method === "POST") {
         const b: any = await req.json().catch(() => null);
-        const username = typeof b?.username === "string" ? b.username.toLowerCase() : "";
-        if (!USERNAME_RE.test(username) || !isB64(b?.authKey, 64)) return json({ error: "bad_credentials" }, 401);
-        if (!loginIpLimiter.allow(ip) || !loginUserLimiter.allow(username)) return json({ error: "rate_limited" }, 429);
-        const a = store.authOf(username);
+        // "login" (2.3); older clients send "username", which equals the login name of migrated accounts
+        const login = (typeof b?.login === "string" ? b.login : typeof b?.username === "string" ? b.username : "").toLowerCase();
+        if (!LOGIN_RE.test(login) || !isB64(b?.authKey, 64)) return json({ error: "bad_credentials" }, 401);
+        if (!loginIpLimiter.allow(ip) || !loginUserLimiter.allow(accounts.loginHash(login))) return json({ error: "rate_limited" }, 429);
+        const acc = accounts.byLogin(login);
+        const username = acc?.username ?? "";
+        const a = acc ? store.authOf(username) : null;
         const valid = a?.auth_hash ? await Bun.password.verify(b.authKey, a.auth_hash) : false;
         if (!valid) return json({ error: "bad_credentials" }, 401);
-        return json({ ok: true, username, token: await startSession(username), keyBlob: a!.key_blob, hasBackup: !!store.getBackup(username) });
+        return json({ ok: true, username, uid: acc!.uid, token: await startSession(username), keyBlob: a!.key_blob, hasBackup: !!store.getBackup(username) });
       }
 
       const me = await auth(req);
@@ -206,6 +239,37 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         store.deleteBackup(me); // مشفّرة بالمفتاح القديم؛ الجهاز يرفع نسخة جديدة
         store.deleteOtherSessions(me, await sha256Hex(bearer(req)!));
         return json({ ok: true });
+      }
+
+      if (url.pathname === "/v1/account" && req.method === "GET") {
+        const r = accounts.row(me)!;
+        return json({ username: me, uid: r.uid, handleChangedAt: r.handle_changed_at,
+                      nextHandleChangeAt: r.handle_changed_at ? r.handle_changed_at + HANDLE_COOLDOWN_MS : null });
+      }
+
+      if (url.pathname === "/v1/account/handle" && req.method === "PUT") {
+        // change the public @handle; relations follow because the rename covers every table in one transaction
+        const b: any = await req.json().catch(() => null);
+        const handle = typeof b?.handle === "string" ? b.handle.toLowerCase() : "";
+        if (!USERNAME_RE.test(handle)) return json({ error: "bad_username" }, 400);
+        if (!isB64(b?.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);   // identity re-sealed for the new handle
+        if (handle === me) return json({ ok: true, username: me });
+        const r = accounts.row(me)!;
+        if (r.handle_changed_at && Date.now() - r.handle_changed_at < HANDLE_COOLDOWN_MS)
+          return json({ error: "too_soon", nextHandleChangeAt: r.handle_changed_at + HANDLE_COOLDOWN_MS }, 429);
+        if (!accounts.handleAvailable(handle, r.uid)) return json({ error: "username_taken" }, 409);
+        const a = store.authOf(me);
+        accounts.rename(me, handle, r.uid);
+        if (a?.auth_hash) store.setAuth(handle, a.auth_hash, a.kdf_salt!, a.kdf_iter!, b.keyBlob);
+        store.deleteBackup(handle);   // sealed for the old handle; the app uploads a new one
+        // live sockets follow the new name
+        const set = sockets.get(me);
+        if (set) { sockets.delete(me); sockets.set(handle, set); for (const ws of set) ws.data.username = handle; }
+        for (const [k, v] of callInvites) if (v.caller === me || v.callee === me) callInvites.delete(k);
+        const c = store.contactsOf(handle);
+        for (const x of [...c.contacts, ...c.incoming])
+          pushTo(x.username, { t: "contact", event: "renamed", username: handle, old: me, uid: r.uid });
+        return json({ ok: true, username: handle, uid: r.uid, nextHandleChangeAt: Date.now() + HANDLE_COOLDOWN_MS });
       }
 
       if (url.pathname === "/v1/backup") {
@@ -297,12 +361,14 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           case "remove":
             if (store.areContacts(me, peer)) {
               store.severe(me, peer);
+              blobs.revokeBetween(me, peer);
               notify(peer, "removed", me);
             }
             return json({ ok: true });
           case "block": {
             const wasContact = store.areContacts(me, peer);
             store.block(me, peer);
+            blobs.revokeBetween(me, peer);
             if (wasContact) notify(peer, "removed", me);
             return json({ ok: true });
           }
@@ -341,8 +407,55 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         return json(bundle);
       }
 
+      if (url.pathname === "/v1/profile" && req.method === "PUT") {
+        const data = new Uint8Array(await req.arrayBuffer());
+        if (data.length < 28) return json({ error: "empty" }, 400);
+        if (data.length > MAX_PROFILE) return json({ error: "too_large" }, 413);
+        store.db.query("INSERT OR REPLACE INTO profiles (username, blob, updated) VALUES (?,?,?)").run(me, data, Date.now());
+        return json({ ok: true });
+      }
+      if (url.pathname === "/v1/profile" && req.method === "DELETE") {
+        store.db.query("DELETE FROM profiles WHERE username=?").run(me);
+        return json({ ok: true });
+      }
+      const prm = /^\/v1\/profile\/([a-z0-9_]{3,24})$/.exec(url.pathname);
+      if (prm && req.method === "GET") {
+        if (prm[1] !== me && !store.areContacts(me, prm[1])) return json({ error: "not_found" }, 404);
+        const row = store.db.query("SELECT blob, updated FROM profiles WHERE username=?").get(prm[1]) as any;
+        if (!row) return json({ error: "not_found" }, 404);
+        return new Response(row.blob, { headers: { "content-type": "application/octet-stream", "x-updated": String(row.updated), "cache-control": "no-store" } });
+      }
+
+      // encrypted attachments
+      if (url.pathname === "/v1/blobs" && req.method === "PUT") {
+        const to = [...new Set((url.searchParams.get("to") ?? "").toLowerCase().split(",").filter(Boolean))];
+        if (to.length === 0 || to.length > MAX_RECIPIENTS || !to.every((u) => USERNAME_RE.test(u)))
+          return json({ error: "bad_recipients" }, 400);
+        if (!to.every((u) => store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
+        const len = Number(req.headers.get("content-length") ?? "0");
+        if (len > MAX_BLOB) return json({ error: "too_large" }, 413);
+        const data = new Uint8Array(await req.arrayBuffer());
+        if (data.length === 0) return json({ error: "empty" }, 400);
+        if (data.length > MAX_BLOB) return json({ error: "too_large" }, 413);
+        if (blobs.usedBy(me) + data.length > USER_QUOTA) return json({ error: "quota" }, 507);
+        return json({ id: await blobs.put(me, to, data), size: data.length, maxAgeDays: 30 });
+      }
+      const blm = /^\/v1\/blobs\/([0-9a-f]{32})(\/done)?$/.exec(url.pathname);
+      if (blm) {
+        const owner = blobs.access(blm[1], me);
+        // also re-checked here: removing or blocking a contact cuts access
+        if (!owner || !store.areContacts(me, owner) || !blobs.exists(blm[1])) return json({ error: "not_found" }, 404);
+        if (blm[2] && req.method === "POST") { blobs.done(blm[1], me); return json({ ok: true }); }
+        if (!blm[2] && req.method === "GET")
+          return new Response(blobs.file(blm[1]), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+      }
+
       if (url.pathname === "/v1/account" && req.method === "DELETE") {
+        blobs.deleteOwner(me);
+        store.db.query("DELETE FROM profiles WHERE username=?").run(me);
+        const uid = accounts.row(me)?.uid;
         store.deleteUser(me);
+        if (uid) accounts.reserve(me, uid);   // nobody can take a deleted handle for 14 days
         for (const ws of sockets.get(me) ?? []) ws.close(4001, "deleted");
         return json({ ok: true });
       }
@@ -415,6 +528,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   return {
     server,
     store,
+    blobs,
     relay,
     stop() {
       relay.then((r) => r.stop());
