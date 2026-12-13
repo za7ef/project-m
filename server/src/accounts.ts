@@ -13,6 +13,7 @@ const USERNAME_COLUMNS: [string, string][] = [
   ["contacts", "owner"], ["contacts", "peer"], ["requests", "sender"], ["requests", "recipient"],
   ["sessions", "username"], ["backups", "username"], ["blocks", "owner"], ["blocks", "peer"],
   ["profiles", "username"], ["blobs", "owner"], ["blob_access", "username"], ["group_members", "username"],
+  ["statuses", "owner"], ["status_audience", "username"],
 ];
 
 export const newUid = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");

@@ -4,6 +4,7 @@ import { Store, type PreKey, type SignedPreKey } from "./db";
 import { makeTicket, startRelay, TICKET_TTL_S } from "./relay";
 import { Accounts, HANDLE_COOLDOWN_MS, LOGIN_RE } from "./accounts";
 import { Groups, GID_RE, MAX_MEMBERS } from "./groups";
+import { Statuses, MAX_STATUS, MAX_ACTIVE, MAX_AUDIENCE, STATUS_ID_RE } from "./statuses";
 import { BlobStore, MAX_BLOB, MAX_RECIPIENTS, USER_QUOTA } from "./blobs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -77,6 +78,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   const blobs = new BlobStore(store.db, opts.blobDir ??
     (opts.dbPath === ":memory:" ? join(tmpdir(), "pm-blobs-" + crypto.randomUUID()) : join(dirname(opts.dbPath), "blobs")));
   const groups = new Groups(store.db);
+  const statuses = new Statuses(store.db);
   const accounts = new Accounts(store.db, store.secret());
   const handleLimiter = new RateLimiter(60, 60_000);
   const sockets = new Map<string, Set<import("bun").ServerWebSocket<WsData>>>();
@@ -121,7 +123,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     for (const m of groups.members(gid)) pushTo(m.username, { t: "group", gid, ...extra });
   }
 
-  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); }, 3600_000);
+  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); statuses.purge(); }, 3600_000);
 
   const server = Bun.serve<WsData, {}>({
     port: opts.port,
@@ -373,6 +375,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             if (store.areContacts(me, peer)) {
               store.severe(me, peer);
               blobs.revokeBetween(me, peer);
+              statuses.revokeBetween(me, peer);
               notify(peer, "removed", me);
             }
             return json({ ok: true });
@@ -380,6 +383,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             const wasContact = store.areContacts(me, peer);
             store.block(me, peer);
             blobs.revokeBetween(me, peer);
+            statuses.revokeBetween(me, peer);
             if (wasContact) notify(peer, "removed", me);
             return json({ ok: true });
           }
@@ -435,6 +439,31 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         const row = store.db.query("SELECT blob, updated FROM profiles WHERE username=?").get(prm[1]) as any;
         if (!row) return json({ error: "not_found" }, 404);
         return new Response(row.blob, { headers: { "content-type": "application/octet-stream", "x-updated": String(row.updated), "cache-control": "no-store" } });
+      }
+
+      // 2.5 statuses: ciphertext + audience; the per-status key travels inside PM1
+      if (url.pathname === "/v1/statuses" && req.method === "PUT") {
+        const to = [...new Set((url.searchParams.get("to") ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean))];
+        if (to.length > MAX_AUDIENCE) return json({ error: "too_many" }, 400);
+        if (!to.every((u) => USERNAME_RE.test(u) && store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
+        if (statuses.active(me) >= MAX_ACTIVE) return json({ error: "too_many_statuses" }, 429);
+        const data = new Uint8Array(await req.arrayBuffer());
+        if (data.length < 28) return json({ error: "empty" }, 400);
+        if (data.length > MAX_STATUS) return json({ error: "too_large" }, 413);
+        return json(statuses.create(me, data, to));
+      }
+      const stm = /^\/v1\/statuses\/([0-9a-f]{32})$/.exec(url.pathname);
+      if (stm && STATUS_ID_RE.test(stm[1])) {
+        if (req.method === "DELETE") {
+          if (statuses.owner(stm[1]) !== me) return json({ error: "not_found" }, 404);
+          statuses.remove(stm[1]);
+          return json({ ok: true });
+        }
+        if (req.method === "GET") {
+          const owner = statuses.readable(stm[1], me);
+          if (!owner || (owner !== me && !store.areContacts(me, owner))) return json({ error: "not_found" }, 404);
+          return new Response(statuses.data(stm[1]), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+        }
       }
 
       // 2.4 groups: roster and admin rules only; the name/photo blob is sealed by the clients
@@ -567,6 +596,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
 
       if (url.pathname === "/v1/account" && req.method === "DELETE") {
         blobs.deleteOwner(me);
+        statuses.deleteOwner(me);
         store.db.query("DELETE FROM profiles WHERE username=?").run(me);
         const uid = accounts.row(me)?.uid;
         for (const g of groups.leaveAll(me)) pushGroup0(g, { event: "left", by: me, users: [me] });
