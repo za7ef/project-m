@@ -150,3 +150,20 @@ Relay (existing call packets, same per-direction AES-GCM key and header):
 - Sender AIMD: loss > 5 % → ×0.7, > 1 % → ×0.9, else ×1.08; clamp 250 kbps–2.5 Mbps. Encoder: H.264 High, no B-frames, keyframe ≤ 4 s, long side ≤ 1280, ≤ 20 fps.
 - Anti-replay is now a 64-packet sliding window (video can reorder); audio still drops anything older than the newest audio packet.
 - Fallback without the extension: in-app RPScreenRecorder capture, same encoder and wire format (Project M's own screen only).
+
+
+## 2.7 Games
+
+No server change: every game event is a normal E2E payload `{kind:"game", v:1, op, id, …}` sent through the chat
+(PM1 for 1:1, Sender Keys for groups; not offered in broadcast lists). The game is the chat message whose cid = `id`.
+- `invite` `{game: "ttt"|"connect4"|"chess", to?, re?}`: `to` = who may accept (1:1: the peer; group: nil = anyone, or the
+  rematch opponent); `re` = id of the finished game this rematches.
+- `accept` (invitee) → the inviter alone answers `start {players:[first, second]}` so all group members agree.
+  New game: inviter moves first; rematch: the opponent moves first.
+- `decline` (named invitee) · `cancel` (inviter, before start).
+- `move {seq, move}`: seq = moves.count + 1; accepted only if the sender is the player to move and the move is legal on
+  the position rebuilt from the move list. Moves: ttt cell 0–8; connect4 column 0–6; chess UCI (`e2e4`, `e7e8q`, castling as `e1g1`).
+- `resign {seq}` · `sync {moves}`: sent when a player opens the game; the receiver appends only moves that were the
+  sender's turn and are legal (recovers moves lost while offline).
+- Chess: full rules, checkmate, stalemate, 50-move, threefold repetition, insufficient material. Engine verified by perft
+  (start d3 8902, Kiwipete d2 2039, pos3 d3 2812, pos4 d2 264; unit tests).
