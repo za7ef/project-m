@@ -31,6 +31,24 @@ final class PM1Tests: XCTestCase {
         return try JSONDecoder().decode(V.self, from: Data(contentsOf: url))
     }
 
+    func testCallPacketMatchesReference() throws {
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle(for: Self.self).url(forResource: "pm1_vectors", withExtension: "json")!)) as! [String: Any]
+        let v = j["call"] as! [String: Any]
+        let b = { (k: String) in Data(base64Encoded: v[k] as! String)! }
+        let secret = b("secret"), cid = b("call_id")
+        XCTAssertEqual(CallCrypto.key(secret: secret, callId: cid, side: 0).withUnsafeBytes { Data($0) }, b("key0"))
+        XCTAssertEqual(CallCrypto.key(secret: secret, callId: cid, side: 1).withUnsafeBytes { Data($0) }, b("key1"))
+        let k0 = CallCrypto.key(secret: secret, callId: cid, side: 0)
+        let pkt = try CallCrypto.seal(key: k0, side: 0, seq: UInt64(v["seq"] as! Int), header: b("header"), kind: 1, data: b("data"))
+        XCTAssertEqual(pkt, b("packet"))
+        let (side, seq, kind, data) = try CallCrypto.open(key: k0, packet: pkt)
+        XCTAssertEqual(side, 0); XCTAssertEqual(seq, 7); XCTAssertEqual(kind, 1); XCTAssertEqual(data, b("data"))
+        // the other direction's key, or a changed relay header, must fail
+        XCTAssertThrowsError(try CallCrypto.open(key: CallCrypto.key(secret: secret, callId: cid, side: 1), packet: pkt))
+        var bad = pkt; bad[20] ^= 1
+        XCTAssertThrowsError(try CallCrypto.open(key: k0, packet: bad))
+    }
+
     func testVaultMatchesReference() throws {
         let v = try loadVectors().vault
         let k = try PM1Vault.derive(password: v.password, salt: d(v.salt), iterations: v.iterations)
