@@ -8,7 +8,6 @@ struct SettingsView: View {
     @State private var showPassword = false
 
     var body: some View {
-        @Bindable var m = model
         NavigationStack {
             List {
                 if let s = model.secrets {
@@ -24,7 +23,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Toggle(isOn: $m.backupEnabled) { Label("نسخ احتياطي مشفّر للمحادثات", systemImage: "icloud.and.arrow.up") }
+                    NavigationLink { BackupView() } label: { Label("النسخ الاحتياطي", systemImage: "externaldrive.badge.icloud") }
                         .disabled(model.secrets?.vaultKey == nil)
                     Button { showPassword = true } label: {
                         Label(model.secrets?.vaultKey == nil ? "تعيين كلمة مرور" : "تغيير كلمة المرور", systemImage: "key.horizontal")
@@ -32,8 +31,6 @@ struct SettingsView: View {
                 } header: { Text("الحساب") } footer: {
                     if model.secrets?.vaultKey == nil {
                         Text("هذا الحساب أُنشئ دون كلمة مرور. عيّن كلمة مرور لتتمكن من تسجيل الدخول لاحقًا واستعادة جهات الاتصال والمحادثات.")
-                    } else {
-                        Text("تُشفَّر النسخة على هذا الجهاز بمفتاح مشتق من كلمة المرور قبل رفعها، فلا يستطيع الخادم قراءتها. " + (model.backupStatus ?? ""))
                     }
                 }
                 Section("الأمان") {

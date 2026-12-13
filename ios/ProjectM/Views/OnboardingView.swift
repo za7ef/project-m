@@ -1,6 +1,7 @@
 // Copyright © 2026 za7ef
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct OnboardingView: View {
     enum Mode: Hashable { case signUp, login }
@@ -12,6 +13,9 @@ struct OnboardingView: View {
     @State private var confirm = ""
     @State private var busy = false
     @State private var accepted = false
+    @State private var restoreFile: Data?
+    @State private var restoreName: String?
+    @State private var pickFile = false
 
     var nameOK: Bool { username.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
     var nameHint: String? {
@@ -86,6 +90,17 @@ struct OnboardingView: View {
                             .font(Theme.plex("Regular", 14))
                     }
 
+                    if mode == .login {
+                        Button { pickFile = true } label: {
+                            Label(restoreName.map { "سيُستعاد من: \($0)" } ?? "استعادة من ملف", systemImage: "doc.badge.arrow.up")
+                        }
+                        .buttonStyle(.glass)
+                        if restoreName != nil {
+                            Button("إلغاء الملف واستخدام نسخة الخادم") { restoreFile = nil; restoreName = nil }
+                                .font(Theme.plex("Regular", 13))
+                        }
+                    }
+
                     if let e = model.lastError {
                         Text(e).foregroundStyle(.red).font(Theme.plex("Regular", 14)).multilineTextAlignment(.center)
                     }
@@ -93,7 +108,7 @@ struct OnboardingView: View {
                         busy = true
                         Task {
                             if mode == .signUp { await model.signUp(username: username, password: password) }
-                            else { await model.login(username: username, password: password) }
+                            else { await model.login(username: username, password: password, restoreFile: restoreFile) }
                             busy = false
                         }
                     } label: {
@@ -111,6 +126,16 @@ struct OnboardingView: View {
                         .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(24)
+            }
+            .fileImporter(isPresented: $pickFile, allowedContentTypes: [.data]) { result in
+                guard case .success(let url) = result else { return }
+                let ok = url.startAccessingSecurityScopedResource()
+                defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                if let d = try? Data(contentsOf: url), BackupFile.unwrap(d) != nil {
+                    restoreFile = d; restoreName = url.lastPathComponent; model.lastError = nil
+                } else {
+                    model.lastError = "الملف ليس نسخة احتياطية من Project M."
+                }
             }
         }
     }
