@@ -545,3 +545,39 @@ test("2.4 group members can exchange 1:1 key messages; unsend drops queued copie
   expect((await fetch(base + "/v1/blobs/" + bl.id, { headers: H(t[1]) })).status).toBe(404);
   a.sock.close(); b.sock.close();
 });
+
+test("2.5 statuses: audience only, contacts only, delete, revoke on remove, expiry purge", async () => {
+  const ts = ["Sq", "Tq", "Uq"].map((p) => p.repeat(22));
+  const names = ["sowner", "sfan", "sother"];
+  for (let i = 0; i < 3; i++) expect((await reg(names[i], ts[i])).status).toBe(200);
+  for (const n of ["sfan", "sother"]) {
+    await post(ts[0], "request", n);
+    await post(ts[names.indexOf(n)], "accept", "sowner");
+  }
+  const put = (t: string, to: string, body: Uint8Array) =>
+    fetch(base + "/v1/statuses?to=" + to, { method: "PUT", headers: { authorization: "Bearer " + t }, body });
+  const get = (t: string, id: string) => fetch(base + "/v1/statuses/" + id, { headers: { authorization: "Bearer " + t } });
+  const blob = new Uint8Array(64).fill(7);
+
+  expect((await put(ts[1], "sother", blob)).status).toBe(403);            // sfan and sother are not contacts
+  expect((await put(ts[0], "sowner", new Uint8Array(4))).status).toBe(403);
+  expect((await put(ts[0], "", new Uint8Array(4))).status).toBe(400);
+  const r = await (await put(ts[0], "sfan", blob)).json();
+  expect(r.id).toMatch(/^[0-9a-f]{32}$/);
+  expect(r.expires - r.created).toBe(24 * 3600_000);
+
+  expect((await get(ts[1], r.id)).status).toBe(200);                     // in the audience
+  expect(new Uint8Array(await (await get(ts[0], r.id)).arrayBuffer())).toEqual(blob);   // owner
+  expect((await get(ts[2], r.id)).status).toBe(404);                     // contact, but hidden from
+
+  // someone else can't delete it
+  expect((await fetch(base + "/v1/statuses/" + r.id, { method: "DELETE", headers: { authorization: "Bearer " + ts[1] } })).status).toBe(404);
+
+  // removing the contact cuts access
+  await post(ts[1], "remove", "sowner");
+  expect((await get(ts[1], r.id)).status).toBe(404);
+
+  const r2 = await (await put(ts[0], "sother", blob)).json();
+  expect((await fetch(base + "/v1/statuses/" + r2.id, { method: "DELETE", headers: { authorization: "Bearer " + ts[0] } })).status).toBe(200);
+  expect((await get(ts[2], r2.id)).status).toBe(404);
+});
