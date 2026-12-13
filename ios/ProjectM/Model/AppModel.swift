@@ -950,8 +950,12 @@ final class AppModel {
         let parts = ref.split(separator: "|", maxSplits: 2).map(String.init)
         guard parts.count == 3 else { return }
         let ids = (obj["ids"] as? [String]) ?? ((obj["id"] as? String).map { [$0] } ?? [])
-        guard !ids.isEmpty, let i = chats[parts[1]]?.messages.firstIndex(where: { $0.id == parts[2] }) else { return }
-        chats[parts[1]]?.messages[i].serverIds = (chats[parts[1]]?.messages[i].serverIds ?? []) + ids
+        // copy → mutate → assign. The old one-liner `chats[k]?.messages[i].serverIds = (chats[k]?…) + ids` read `chats`
+        // on the right-hand side while the optional-chained write access on the left was already open (the RHS of an
+        // optional-chain assignment is evaluated inside the access) → Swift exclusivity trap on every «sent» ack (2.4 crash).
+        guard !ids.isEmpty, var c = chats[parts[1]], let i = c.messages.firstIndex(where: { $0.id == parts[2] }) else { return }
+        c.messages[i].serverIds = (c.messages[i].serverIds ?? []) + ids
+        chats[parts[1]] = c
     }
 
     func deleteChat(_ peer: String) {
