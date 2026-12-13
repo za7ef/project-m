@@ -41,17 +41,33 @@ struct ChatView: View {
                 .padding(.horizontal, 12)
                 .animation(.smooth(duration: 0.3), value: conversation.messages.count)
             }
-            .defaultScrollAnchor(.bottom)
+            // short chats sit at the bottom like iMessage; new content and the keyboard keep the last message above the input
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: conversation.messages.count) {
                 if let id = conversation.messages.last?.id { withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) } }
+            }
+            .onChange(of: focused) { _, f in
+                guard f, let id = conversation.messages.last?.id else { return }
+                Task { try? await Task.sleep(for: .milliseconds(300)); withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) } }
             }
         }
         .safeAreaInset(edge: .bottom) {
             if model.isContact(peer) { inputBar } else { notContactBar }
         }
         .navigationBarTitleDisplayMode(.inline)
+        // the chat owns the bottom edge (input bar): hide the tab bar for chats opened from any tab
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if model.isContact(peer) {
+                    Button { model.startCall(to: peer) } label: { Image(systemName: "phone.fill") }
+                        .accessibilityLabel("اتصال صوتي")
+                        .disabled(model.call != nil)
+                }
+            }
             ToolbarItem(placement: .principal) {
                 Button { showSafety = true } label: {
                     VStack(spacing: 2) {
@@ -75,30 +91,37 @@ struct ChatView: View {
             .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
+    /// iMessage-style composer: the send button lives inside the trailing end of one glass field, so the width never changes.
     var inputBar: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($focused)
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
-                if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        draft = ""
-                        Task { await model.send(text, to: peer) }
-                    } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold)).frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("إرسال")
-                    .transition(.scale.combined(with: .opacity))
-                }
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 6) {
+            TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($focused)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 16).padding(.vertical, 11)
+            Button {
+                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return }
+                draft = ""
+                Task { await model.send(text, to: peer) }
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Theme.accent)
             }
-            .animation(.bouncy(duration: 0.3), value: draft.isEmpty)
+            .buttonStyle(.plain)
+            .frame(width: 34, height: 34)
+            .padding(.trailing, 5).padding(.bottom, 5)
+            .opacity(empty ? 0 : 1)
+            .scaleEffect(empty ? 0.6 : 1)
+            .disabled(empty)
+            .accessibilityLabel("إرسال")
+            .animation(.smooth(duration: 0.2), value: empty)
         }
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
         .padding(.horizontal, 12).padding(.bottom, 8)
     }
 }
