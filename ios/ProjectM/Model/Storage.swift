@@ -1,0 +1,103 @@
+// Copyright © 2026 za7ef
+// Local storage: secrets (keys, sessions, token) in the Keychain, this device only, no iCloud sync.
+// Conversations in a file protected by iOS Data Protection and excluded from backups.
+import Foundation
+import Security
+
+struct Secrets: Codable {
+    var serverURL: String
+    var username: String
+    var token: String
+    var identity: PM1Identity
+    var signedPreKeys: [UInt32: Data] = [:]   // id -> private
+    var currentSPK: UInt32 = 1
+    var spkCreated: Date = Date()
+    var oneTimePreKeys: [UInt32: Data] = [:]  // id -> private
+    var nextPreKeyId: UInt32 = 1
+    var sessions: [String: PM1Session] = [:]
+    var trusted: [String: Data] = [:]         // peer -> identity blob (TOFU)
+}
+
+enum ChatStatus: String, Codable { case sending, sent, failed, received, read }
+
+struct ChatMessage: Codable, Identifiable, Equatable {
+    var id: String                 // cid: shared between both sides
+    var text: String
+    var outgoing: Bool
+    var date: Date
+    var status: ChatStatus
+    var reaction: String?
+}
+
+struct Conversation: Codable, Identifiable, Equatable {
+    var id: String { peer }
+    var peer: String
+    var messages: [ChatMessage] = []
+    var unread: Int = 0
+    var keyChanged: Bool = false
+    var lastDate: Date { messages.last?.date ?? .distantPast }
+}
+
+enum Keychain {
+    static let service = "io.github.za7ef.projectm"
+
+    static func save(_ data: Data, account: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(q as CFDictionary)
+        var add = q
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func load(account: String) -> Data? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: account, kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    static func delete(account: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service, kSecAttrAccount as String: account]
+        SecItemDelete(q as CFDictionary)
+    }
+}
+
+enum LocalStore {
+    static var chatsURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("chats.json")
+    }
+
+    static func loadSecrets() -> Secrets? {
+        guard let d = Keychain.load(account: "secrets") else { return nil }
+        return try? JSONDecoder().decode(Secrets.self, from: d)
+    }
+
+    static func saveSecrets(_ s: Secrets) {
+        if let d = try? JSONEncoder().encode(s) { Keychain.save(d, account: "secrets") }
+    }
+
+    static func loadChats() -> [String: Conversation] {
+        guard let d = try? Data(contentsOf: chatsURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: Conversation].self, from: d)) ?? [:]
+    }
+
+    static func saveChats(_ c: [String: Conversation]) {
+        guard let d = try? JSONEncoder().encode(c) else { return }
+        var url = chatsURL
+        try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var rv = URLResourceValues()
+        rv.isExcludedFromBackup = true
+        try? url.setResourceValues(rv)
+    }
+
+    static func wipe() {
+        Keychain.delete(account: "secrets")
+        try? FileManager.default.removeItem(at: chatsURL)
+    }
+}
