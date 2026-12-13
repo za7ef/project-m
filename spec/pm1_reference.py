@@ -277,6 +277,45 @@ def vault_vectors():
             "id_plain": b64(ident), "id_nonce": b64(bytes([0x2A]) * 12), "id_blob": b64(blob)}
 
 
+# ---- 2.4 Sender Keys (groups) ----
+import hmac as _hmac, hashlib as _hashlib, struct as _struct
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as _EdPriv
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF as _HKDF
+from cryptography.hazmat.primitives import hashes as _hashes, serialization as _ser
+
+def sk_step(ck):
+    """Signal chain step: message key = HMAC(ck, 0x01), next chain key = HMAC(ck, 0x02)."""
+    return _hmac.new(ck, b"\x01", _hashlib.sha256).digest(), _hmac.new(ck, b"\x02", _hashlib.sha256).digest()
+
+def sk_keys(mk):
+    okm = _HKDF(algorithm=_hashes.SHA256(), length=44, salt=bytes(32), info=b"ProjectM_SenderKey_v1").derive(mk)
+    return okm[:32], okm[32:]
+
+def sk_seal(gid, key_id, ck, iteration, plain, sig_priv):
+    """'G1' | gid(16) | keyId u32 | iteration u32 | AES-GCM(ct|tag, aad = header) | Ed25519 sig over everything before."""
+    mk, _ = sk_step(ck)
+    k, n = sk_keys(mk)
+    head = b"G1" + gid + _struct.pack(">II", key_id, iteration)
+    body = head + AESGCM(k).encrypt(n, plain, head)
+    return body + _EdPriv.from_private_bytes(sig_priv).sign(body)
+
+def group_state_seal(key, nonce, gid_hex, plain):
+    return nonce + AESGCM(key).encrypt(nonce, plain, ("ProjectM_Group_v1|" + gid_hex).encode())
+
+def group_vectors():
+    gid = bytes(range(16)); ck0 = bytes([0x31]) * 32; sig_priv = bytes([0x41]) * 32
+    sig_pub = _EdPriv.from_private_bytes(sig_priv).public_key().public_bytes(_ser.Encoding.Raw, _ser.PublicFormat.Raw)
+    plain = '{"kind":"text","text":"مرحبا يا شباب","cid":"c1","v":1}'.encode()
+    ck = ck0
+    for _ in range(3): ck = sk_step(ck)[1]          # message #3: tests skipping forward
+    wire = sk_seal(gid, 7, ck, 3, plain, sig_priv)
+    gk, gn = bytes([0x55]) * 32, bytes([0x66]) * 12
+    st = '{"name":"العيلة","v":1}'.encode()
+    return {"gid": b64(gid), "chain0": b64(ck0), "key_id": 7, "iteration": 3, "sig_priv": b64(sig_priv), "sig_pub": b64(sig_pub),
+            "plain": b64(plain), "wire": b64(wire),
+            "state_key": b64(gk), "state_nonce": b64(gn), "state_plain": b64(st), "state_blob": b64(group_state_seal(gk, gn, gid.hex(), st))}
+
+
 def make_vectors():
     S = lambda i: bytes([i]) * 32  # مفاتيح خاصة ثابتة للمتجهات
     alice = Identity(S(1), S(2)); bob = Identity(S(3), S(4))
@@ -316,6 +355,7 @@ def make_vectors():
         "call": call_vectors(),
         "attachment": att_vectors(),
         "profile": profile_vectors(),
+        "group": group_vectors(),
         "hkdf_check": b64(hkdf(b"\x0b" * 22, bytes(range(13)), bytes(range(0xf0, 0xfa)), 42)),
     }
 
