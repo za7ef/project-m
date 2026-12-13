@@ -2,9 +2,11 @@
 <!-- Copyright © 2026 za7ef -->
 <resources>
     <style name="Theme.ProjectM" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF0B0A10</item>
+        <item name="android:windowBackground">#FF000000</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:scrollbars">none</item>
+        <item name="android:scrollbarThumbVertical">@android:color/transparent</item>
     </style>
 </resources>
