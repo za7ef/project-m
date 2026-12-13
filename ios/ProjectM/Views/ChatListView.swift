@@ -31,7 +31,7 @@ struct ChatListView: View {
             .overlay {
                 if model.chats.isEmpty {
                     ContentUnavailableView("لا توجد محادثات", systemImage: "message",
-                                           description: Text("ابدأ محادثة باسم المستخدم من زر الكتابة."))
+                                           description: Text("أضف جهة اتصال، ثم ابدأ المحادثة من زر الكتابة."))
                 }
             }
             .searchable(text: $search, prompt: "بحث")
@@ -84,41 +84,30 @@ struct NewChatSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let onOpen: (String) -> Void
-    @State private var name = ""
-    @State private var checking = false
-    @State private var error: String?
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("اسم المستخدم", text: $name)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .environment(\.layoutDirection, .leftToRight)
-                } footer: {
-                    if let error { Text(error).foregroundStyle(.red) }
+            List {
+                ForEach(model.contacts.contacts, id: \.self) { u in
+                    Button { onOpen(u) } label: {
+                        HStack(spacing: 12) {
+                            Avatar(name: u, size: 40)
+                            Text(u).font(Theme.plex("SemiBold", 16)).foregroundStyle(.primary)
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if model.contacts.contacts.isEmpty {
+                    ContentUnavailableView("لا توجد جهات اتصال", systemImage: "person.2",
+                                           description: Text("أضف أشخاصًا من تبويب «جهات الاتصال». تبدأ المراسلة بعد قبولهم الطلب."))
                 }
             }
             .navigationTitle("محادثة جديدة")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if checking { ProgressView() } else {
-                        Button("فتح") { Task { await open() } }
-                            .disabled(name.count < 3)
-                    }
-                }
-            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } } }
+            .task { await model.refreshContacts() }
         }
-        .presentationDetents([.medium])
-    }
-
-    func open() async {
-        let peer = name.trimmingCharacters(in: .whitespaces).lowercased()
-        guard peer != model.secrets?.username else { error = "لا يمكن مراسلة الحساب نفسه."; return }
-        checking = true
-        defer { checking = false }
-        if await model.userExists(peer) { onOpen(peer) } else { error = "المستخدم غير موجود على هذا الخادم." }
+        .presentationDetents([.medium, .large])
     }
 }

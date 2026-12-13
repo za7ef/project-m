@@ -47,7 +47,9 @@ struct ChatView: View {
                 if let id = conversation.messages.last?.id { withAnimation(.smooth) { proxy.scrollTo(id, anchor: .bottom) } }
             }
         }
-        .safeAreaInset(edge: .bottom) { inputBar }
+        .safeAreaInset(edge: .bottom) {
+            if model.isContact(peer) { inputBar } else { notContactBar }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -62,6 +64,15 @@ struct ChatView: View {
         .sheet(isPresented: $showSafety) { SafetyNumberView(peer: peer) }
         .onAppear { model.open(peer: peer) }
         .onDisappear { model.activePeer = nil }
+    }
+
+    /// The server only relays messages between accepted contacts.
+    var notContactBar: some View {
+        Label("المراسلة متاحة بعد قبول طلب الإضافة. أرسل الطلب من «جهات الاتصال».", systemImage: "person.crop.circle.badge.questionmark")
+            .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
+            .padding(14)
+            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     var inputBar: some View {

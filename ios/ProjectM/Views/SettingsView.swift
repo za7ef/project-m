@@ -4,8 +4,11 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmDelete = false
+    @State private var confirmLogout = false
+    @State private var showPassword = false
 
     var body: some View {
+        @Bindable var m = model
         NavigationStack {
             List {
                 if let s = model.secrets {
@@ -20,6 +23,19 @@ struct SettingsView: View {
                         }.padding(.vertical, 6)
                     }
                 }
+                Section {
+                    Toggle(isOn: $m.backupEnabled) { Label("نسخ احتياطي مشفّر للمحادثات", systemImage: "icloud.and.arrow.up") }
+                        .disabled(model.secrets?.vaultKey == nil)
+                    Button { showPassword = true } label: {
+                        Label(model.secrets?.vaultKey == nil ? "تعيين كلمة مرور" : "تغيير كلمة المرور", systemImage: "key.horizontal")
+                    }
+                } header: { Text("الحساب") } footer: {
+                    if model.secrets?.vaultKey == nil {
+                        Text("هذا الحساب أُنشئ دون كلمة مرور. عيّن كلمة مرور لتتمكن من تسجيل الدخول لاحقًا واستعادة جهات الاتصال والمحادثات.")
+                    } else {
+                        Text("تُشفَّر النسخة على هذا الجهاز بمفتاح مشتق من كلمة المرور قبل رفعها، فلا يستطيع الخادم قراءتها. " + (model.backupStatus ?? ""))
+                    }
+                }
                 Section("الأمان") {
                     Label("تشفير من طرف لطرف: X3DH + Double Ratchet", systemImage: "lock.fill")
                     Label("المفاتيح الخاصة محفوظة في سلسلة المفاتيح على هذا الجهاز فقط", systemImage: "key.fill")
@@ -30,14 +46,81 @@ struct SettingsView: View {
                     NavigationLink { PolicyView(kind: .privacy) } label: { Label("سياسة الخصوصية", systemImage: "hand.raised") }
                 }
                 Section {
+                    Button("تسجيل الخروج") { confirmLogout = true }
+                        .disabled(model.secrets?.vaultKey == nil)
+                } footer: {
+                    if model.secrets?.vaultKey == nil { Text("عيّن كلمة مرور أولًا، وإلا لن يمكن الدخول إلى الحساب مرة أخرى.") }
+                }
+                Section {
                     Button("حذف الحساب", role: .destructive) { confirmDelete = true }
                 } footer: {
                     Text("يحذف الحساب من الخادم وكل المحادثات والمفاتيح من هذا الجهاز نهائيًا.")
                 }
             }
             .navigationTitle("الإعدادات")
+            .sheet(isPresented: $showPassword) { PasswordSheet(hasPassword: model.secrets?.vaultKey != nil) }
+            .confirmationDialog("تسجيل الخروج؟", isPresented: $confirmLogout, titleVisibility: .visible) {
+                Button("تسجيل الخروج", role: .destructive) { Task { await model.logout() } }
+            } message: {
+                Text(model.backupEnabled
+                     ? "تُرفع نسخة احتياطية مشفّرة أخيرة، ثم تُمسح البيانات من هذا الجهاز. يعيدها تسجيل الدخول بكلمة المرور."
+                     : "النسخ الاحتياطي متوقف: ستُحذف المحادثات من هذا الجهاز ولن تعود. جهات الاتصال تعود عند تسجيل الدخول.")
+            }
             .confirmationDialog("حذف الحساب نهائيًا؟", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("حذف", role: .destructive) { Task { await model.deleteAccount() } }
+            }
+        }
+    }
+}
+
+struct PasswordSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let hasPassword: Bool
+    @State private var old = ""
+    @State private var new = ""
+    @State private var confirm = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var valid: Bool { (!hasPassword || !old.isEmpty) && new.count >= AppModel.minPasswordLength && new == confirm }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if hasPassword {
+                    SecureField("كلمة المرور الحالية", text: $old).textContentType(.password)
+                }
+                Section {
+                    SecureField("كلمة المرور الجديدة", text: $new).textContentType(.newPassword)
+                    SecureField("تأكيد كلمة المرور", text: $confirm).textContentType(.newPassword)
+                } footer: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !new.isEmpty && new.count < AppModel.minPasswordLength { Text("\(AppModel.minPasswordLength) أحرف على الأقل.").foregroundStyle(.red) }
+                        if !confirm.isEmpty && confirm != new { Text("كلمتا المرور غير متطابقتين.").foregroundStyle(.red) }
+                        if let error { Text(error).foregroundStyle(.red) }
+                        Label("لا يمكن استعادة كلمة المرور إذا نُسيت؛ نسيانها يعني فقدان الحساب والمحادثات نهائيًا. تُسجَّل الأجهزة الأخرى خارج الحساب بعد التغيير.",
+                              systemImage: "exclamationmark.triangle.fill")
+                    }
+                }
+            }
+            .environment(\.layoutDirection, .rightToLeft)
+            .navigationTitle(hasPassword ? "تغيير كلمة المرور" : "تعيين كلمة مرور")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else {
+                        Button("حفظ") {
+                            busy = true
+                            Task {
+                                error = await model.changePassword(old: hasPassword ? old : nil, new: new)
+                                busy = false
+                                if error == nil { dismiss() }
+                            }
+                        }.disabled(!valid)
+                    }
+                }
             }
         }
     }
