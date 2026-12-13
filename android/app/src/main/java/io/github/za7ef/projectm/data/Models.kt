@@ -65,7 +65,7 @@ data class Conversation(
 ) {
     val lastDate get() = messages.lastOrNull()?.date ?: 0L
     val isGroup get() = peer.startsWith("g:")
-    val isList get() = peer.startsWith("l:")
+    val isList get() = peer.startsWith("b:")
 
     fun toJson(): JsonObject = buildJsonObject {
         extra.forEach { (k, v) -> put(k, v) }
@@ -140,6 +140,8 @@ class Secrets(
     var peerProfileKeys: MutableMap<String, ByteArray> = mutableMapOf(),
     var profileKeySentTo: MutableSet<String> = mutableSetOf(),
     var backupOff: Boolean = false,
+    /** 2.4 groups: sender keys and group keys (iOS Secrets.groupKeys) */
+    var groupKeys: MutableMap<String, GroupSecrets> = mutableMapOf(),
     /** backup fields this client does not use yet (groups, lists, calls, settings…), written back unchanged */
     var backupExtra: JsonObject = JsonObject(emptyMap()),
 ) {
@@ -158,6 +160,7 @@ class Secrets(
         put("peerProfileKeys", SwiftJson.stringDataMap(peerProfileKeys))
         put("profileKeySentTo", JsonArray(profileKeySentTo.map { JsonPrimitive(it) }))
         put("backupOff", backupOff)
+        put("groupKeys", GroupSecrets.mapTo(groupKeys))
         put("backupExtra", backupExtra)
     }
 
@@ -181,6 +184,7 @@ class Secrets(
                 peerProfileKeys = SwiftJson.stringDataMap(o["peerProfileKeys"]),
                 profileKeySentTo = (o["profileKeySentTo"] as? JsonArray)?.map { it.jsonPrimitive.content }?.toMutableSet() ?: mutableSetOf(),
                 backupOff = o.bool("backupOff") ?: false,
+                groupKeys = GroupSecrets.mapFrom(o["groupKeys"]),
                 backupExtra = (o["backupExtra"] as? JsonObject) ?: JsonObject(emptyMap()),
             )
         }.getOrNull()
