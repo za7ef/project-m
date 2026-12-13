@@ -1,0 +1,91 @@
+# Copyright © 2026 za7ef
+# Builds the Android app: unit tests (PM1 vectors + backup compatibility), then a signed release APK.
+# The keystore lives only in repository secrets:
+#   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+name: Android
+
+on:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name (e.g. 1.0)"
+        required: true
+        default: "1.0"
+      build:
+        description: "Build number (integer, must increase)"
+        required: true
+        default: "1"
+      release:
+        description: "Publish a GitHub release (tag android-v<version>-b<build>)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    env:
+      PM_VERSION_NAME: ${{ github.event.inputs.version || '1.0' }}
+      PM_VERSION_CODE: ${{ github.event.inputs.build || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Unit tests
+        run: gradle --no-daemon :app:testReleaseUnitTest
+
+      - name: Keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "::error::ANDROID_KEYSTORE_B64 secret is missing"; exit 1; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "PM_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed APK
+        env:
+          PM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify signature
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$BT/apksigner" verify --print-certs "$APK"
+          mkdir -p out
+          cp "$APK" "out/ProjectM-${PM_VERSION_NAME}-b${PM_VERSION_CODE}.apk"
+          sha256sum out/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectM-android-${{ env.PM_VERSION_NAME }}-b${{ env.PM_VERSION_CODE }}
+          path: android/out/*.apk
+
+      - name: Release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-v${PM_VERSION_NAME}-b${PM_VERSION_CODE}"
+          # not marked "latest", so the iOS update check (releases/latest) keeps pointing at the iOS release
+          gh release create "$TAG" out/*.apk \
+            --title "Project M Android ${PM_VERSION_NAME} (Build ${PM_VERSION_CODE})" \
+            --notes-file RELEASE_NOTES.md \
+            --latest=false
