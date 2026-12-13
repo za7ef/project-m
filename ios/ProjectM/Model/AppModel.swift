@@ -19,7 +19,7 @@ final class AppModel {
 
     static let preKeyBatch: UInt32 = 100
     static let preKeyLowWater = 20
-    static let defaultServer = "https://"
+    static let defaultServer = "https://193-122-65-216.sslip.io"
 
     var isRegistered: Bool { secrets != nil }
     var sortedChats: [Conversation] { chats.values.sorted { $0.lastDate > $1.lastDate } }
@@ -63,14 +63,12 @@ final class AppModel {
         return ["id": s.currentSPK, "pub": pub.base64EncodedString(), "sig": try s.identity.signPreKey(pub).base64EncodedString()]
     }
 
-    func register(server: String, username: String) async {
+    func register(username: String) async {
         lastError = nil
-        let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: trimmed), url.scheme == "https" || url.scheme == "http", url.host != nil else {
-            lastError = "عنوان الخادم غير صالح."; return
-        }
+        let trimmed = Self.defaultServer
+        let url = URL(string: trimmed)!
         let client = APIClient(base: url, token: nil)
-        guard await client.health() else { lastError = "تعذّر الوصول إلى الخادم. تحقّق من العنوان."; return }
+        guard await client.health() else { lastError = "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."; return }
         do {
             let identity = PM1Identity.generate()
             var s = Secrets(serverURL: trimmed, username: username.lowercased(), token: Self.randomToken(), identity: identity)
