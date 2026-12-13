@@ -38,6 +38,9 @@ final class AppModel {
     var callTimer: Task<Void, Never>?
     var callAudioActive = false
     let callSink = CallSink()
+    var screenSender: ScreenSender?        // 2.6
+    var screenReceiver: ScreenReceiver?
+    var screenViewerHidden = false
     var downloading: Set<String> = []
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
