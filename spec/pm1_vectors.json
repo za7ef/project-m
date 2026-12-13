@@ -1,0 +1,67 @@
+{
+ "protocol": "PM1",
+ "note": "All private keys are fixed test values. Ratchet DH keys generated during the run, in order: 0x09.., 0x0a.., 0x0b.., 0x0c..",
+ "alice": {
+  "ik_dh_priv": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+  "ik_sig_priv": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+  "identity": "pOCSkrZRwni5dyxWn1+puxPZBrRqtoyd+dwrRAn4ogmBOXcOqH0XX1ajVGbDTH7My42KkbTuN6Jd9g9bj8mzlA==",
+  "username": "alice",
+  "first_ratchet_priv": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=",
+  "ek_priv": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+ },
+ "bob": {
+  "ik_dh_priv": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+  "ik_sig_priv": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+  "identity": "Xf7dO2vUf2+ijuFdlp1bsOpTd01Ii9r53xxuASSz7yLKk6wXBRhwcdZ7g8f/Dv6BCOjsRTBXXXcmh5Mz29q+fA==",
+  "username": "bob",
+  "spk_id": 1,
+  "spk_priv": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=",
+  "spk_pub": "UKYUCbHd0DJemxa3AOcZ6XcsBwALG9d4bpB8ZT0gSV0=",
+  "spk_sig": "3+gJeEZQk/BWVC9KfwLIQJZVYcGwH+idRQPnkJBdblnKtTWZvqAggrquzmItm3bs4TXCRVssQOY8rZABzQ0+BA==",
+  "opk_id": 1,
+  "opk_priv": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY=",
+  "opk_pub": "9bLW5g+Ud+MQwpgtqqbJE2wQihd3xZR+RI+jfWgXRVc="
+ },
+ "ratchet_privs_in_order": [
+  "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
+  "CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgo=",
+  "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws=",
+  "DAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw="
+ ],
+ "x3dh_sk": "PfVPuAVdMBc6zF9gwU1OcrjeDNNG+ETkcDKfp9LMzok=",
+ "ad": "pOCSkrZRwni5dyxWn1+puxPZBrRqtoyd+dwrRAn4ogmBOXcOqH0XX1ajVGbDTH7My42KkbTuN6Jd9g9bj8mzlF3+3Ttr1H9voo7hXZadW7DqU3dNSIva+d8cbgEks+8iypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+ "messages": [
+  {
+   "from": "A",
+   "type": 3,
+   "plaintext": "مرحبا يا بوب 👋",
+   "wire": "AaTgkpK2UcJ4uXcsVp9fqbsT2Qa0araMnfncK0QJ+KIJgTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5QTvk/q6vIEx/0zWPycAHIYgdF0J4EoIn7GdPN/f+l7bQAAAAEAAAABMdSras7slhE3kXA3k25gcW+sVzr+lNnahKgCBEjfwRIAAAAAAAAAAA5Th7cvP5rI3NW3HgPJg50HXfLsf3u+5Acrdy6GBiFSKIOxP/PgsP4edxw="
+  },
+  {
+   "from": "A",
+   "type": 3,
+   "plaintext": "رسالة ثانية",
+   "wire": "AaTgkpK2UcJ4uXcsVp9fqbsT2Qa0araMnfncK0QJ+KIJgTl3Dqh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5QTvk/q6vIEx/0zWPycAHIYgdF0J4EoIn7GdPN/f+l7bQAAAAEAAAABMdSras7slhE3kXA3k25gcW+sVzr+lNnahKgCBEjfwRIAAAAAAAAAAXGkRpWoDN45IyaebuwZWvC3+/3bc5BaN4hRgbAk9V9NGm9KVxs="
+  },
+  {
+   "from": "B",
+   "type": 2,
+   "plaintext": "هلا أليس",
+   "wire": "AVfbSzWfI65eFG5OJRIFZwRyJQY0jBUMFHU9DJM9BNQhAAAAAAAAAACxmr67hQooPXKDCLqr+AKQ3PeDUSd4EmiJyphznr1i"
+  },
+  {
+   "from": "A",
+   "type": 2,
+   "plaintext": "ثالثة",
+   "wire": "Afd/9LEHiL/cpiyguxYNQnz1di2F8rXK1oB+ycP+u94JAAAAAgAAAAAvpmAIbjzp+OERsJs5V0EfejVa3E4LBpNBeQ=="
+  },
+  {
+   "from": "B",
+   "type": 2,
+   "plaintext": "تمام",
+   "wire": "AXOy2LdqqbU2YAMryPXYvuOjrk47On/Umt6B9zR6NKpoAAAAAQAAAABxA99QmL0MsSMCdYgy8AmBz3XlxHLc9o8="
+  }
+ ],
+ "safety_number": "010765499239751325653294468126142870591894462074506158751872",
+ "hkdf_check": "PLJfJfqs1XqQQ09k0DYvKi0tCpDPGlpMXbAtVuzExb80AHII1biHGFhl"
+}
