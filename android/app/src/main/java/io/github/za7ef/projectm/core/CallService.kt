@@ -50,7 +50,7 @@ class CallService : Service() {
             val n = Notification.Builder(c, CH_CALLS)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(title)
-                .setContentText("مكالمة صوتية مشفّرة")
+                .setContentText(if (App.core.calls.state.value?.video == true) "مكالمة فيديو مشفّرة" else "مكالمة صوتية مشفّرة")
                 .setCategory(Notification.CATEGORY_CALL)
                 .setOngoing(true)
                 .setContentIntent(openIntent(c))
@@ -70,10 +70,17 @@ class CallService : Service() {
         .setContentIntent(openIntent(this))
         .build()
 
+    private var projecting = false
+
+    /** Microphone always; mediaProjection while sharing; camera (2.8) while the call camera is on and allowed. */
     private fun foreground(share: Boolean) {
+        projecting = share
+        val cam = App.core.calls.state.value?.let { it.cameraOn || it.video } == true &&
+            checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (Build.VERSION.SDK_INT >= 30) {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             if (share) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (cam) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             startForeground(ID_CALL, note(), type)
         } else if (share) startForeground(ID_CALL, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         else startForeground(ID_CALL, note())
@@ -88,7 +95,9 @@ class CallService : Service() {
             val p = data?.let { runCatching { getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, it) }.getOrNull() }
             if (p == null || !App.core.calls.startShare(p)) runCatching { foreground(false) }
         } else {
-            runCatching { foreground(false) }.onFailure { stopSelf() }
+            // a refresh (camera on/off) keeps the mediaProjection type while a share is running
+            val share = projecting && App.core.calls.state.value?.sharing == true
+            runCatching { foreground(share) }.onFailure { runCatching { foreground(false) }.onFailure { stopSelf() } }
         }
         return START_NOT_STICKY
     }

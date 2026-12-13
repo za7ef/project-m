@@ -47,7 +47,10 @@ enum class CallPhase { calling, incoming, connecting, active, ended }
 data class CallState(val peer: String, val outgoing: Boolean, val phase: CallPhase, val connectedAt: Long? = null,
                      val muted: Boolean = false, val speaker: Boolean = false, val peerRinging: Boolean = false,
                      val endedReason: String? = null, val sharing: Boolean = false, val remoteSharing: Boolean = false,
-                     val remoteRotation: Int = 1, val remoteSize: Pair<Int, Int>? = null)
+                     val remoteRotation: Int = 1, val remoteSize: Pair<Int, Int>? = null,
+                     // 2.8 video calls
+                     val video: Boolean = false, val cameraOn: Boolean = false, val frontCamera: Boolean = true,
+                     val remoteCamera: Boolean = false, val error: String? = null)
 
 class Calls(private val ctx: Context, private val scope: CoroutineScope,
             private val signalOut: suspend (String, JsonObject) -> Unit,
@@ -69,7 +72,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     val level = MutableStateFlow(0f)
     /** set by the UI: shows an incoming-call notification when the app is in the background */
     var ringNotifier: ((peer: String?) -> Unit)? = null
-    /** set by the UI: starts/stops the foreground call service (microphone) */
+    /** set by the UI: starts/stops the foreground call service (microphone); called again when the camera changes */
     var serviceControl: ((Boolean) -> Unit)? = null
 
     private var cur: Active? = null
@@ -98,17 +101,19 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
 
     // MARK: outgoing
 
-    fun start(peer: String): String? {
+    fun start(peer: String, video: Boolean = false): String? {
         if (cur != null) return "هناك مكالمة جارية."
         if (!isContact(peer)) return "المكالمات لجهات الاتصال فقط."
         val c = Active(Prim.random(16), peer, true, Prim.random(32))
         cur = c
-        state.value = CallState(peer, true, CallPhase.calling)
+        // video calls start on the loudspeaker, like FaceTime
+        state.value = CallState(peer, true, CallPhase.calling, video = video, speaker = video)
         serviceControl?.invoke(true)
         scope.launch {
             try {
                 openRelay(c, 0)
-                signal(c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", "audio") })
+                signal(c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", if (video) "video" else "audio") })
+                if (video) startCamera()      // our preview shows while it rings; frames flow once media connects
             } catch (e: Exception) {
                 finish(CallOutcome.failed, (e as? ApiException)?.arabic ?: "تعذّر بدء المكالمة"); return@launch
             }
@@ -132,7 +137,11 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             onRotation = { rot -> if (cur === c) update { it.copy(remoteRotation = rot) } }
             onSize = { w, h -> if (cur === c) update { it.copy(remoteSize = w to h) } }
         }
-        val sender = ScreenSender(ctx, r).apply { onState = { on -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(sharing = on) } } } }
+        receiver.onCamera = { cam -> if (cur === c) update { it.copy(remoteCamera = cam) } }
+        val sender = ScreenSender(ctx, r).apply {
+            onState = { on -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(sharing = on) } } }
+            onCamera = { on -> scope.launch(Dispatchers.Main) { if (cur === c) { update { it.copy(cameraOn = on) }; serviceControl?.invoke(true) } } }
+        }
         rx = receiver; tx = sender
         r.onPacket = { kind, _, data ->
             when (kind) {
@@ -166,17 +175,18 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 val cid = runCatching { ByteArray(16) { i -> idHex.substring(2 * i, 2 * i + 2).toInt(16).toByte() } }.getOrNull() ?: return
                 if (secret.size != 32) return
                 // signaling is stored while offline: an old invite is only a missed call
+                val video = p.str("media") == "video"
                 if (System.currentTimeMillis() - ts > RING_TIMEOUT_MS || !isContact(peer)) {
-                    logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed)); return
+                    logCall(CallRecord(idHex, peer, false, video = video, date = ts, outcome = CallOutcome.missed)); return
                 }
                 if (cur != null) {
                     val busy = Active(cid, peer, false, secret)
                     scope.launch { signal(busy, "busy") }
-                    logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed)); return
+                    logCall(CallRecord(idHex, peer, false, video = video, date = ts, outcome = CallOutcome.missed)); return
                 }
                 val a = Active(cid, peer, false, secret)
                 cur = a
-                state.value = CallState(peer, false, CallPhase.incoming)
+                state.value = CallState(peer, false, CallPhase.incoming, video = video, speaker = video)
                 ring(true)
                 ringNotifier?.invoke(peer)
                 scope.launch { signal(a, "ringing") }
@@ -260,6 +270,9 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         update { it.copy(phase = CallPhase.active, connectedAt = System.currentTimeMillis()) }
         timer?.cancel()
         vibrate(40)
+        val st = state.value ?: return
+        if (st.cameraOn) tx?.goLive()
+        else if (st.video && !c.outgoing) startCamera()   // answered a video call: our camera joins
     }
 
     /** Stops media, logs the call, shows the reason briefly, then closes the call screen. */
@@ -277,8 +290,9 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         level.value = 0f
         serviceControl?.invoke(false)
         val dur = st.connectedAt?.let { (System.currentTimeMillis() - it) / 1000.0 } ?: 0.0
-        logCall(CallRecord(c.idHex, c.peer, c.outgoing, date = System.currentTimeMillis() - (dur * 1000).toLong(), duration = dur, outcome = outcome))
-        state.value = st.copy(phase = CallPhase.ended, endedReason = reason, sharing = false, remoteSharing = false)
+        logCall(CallRecord(c.idHex, c.peer, c.outgoing, video = st.video || st.cameraOn,
+            date = System.currentTimeMillis() - (dur * 1000).toLong(), duration = dur, outcome = outcome))
+        state.value = st.copy(phase = CallPhase.ended, endedReason = reason, sharing = false, remoteSharing = false, cameraOn = false, remoteCamera = false)
         scope.launch {
             delay(1500)
             if (cur === c) { cur = null; state.value = null }
@@ -287,10 +301,39 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
 
     // MARK: screen share
 
-    fun setRemoteSurface(s: android.view.Surface?) { rx?.setSurface(s) }
+    private var remoteSurf: android.view.Surface? = null
+    private var previewSurf: android.view.Surface? = null
+    fun setRemoteSurface(s: android.view.Surface?) { remoteSurf = s; rx?.setSurface(s) }
+    /** a view going away only clears the surface if a newer view has not replaced it (swap big ↔ small) */
+    fun dropRemoteSurface(s: android.view.Surface?) { if (remoteSurf === s) setRemoteSurface(null) }
     val canShare get() = state.value?.phase == CallPhase.active && tx != null
     fun startShare(p: MediaProjection): Boolean = tx?.start(p) ?: run { p.stop(); false }
-    fun stopShare() { tx?.stop() }
+    fun stopShare() { tx?.stopSharing() }
+
+    // MARK: 2.8 video
+
+    private fun hasCamera() = ctx.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Camera on (also how a voice call becomes video). The UI asks for the camera permission first. */
+    fun startCamera() {
+        val st = state.value ?: return
+        val t = tx ?: return
+        if (st.phase == CallPhase.ended) return
+        if (!hasCamera()) { update { it.copy(error = "اسمح للتطبيق باستخدام الكاميرا لمكالمات الفيديو.") }; return }
+        if (!st.speaker) { CallAudio.setSpeaker(ctx, true); update { it.copy(speaker = true) } }
+        serviceControl?.invoke(true)      // camera foreground-service type before opening the camera
+        if (!t.startCamera(st.frontCamera, st.phase == CallPhase.active)) update { it.copy(error = "تعذّر تشغيل الكاميرا.") }
+    }
+    fun stopCamera() { tx?.stopCamera() }
+    fun toggleCamera() { if (state.value?.cameraOn == true) stopCamera() else startCamera() }
+    fun flipCamera() {
+        val f = !(state.value?.frontCamera ?: true)
+        update { it.copy(frontCamera = f) }
+        tx?.switchCamera(f)
+    }
+    fun setPreviewSurface(s: android.view.Surface?, w: Int, h: Int) { previewSurf = s; tx?.setPreview(s, w, h) }
+    fun dropPreviewSurface(s: android.view.Surface?) { if (previewSurf === s) setPreviewSurface(null, 0, 0) }
+    fun clearError() = update { it.copy(error = null) }
 
     // MARK: ringing
 

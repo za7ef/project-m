@@ -25,6 +25,8 @@ object ScreenWire {
     const val CHUNK = 1200
     const val MAX_UNIT = 1_500_000
     const val PLI = 1; const val STARTED = 2; const val STOPPED = 3; const val REPORT = 4
+    /** 2.8: optional second byte of `started` (absent = screen, as sent by 2.6/2.7) */
+    const val SRC_SCREEN = 1; const val SRC_CAMERA = 2
     const val CONFIG = 1; const val FRAME = 2
 
     fun u16(v: Int) = byteArrayOf((v ushr 8).toByte(), v.toByte())
@@ -70,6 +72,8 @@ class ScreenReceiver {
     var onActive: ((Boolean) -> Unit)? = null
     var onRotation: ((Int) -> Unit)? = null
     var onSize: ((Int, Int) -> Unit)? = null
+    /** 2.8: the stream is the other side's camera (fill) rather than its screen (fit) */
+    var onCamera: ((Boolean) -> Unit)? = null
     var sendCtl: ((ByteArray) -> Unit)? = null
 
     private class Partial(val type: Int, val count: Int, val parts: HashMap<Int, ByteArray>, val born: Long)
@@ -97,7 +101,11 @@ class ScreenReceiver {
 
     fun control(d: ByteArray) = q.execute {
         when (d.firstOrNull()?.toInt()) {
-            ScreenWire.STARTED -> { setActive(true); needKey = true; pli(true) }
+            ScreenWire.STARTED -> {
+                val cam = d.size > 1 && d[1].toInt() == ScreenWire.SRC_CAMERA
+                val cb = onCamera; Handler(Looper.getMainLooper()).post { cb?.invoke(cam) }
+                setActive(true); needKey = true; pli(true)
+            }
             ScreenWire.STOPPED -> { setActive(false); reset() }
         }
     }
@@ -229,65 +237,136 @@ class ScreenReceiver {
     fun close() = q.execute { reset(); surface = null; q.shutdown() }
 }
 
-/** Sends this phone's screen (MediaProjection) to the other side. */
+/**
+ * Sends one video stream to the other side: this phone's screen (MediaProjection) or, in 2.8, its camera.
+ * The two are exclusive; `started` carries the source byte (1 screen, 2 camera) so the viewer can fit or fill.
+ */
 class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
     var onState: ((Boolean) -> Unit)? = null
+    /** 2.8: camera on/off (main thread) */
+    var onCamera: ((Boolean) -> Unit)? = null
     private val q = Executors.newSingleThreadExecutor { r -> Thread(r, "pm.screen.tx") }
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
+    private var camera: CameraSource? = null
     private var unitId = 0L
     @Volatile private var bitrate = 1_200_000
     private var lastPLI = 0L
     private var sps: ByteArray? = null; private var pps: ByteArray? = null
     private var w = 0; private var h = 0
     @Volatile var sharing = false; private set
+    @Volatile var cameraOn = false; private set
+    private var cameraLive = false
+    private var preview: Triple<Surface, Int, Int>? = null
     private val main = Handler(Looper.getMainLooper())
+
+    private fun openEncoder(fps: Int, repeatUs: Long?): Pair<MediaCodec, Surface> {
+        val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4)
+            repeatUs?.let { setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, it) }   // static screens still send frames
+            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+        }
+        val c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        c.setCallback(object : MediaCodec.Callback() {
+            override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
+            override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                val data = runCatching {
+                    val b = codec.getOutputBuffer(index)!!; b.position(info.offset); b.limit(info.offset + info.size)
+                    ByteArray(info.size).also { b.get(it) }
+                }.getOrNull()
+                runCatching { codec.releaseOutputBuffer(index, false) }
+                if (data != null) q.execute { output(data, info.flags, info.presentationTimeUs) }
+            }
+            override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { main.post { stopSharing(); stopCamera() } }
+            override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
+        })
+        c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        val s = c.createInputSurface()
+        c.start()
+        return c to s
+    }
 
     /** Starts after the user allowed screen capture (the call service must already run as a mediaProjection service). */
     fun start(p: MediaProjection): Boolean {
         if (sharing) return true
+        if (cameraOn) stopCamera()
         val m = ctx.resources.displayMetrics
         val long = maxOf(m.widthPixels, m.heightPixels).toFloat()
         val k = minOf(1f, 1280f / long)
         w = ((m.widthPixels * k).toInt() / 16) * 16; h = ((m.heightPixels * k).toInt() / 16) * 16
         return try {
-            val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                setInteger(MediaFormat.KEY_FRAME_RATE, 20)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4)
-                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000L)   // static screens still send frames
-                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
-            }
-            val c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            c.setCallback(object : MediaCodec.Callback() {
-                override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
-                override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-                    val data = runCatching {
-                        val b = codec.getOutputBuffer(index)!!; b.position(info.offset); b.limit(info.offset + info.size)
-                        ByteArray(info.size).also { b.get(it) }
-                    }.getOrNull()
-                    runCatching { codec.releaseOutputBuffer(index, false) }
-                    if (data != null) q.execute { output(data, info.flags, info.presentationTimeUs) }
-                }
-                override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { main.post { stop() } }
-                override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
-            })
-            c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val s = c.createInputSurface()
-            c.start()
-            p.registerCallback(object : MediaProjection.Callback() { override fun onStop() { main.post { stop() } } }, main)
+            val (c, s) = openEncoder(20, 250_000L)
+            codec = c; inputSurface = s
+            p.registerCallback(object : MediaProjection.Callback() { override fun onStop() { main.post { stopSharing() } } }, main)
             display = p.createVirtualDisplay("ProjectM-share", w, h, m.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, null)
-            projection = p; codec = c; inputSurface = s
+            projection = p
             sharing = true
-            relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STARTED.toByte()))
+            relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STARTED.toByte(), ScreenWire.SRC_SCREEN.toByte()))
             onState?.invoke(true)
             true
-        } catch (e: Exception) { stop(); false }
+        } catch (e: Exception) { stopSharing(); runCatching { p.stop() }; false }
+    }
+
+    // MARK: 2.8 camera
+
+    /** Camera on: preview right away; frames go out only when [live] (the call is connected). Main thread. */
+    fun startCamera(front: Boolean, live: Boolean): Boolean {
+        if (cameraOn) { if (live) goLive(); return true }
+        if (sharing) stopSharing()
+        w = 720; h = 1280
+        return try {
+            val (c, s) = openEncoder(CameraSource.FPS, null)
+            codec = c; inputSurface = s
+            val cam = CameraSource(ctx, s, w, h) { main.post { stopCamera() } }
+            camera = cam
+            preview?.let { (ps, pw, ph) -> cam.setPreview(ps, pw, ph) }
+            cam.start(front)
+            cameraOn = true
+            cameraLive = false
+            onCamera?.invoke(true)
+            if (live) goLive()
+            true
+        } catch (e: Exception) { stopCamera(); false }
+    }
+
+    /** The call connected: start sending the camera (or it was turned on mid-call). */
+    fun goLive() {
+        val cam = camera ?: return
+        if (cameraLive) return
+        cameraLive = true
+        cam.live = true
+        relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STARTED.toByte(), ScreenWire.SRC_CAMERA.toByte()))
+        codec?.let { c -> runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } }
+    }
+
+    fun switchCamera(front: Boolean) { camera?.switch(front) }
+
+    /** The local preview view (null when it goes away). */
+    fun setPreview(s: Surface?, pw: Int, ph: Int) {
+        preview = s?.let { Triple(it, pw, ph) }
+        camera?.setPreview(s, pw, ph)
+    }
+
+    fun stopCamera() {
+        val was = cameraOn
+        val live = cameraLive
+        cameraOn = false; cameraLive = false
+        camera?.stop(); camera = null
+        releaseEncoder()
+        if (was) { if (live) relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STOPPED.toByte())); onCamera?.invoke(false) }
+    }
+
+    private fun releaseEncoder() {
+        runCatching { codec?.stop() }; runCatching { codec?.release() }; codec = null
+        runCatching { inputSurface?.release() }; inputSurface = null
+        sps = null; pps = null
     }
 
     private fun output(data: ByteArray, flags: Int, ptsUs: Long) {
@@ -335,16 +414,16 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
         }
     }
 
-    fun stop() {
+    fun stopSharing() {
         val was = sharing
         sharing = false
         runCatching { display?.release() }; display = null
-        runCatching { codec?.stop() }; runCatching { codec?.release() }; codec = null
-        runCatching { inputSurface?.release() }; inputSurface = null
+        if (!cameraOn) releaseEncoder()
         runCatching { projection?.stop() }; projection = null
-        sps = null; pps = null
         if (was) { relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STOPPED.toByte())); onState?.invoke(false) }
     }
+
+    fun stop() { stopSharing(); stopCamera() }
 
     fun close() { stop(); q.shutdown() }
 }
