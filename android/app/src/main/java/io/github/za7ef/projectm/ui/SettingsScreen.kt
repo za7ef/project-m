@@ -313,7 +313,27 @@ private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit)
         Text("Project M", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("الإصدار ${BuildConfig.VERSION_NAME} (البناء ${BuildConfig.VERSION_CODE}) · أندرويد", color = PM.secondary,
             style = TextStyle(textDirection = TextDirection.Content))
-        if (update != null) UpdateBanner(update) else Text("التطبيق محدّث إلى أحدث إصدار.", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var checking by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf<String?>(null) }
+        var found by remember { mutableStateOf<UpdateInfo?>(null) }
+        found?.let { UpdateSheet(it) { found = null } }
+        if (update != null) UpdateBanner(update)
+        Spacer(Modifier.height(8.dp))
+        Group {
+            SRow(if (checking) "جارٍ التحقق…" else "التحقق من التحديثات", PM.accent) {
+                if (!checking) { checking = true; result = null
+                    scope.launch {
+                        UpdateChecker.check(ctx)
+                            .onSuccess { u -> if (u == null) result = "التطبيق محدّث إلى أحدث إصدار." else found = u }
+                            .onFailure { e -> result = e.message ?: "تعذّر التحقق من التحديثات." }
+                        checking = false
+                    }
+                }
+            }
+        }
+        result?.let { Text(it, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, start = 20.dp)) }
         Text("مراسلة خاصة مشفّرة من طرف لطرف، بدون رقم جوال أو بريد، وبدون إعلانات أو تتبّع.", modifier = Modifier.padding(top = 16.dp))
         Spacer(Modifier.height(12.dp))
         Group {

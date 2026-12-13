@@ -51,8 +51,14 @@ enum class Tab(val title: String) { chats("الدردشات"), contacts("جها�
 fun MainScreen(core: Core, pendingChat: MutableState<String?>) {
     var tab by rememberSaveable { mutableStateOf(Tab.chats) }
     var openChat by rememberSaveable { mutableStateOf<String?>(null) }
-    var update by remember { mutableStateOf<UpdateInfo?>(null) }
-    LaunchedEffect(Unit) { update = UpdateChecker.check() }
+    val update by UpdateChecker.available
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var autoSheet by remember { mutableStateOf<UpdateInfo?>(null) }
+    // launch check (at most every 6 h); the sheet opens by itself once per new build until «لاحقًا»
+    LaunchedEffect(Unit) {
+        UpdateChecker.checkOnLaunch(ctx)?.let { if (!UpdateChecker.dismissed(ctx, it.build)) autoSheet = it }
+    }
+    autoSheet?.let { u -> UpdateSheet(u) { autoSheet = null } }
     LaunchedEffect(pendingChat.value) { pendingChat.value?.let { openChat = it; pendingChat.value = null } }
 
     // iOS-style push: the chat slides in from the leading edge over the tabs
@@ -89,7 +95,7 @@ private fun Tabs(core: Core, tab: Tab, select: (Tab) -> Unit, update: UpdateInfo
             val callLog by core.calls.log.collectAsStateWithLifecycle()
             val unseen = remember(statuses, contacts) { core.statusOwners(false).count { core.hasUnseenStatus(it) } }
             val badges = mapOf(Tab.chats to chats.values.sumOf { it.unread }, Tab.contacts to contacts.incoming.size, Tab.updates to unseen, Tab.calls to callLog.let { core.calls.unseenMissed })
-            GlassTabBar(tab, badges, select)
+            GlassTabBar(tab, badges, select, dot = if (update != null) Tab.settings else null)
         }
     })
 }
@@ -101,7 +107,7 @@ private fun Tab.icon() = when (this) {
 
 /** Floating glass capsule like the iOS 26 tab bar; the selected tab sits in an inner pill that slides. */
 @Composable
-private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> Unit) {
+private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> Unit, dot: Tab? = null) {
     val shape = RoundedCornerShape(50)
     BoxWithConstraints(Modifier.navigationBarsPadding().padding(start = 22.dp, end = 22.dp, bottom = 8.dp).fillMaxWidth().height(64.dp)
         .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
@@ -125,6 +131,9 @@ private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> U
                             .background(PM.danger).padding(horizontal = 5.dp)) {
                             Text(if (b > 99) "99+" else "$b", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
+                        // update available: a plain dot on «الإعدادات»
+                        else if (t == dot) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(10.dp)
+                            .clip(RoundedCornerShape(50)).background(PM.danger))
                     }
                     Text(t.title, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -280,12 +289,13 @@ fun Avatar(core: Core, peer: String, size: Dp) {
 
 @Composable
 fun UpdateBanner(u: UpdateInfo) {
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var sheet by remember { mutableStateOf(false) }
+    if (sheet) UpdateSheet(u) { sheet = false }
     Card(colors = CardDefaults.cardColors(containerColor = PM.surface), shape = RoundedCornerShape(26.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { uri.openUri(u.url) }) {
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { sheet = true }) {
         Column(Modifier.padding(14.dp)) {
             Text("يتوفر تحديث جديد: ${u.version} (${u.build})", fontWeight = FontWeight.SemiBold)
-            Text("اضغط لفتح صفحة التنزيل.", color = PM.secondary, fontSize = 13.sp)
+            Text("اضغط للتحديث من داخل التطبيق.", color = PM.secondary, fontSize = 13.sp)
         }
     }
 }
