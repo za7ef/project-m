@@ -51,3 +51,12 @@ X25519، وEd25519، وHKDF-SHA256، وHMAC-SHA256، وAES-256-GCM، وSHA-512.
 
 ## ملف النسخة الاحتياطية المحلي (1.3)
 `"PMB1" | u8 طول اسم المستخدم | اسم المستخدم (UTF-8) | ختم Backup نفسه المرسل إلى الخادم`. الامتداد `.pmbackup`.
+
+## المكالمات (المرحلة 2)
+- الإشارات حمولة PM1 عادية: `{"kind":"call","op":"invite|ringing|accept|decline|busy|cancel|end","id":<16 بايت hex>,"ts":ms}`، والدعوة تحمل `secret` (32 بايت base64).
+- الدعوة الأقدم من 45 ثانية تُسجَّل فائتة ولا ترن. مهلة الرنين 45 ثانية، ومهلة التوصيل 20 ثانية.
+- `POST /v1/call/ticket {peer, callId, side}`: جهات الاتصال فقط؛ side 0 للمتصل ويسجّل الدعوة، وside 1 مسموح فقط للمدعو. الرد `{host, port, expiry, ticket}`.
+- المرحّل UDP على المنفذ 3478. الحزمة: `'P' | callId(16) | side(1) | expiry(u32) | ticket(16) | seq(u64) | AES-256-GCM(kind(1)|data) | tag(16)`.
+- `ticket = HMAC-SHA256(server_secret, "PMRelay1"|callId|side|expiry)[0..16]`.
+- `key_side = HKDF(ikm=secret, salt=callId, info="ProjectM_CallKey_v1"|side, 32)`، والـnonce `side|000|seq`، والـAAD رأس المرحّل (38 بايت). kind: 0 نبضة، 1 إطار Opus (20ms، 48kHz أحادي).
+- المتجهات في `pm1_vectors.json` تحت `call`.

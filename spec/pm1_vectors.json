@@ -75,5 +75,16 @@
   "id_nonce": "KioqKioqKioqKioq",
   "id_blob": "KioqKioqKioqKioqFSZ5IRYfmQFGYWKOZGiWXYtnoW+mwgvcYGxjAdfaBOq/g+Doms5JDpt1dhX1Y+AkWa9ngSk75Kx1uMoEQhXWgaZHXPIVsSs3iNGDFUe371c="
  },
+ "call": {
+  "secret": "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=",
+  "call_id": "AAECAwQFBgcICQoLDA0ODw==",
+  "header": "UAABAgMEBQYHCAkKCwwNDg8AcT+zAEREREREREREREREREREREQ=",
+  "seq": 7,
+  "kind": 1,
+  "data": "b3B1cy1mcmFtZQ==",
+  "key0": "vlK6ldJgCX5DH+X9AkP2Ib3S26Y+X8Jm/xAIvqV0j9Q=",
+  "key1": "Noueknk3lVWz19eE56wf7wOR7MoQ77G6Ny1Do7y9XGQ=",
+  "packet": "UAABAgMEBQYHCAkKCwwNDg8AcT+zAEREREREREREREREREREREQAAAAAAAAAB96wRBXOWMxubR1IfcgZ62t794gkJpKYUfhDfg=="
+ },
  "hkdf_check": "PLJfJfqs1XqQQ09k0DYvKi0tCpDPGlpMXbAtVuzExb80AHII1biHGFhl"
 }

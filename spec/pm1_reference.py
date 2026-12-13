@@ -195,6 +195,42 @@ def vault_open(key: bytes, kind: str, username: str, blob: bytes) -> bytes:
     return AESGCM(key).decrypt(blob[:12], blob[12:], vault_aad(kind, username))
 
 
+# ---- المكالمات (المرحلة 2): حزم وسائط مشفّرة عبر المرحّل ----
+INFO_CALL = b"ProjectM_CallKey_v1"
+
+
+def relay_header(call_id: bytes, side: int, expiry: int, ticket: bytes) -> bytes:
+    return b"P" + call_id + bytes([side]) + struct.pack(">I", expiry) + ticket
+
+
+def call_key(secret: bytes, call_id: bytes, side: int) -> bytes:
+    """مفتاح مستقل لكل اتجاه، فلا يتكرر nonce بين الطرفين."""
+    return hkdf(secret, call_id, INFO_CALL + bytes([side]), 32)
+
+
+def call_seal(secret, call_id, side, seq, header, kind, data):
+    nonce = bytes([side, 0, 0, 0]) + struct.pack(">Q", seq)
+    return header + struct.pack(">Q", seq) + AESGCM(call_key(secret, call_id, side)).encrypt(nonce, bytes([kind]) + data, header)
+
+
+def call_open(secret, call_id, packet):
+    header, seq = packet[:38], struct.unpack(">Q", packet[38:46])[0]
+    side = header[17]
+    nonce = bytes([side, 0, 0, 0]) + struct.pack(">Q", seq)
+    pt = AESGCM(call_key(secret, call_id, side)).decrypt(nonce, packet[46:], header)
+    return side, seq, pt[0], pt[1:]
+
+
+def call_vectors():
+    secret, cid = bytes([0x33]) * 32, bytes(range(16))
+    hdr = relay_header(cid, 0, 1_900_000_000, bytes([0x44]) * 16)
+    pkt = call_seal(secret, cid, 0, 7, hdr, 1, b"opus-frame")
+    assert call_open(secret, cid, pkt) == (0, 7, 1, b"opus-frame")
+    return {"secret": b64(secret), "call_id": b64(cid), "header": b64(hdr), "seq": 7, "kind": 1,
+            "data": b64(b"opus-frame"), "key0": b64(call_key(secret, cid, 0)), "key1": b64(call_key(secret, cid, 1)),
+            "packet": b64(pkt)}
+
+
 def vault_vectors():
     pw, salt, user = "كلمة سر Project M 2026", bytes(range(1, 17)), "alice"
     master, auth, vk = vault_keys(pw, salt)
@@ -242,6 +278,7 @@ def make_vectors():
         "messages": msgs,
         "safety_number": safety_number(alice.blob, b"alice", bob.blob, b"bob"),
         "vault": vault_vectors(),
+        "call": call_vectors(),
         "hkdf_check": b64(hkdf(b"\x0b" * 22, bytes(range(13)), bytes(range(0xf0, 0xfa)), 42)),
     }
 
