@@ -90,6 +90,8 @@ struct RootView: View {
             Tab("الإعدادات", systemImage: "gearshape.fill") { SettingsView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        // design rule: every top bar is a progressive blur over scrolling content, no hard edge or divider
+        .scrollEdgeEffectStyle(.soft, for: .all)
         .overlay(alignment: .top) { UpdateBanner() }
         .fullScreenCover(isPresented: Binding(get: { model.call != nil }, set: { if !$0 { model.endFromUI() } })) {
             if let c = model.call { CallView(call: c) }
