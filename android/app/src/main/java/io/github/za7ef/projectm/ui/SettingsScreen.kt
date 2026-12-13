@@ -222,7 +222,7 @@ private fun FlowRowPresets(pick: (String) -> Unit) {
 }
 
 /** Center-cropped 512×512 JPEG. Re-encoding drops EXIF (location, camera data). */
-private fun squareJpeg(ctx: android.content.Context, uri: Uri): ByteArray? = runCatching {
+internal fun squareJpeg(ctx: android.content.Context, uri: Uri): ByteArray? = runCatching {
     val src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { d, _, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }

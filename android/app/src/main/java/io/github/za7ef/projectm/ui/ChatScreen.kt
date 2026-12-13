@@ -53,6 +53,9 @@ import io.github.za7ef.projectm.data.attachment
 import io.github.za7ef.projectm.core.MediaPrep
 import io.github.za7ef.projectm.core.VoiceRecorder
 import io.github.za7ef.projectm.core.Sounds
+import io.github.za7ef.projectm.data.ChatID
+import io.github.za7ef.projectm.data.readBy
+import io.github.za7ef.projectm.data.sentTo
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -79,6 +82,11 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var draft by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var showSafety by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    val groups by core.groups.collectAsStateWithLifecycle()
+    val lists by core.lists.collectAsStateWithLifecycle()
+    val direct = ChatID.isDirect(peer)
+    val canSend = remember(groups, peer) { core.canSend(peer) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val recorder = remember { VoiceRecorder(ctx.applicationContext) }
@@ -152,7 +160,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                         }
                     }
                 } else {
-                    val rows = remember(messages) { buildRows(messages) }
+                    val rows = remember(messages) { buildRows(messages, ChatID.listId(peer) != null) }
                     LazyColumn(
                         state = listState, reverseLayout = true,
                         verticalArrangement = Arrangement.Top,
@@ -184,7 +192,12 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 }
                 if (!core.canEdit(e)) LaunchedEffect(e.id) { editing = null }
             }
-            Composer(draft, { draft = it }, editing = editing != null, preparing = preparing,
+            if (!canSend) {
+                val g = ChatID.gid(peer)?.let { groups[it] }
+                Text(if (g == null || g.left) "لم تعد عضوًا في هذه المجموعة." else "الإرسال في هذه المجموعة للمشرفين فقط.",
+                    color = PM.secondary, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp))
+            } else Composer(draft, { draft = it }, editing = editing != null, preparing = preparing,
                 sendOriginal = sendOriginal, onToggleOriginal = { sendOriginal = !sendOriginal }, recorder = recorder,
                 onAttach = { act ->
                     when (act) {
@@ -209,11 +222,12 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 })
         }
     }, overlay = {
-        ChatHeader(core, peer, connected, back, onInfo = { showSafety = true },
+        ChatHeader(core, peer, connected, groups.hashCode() + lists.hashCode(), back, onInfo = { if (direct) showSafety = true else showInfo = true },
             onCall = { Toast.makeText(ctx, "المكالمات قادمة في إصدار أندرويد قريب.", Toast.LENGTH_SHORT).show() })
     })
 
-    if (showLocation) LocationSheet(core.displayName(peer), onSend = { lat, lon, place -> core.sendLocation(lat, lon, place, peer) },
+    if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })
+    if (showLocation) LocationSheet(core.chatTitle(peer), onSend = { lat, lon, place -> core.sendLocation(lat, lon, place, peer) },
         onDismiss = { showLocation = false })
     viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime) { viewer = null } }
 
@@ -234,7 +248,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
 
 /** iOS chat header: glass back circle (leading), centered avatar + name + @handle, glass call circle (trailing), soft fade. */
 @Composable
-private fun ChatHeader(core: Core, peer: String, connected: Boolean, back: () -> Unit, onInfo: () -> Unit, onCall: () -> Unit) {
+private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("UNUSED_PARAMETER") namesKey: Int, back: () -> Unit, onInfo: () -> Unit, onCall: () -> Unit) {
     Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
         0f to PM.chatTop, 0.55f to PM.chatTop.copy(alpha = 0.8f), 1f to PM.chatTop.copy(alpha = 0f)))) {
         Box(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp)) {
@@ -242,14 +256,14 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, back: () ->
             Row(Modifier.align(Alignment.Center).clip(RoundedCornerShape(50))
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onInfo).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Avatar(core, peer, 34.dp)
+                ChatAvatar(core, peer, 34.dp)
                 Column(Modifier.padding(start = 8.dp)) {
-                    Text(core.displayName(peer), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.outBubble, maxLines = 1)
-                    Text(if (connected) "@$peer" else "جارٍ الاتصال…", fontSize = 13.sp, color = PM.secondary, maxLines = 1,
+                    Text(core.chatTitle(peer), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.outBubble, maxLines = 1)
+                    Text(if (connected) core.chatSubtitle(peer) else "جارٍ الاتصال…", fontSize = 13.sp, color = PM.secondary, maxLines = 1,
                         style = TextStyle(textDirection = TextDirection.Content))
                 }
             }
-            Box(Modifier.align(Alignment.CenterEnd)) { GlassCircleButton(PMIcon.phone, "اتصال", tint = PM.outBubble, size = 48.dp, onClick = onCall) }
+            if (ChatID.isDirect(peer)) Box(Modifier.align(Alignment.CenterEnd)) { GlassCircleButton(PMIcon.phone, "اتصال", tint = PM.outBubble, size = 48.dp, onClick = onCall) }
         }
     }
 }
@@ -309,7 +323,7 @@ private fun dayLabel(ms: Long): String {
     }
 }
 
-private fun buildRows(messages: List<ChatMessage>): List<Row_> {
+private fun buildRows(messages: List<ChatMessage>, isList: Boolean = false): List<Row_> {
     val out = ArrayList<Row_>(messages.size + 8)
     val lastOut = messages.indexOfLast { it.outgoing && it.system != true }
     // walk newest → oldest (the list is reversed)
@@ -317,19 +331,24 @@ private fun buildRows(messages: List<ChatMessage>): List<Row_> {
         val m = messages[i]
         val next = messages.getOrNull(i + 1)
         val prev = messages.getOrNull(i - 1)
-        if (i == lastOut) receipt(m)?.let { out.add(it) }   // iOS: status line under the last outgoing message
-        val sameAsNext = next != null && next.outgoing == m.outgoing && next.system != true && next.date - m.date < 60_000 && dayKey(next.date) == dayKey(m.date)
+        if (i == lastOut) receipt(m, isList)?.let { out.add(it) }   // iOS: status line under the last outgoing message
+        val sameAsNext = next != null && next.outgoing == m.outgoing && next.sender == m.sender && next.system != true && next.date - m.date < 60_000 && dayKey(next.date) == dayKey(m.date)
         val newDay = prev == null || dayKey(prev.date) != dayKey(m.date) || m.date - prev.date > 3_600_000
-        val sameAsPrev = !newDay && prev != null && prev.outgoing == m.outgoing && prev.system != true && m.date - prev.date < 60_000
+        val sameAsPrev = !newDay && prev != null && prev.outgoing == m.outgoing && prev.sender == m.sender && prev.system != true && m.date - prev.date < 60_000
         out.add(Row_.Msg(m, tail = !sameAsNext, gapAbove = !sameAsPrev))
         if (newDay) out.add(Row_.Day(dayLabel(m.date), m.id))
     }
     return out
 }
 
-private fun receipt(m: ChatMessage): Row_.Receipt? = when (m.status) {
+private fun receipt(m: ChatMessage, isList: Boolean): Row_.Receipt? = when (m.status) {
     ChatStatus.sending, ChatStatus.queued -> Row_.Receipt("جارٍ الإرسال…", false)
-    ChatStatus.sent -> Row_.Receipt("تم الإرسال", false)
+    // groups and lists: who read it (pairwise receipts); lists also say how many it reached
+    ChatStatus.sent -> when {
+        m.readBy.isNotEmpty() -> Row_.Receipt("قرأها ${m.readBy.size}", false)
+        isList && m.sentTo != null -> Row_.Receipt("أُرسلت إلى ${m.sentTo}", false)
+        else -> Row_.Receipt("تم الإرسال", false)
+    }
     ChatStatus.read -> Row_.Receipt("تمت القراءة", false)
     ChatStatus.failed -> Row_.Receipt("لم يتم الإرسال — اضغط مطولًا لإعادة المحاولة", true)
     ChatStatus.received -> null
@@ -391,6 +410,9 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     }
     // mine on the physical LEFT like iOS Arabic (RTL layout: Alignment.End is the left edge)
     Column(Modifier.fillMaxWidth().padding(top = if (gapAbove) 8.dp else 2.dp), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+        // groups: the sender's name above the first bubble of a run
+        if (!m.outgoing && gapAbove && m.sender != null) Text(core.displayName(m.sender), color = PM.secondary, fontSize = 12.sp,
+            maxLines = 1, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 2.dp))
         Box {
             val att = m.deleted != true && m.attachment != null
             val shape = BubbleShape(tail, tailOnRight = !m.outgoing)   // iOS: tailOnRight = (RTL) != outgoing
@@ -445,7 +467,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             title = { Text("حذف الرسالة") },
             confirmButton = {
                 Column {
-                    if (core.canDeleteForEveryone(m)) TextButton({ core.deleteForEveryone(m.id, peer); confirmDelete = false }) { Text("حذف لدى الجميع", color = PM.danger) }
+                    if (core.canDeleteForEveryone(m, peer)) TextButton({ core.deleteForEveryone(m.id, peer); confirmDelete = false }) { Text("حذف لدى الجميع", color = PM.danger) }
                     TextButton({ core.deleteForMe(m.id, peer); confirmDelete = false }) { Text("حذف لدي فقط", color = PM.danger) }
                     TextButton({ confirmDelete = false }) { Text("إلغاء") }
                 }

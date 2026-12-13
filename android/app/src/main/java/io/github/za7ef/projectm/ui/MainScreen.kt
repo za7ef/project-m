@@ -149,8 +149,22 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
     val chats by core.chats.collectAsStateWithLifecycle()
     val profiles by core.profiles.collectAsStateWithLifecycle()
     val connected by core.connected.collectAsStateWithLifecycle()
-    // groups and broadcast lists restored from an iPhone backup are kept but shown from phase A4
-    val list = remember(chats) { chats.values.filter { !it.isGroup && !it.isList && it.messages.isNotEmpty() }.sortedByDescending { it.lastDate } }
+    val groups by core.groups.collectAsStateWithLifecycle()
+    val lists by core.lists.collectAsStateWithLifecycle()
+    // groups and broadcast lists show even before the first message
+    val list = remember(chats, groups, lists) {
+        chats.values.filter { c ->
+            when {
+                c.isGroup -> groups.containsKey(c.peer.removePrefix("g:")) || c.messages.isNotEmpty()
+                c.isList -> lists.containsKey(c.peer.removePrefix("b:"))
+                else -> c.messages.isNotEmpty()
+            }
+        }.sortedByDescending { if (it.messages.isEmpty()) Long.MAX_VALUE else it.lastDate }
+    }
+    var menu by remember { mutableStateOf(false) }
+    var newGroup by remember { mutableStateOf(false) }
+    var newList by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val state = rememberLazyListState()
     val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
     Box(Modifier.fillMaxSize()) {
@@ -161,29 +175,47 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
                 Text("لا توجد محادثات بعد. أضف جهة اتصال بمعرّفها من «جهات الاتصال».", color = PM.secondary,
                     modifier = Modifier.padding(32.dp))
             }
-            itemsIndexed(list, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode(), separator = i > 0) { open(c.peer) } }
+            itemsIndexed(list, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0) { open(c.peer) } }
         }
-        SoftTopBar(if (scrolled) Tab.chats.title else "", actions = { GlassCircleButton(PMIcon.compose, "محادثة جديدة", tint = PM.accent, onClick = compose) })
+        SoftTopBar(if (scrolled) Tab.chats.title else "", actions = {
+            Box {
+                GlassCircleButton(PMIcon.compose, "محادثة جديدة", tint = PM.accent) { menu = true }
+                DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(18.dp), containerColor = PM.surface2) {
+                    DropdownMenuItem({ Text("محادثة جديدة") }, { menu = false; compose() }, leadingIcon = { Glyph(PMIcon.compose, PM.text, Modifier.size(20.dp)) })
+                    DropdownMenuItem({ Text("مجموعة جديدة") }, { menu = false; newGroup = true }, leadingIcon = { Glyph(PMIcon.contacts, PM.text, Modifier.size(20.dp)) })
+                    DropdownMenuItem({ Text("رسالة جماعية جديدة") }, { menu = false; newList = true }, leadingIcon = { Glyph(PMIcon.send, PM.text, Modifier.size(20.dp)) })
+                }
+            }
+        })
     }
+    if (newGroup) MemberPicker(core, "مجموعة جديدة", "إنشاء", askName = true, onDismiss = { newGroup = false }, onDone = { name, members ->
+        newGroup = false
+        core.createGroup(name, null, members) { chat ->
+            if (chat != null) open(chat) else android.widget.Toast.makeText(ctx, core.lastError.value ?: "تعذّر إنشاء المجموعة.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    })
+    if (newList) MemberPicker(core, "رسالة جماعية جديدة", "إنشاء", askName = true, max = io.github.za7ef.projectm.data.BroadcastList.MAX_MEMBERS,
+        onDismiss = { newList = false }, onDone = { name, members -> newList = false; open(core.createList(name, members)) })
 }
 
 /** iOS chat row: unread dot, 50 avatar, bold name + 2-line preview; time + chevron on the far side; hairline between rows only. */
 @Composable
 private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean, onClick: () -> Unit) {
-    val last = c.messages.last()
+    val last = c.messages.lastOrNull()
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(if (c.unread > 0) PM.accent else Color.Transparent))
-        Box(Modifier.padding(start = 12.dp)) { Avatar(core, c.peer, 50.dp) }
+        Box(Modifier.padding(start = 12.dp)) { ChatAvatar(core, c.peer, 50.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             if (separator) Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
             Row(Modifier.padding(top = 10.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(core.displayName(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(preview(last), color = PM.secondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    Text(core.chatTitle(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(last?.let { m -> (if (m.sender != null && !m.outgoing && m.system != true && m.deleted != true) core.displayName(m.sender) + ": " else "") + preview(m) }
+                        ?: core.chatSubtitle(c.peer), color = PM.secondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp))
                 }
                 Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(shortTime(last.date), color = PM.secondary, fontSize = 14.sp)
+                    if (last != null) Text(shortTime(last.date), color = PM.secondary, fontSize = 14.sp)
                     Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.padding(start = 6.dp).size(13.dp))
                 }
             }
