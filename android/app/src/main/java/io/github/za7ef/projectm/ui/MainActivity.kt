@@ -40,6 +40,12 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(call?.video, call?.cameraOn, call?.remoteCamera, call?.remoteSharing, call?.phase) {
                     runCatching { setPictureInPictureParams(pipParams()) }
                 }
+                // call over while in Picture in Picture: leave PiP (the call window would stay frozen otherwise)
+                LaunchedEffect(call == null || call?.phase == io.github.za7ef.projectm.core.CallPhase.ended) {
+                    if ((call == null || call?.phase == io.github.za7ef.projectm.core.CallPhase.ended) && CallPip.active.value) {
+                        kotlinx.coroutines.delay(1600); if (isInPictureInPictureMode) moveTaskToBack(false)
+                    }
+                }
                 if (signedIn) androidx.compose.foundation.layout.Box {
                     MainScreen(core, pendingChat)
                     CallOverlay(core)
