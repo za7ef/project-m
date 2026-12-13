@@ -481,6 +481,9 @@ struct BubbleRow: View {
                     .foregroundStyle(Theme.avatarGradients[abs(s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Theme.avatarGradients.count][1])
                     .padding(.horizontal, 14).padding(.top, 7)
             }
+            if let ref = message.statusRef, message.deleted != true {
+                StatusQuote(label: ref, color: textColor).padding(.horizontal, 8).padding(.top, 8)
+            }
             if message.deleted == true {
                 Label("تم حذف هذه الرسالة", systemImage: "nosign")
                     .font(Theme.plex("Regular", model.settings.textSize - 2)).italic()
