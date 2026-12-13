@@ -3,7 +3,7 @@
 تطبيق تواصل خاص بتشفير من طرف لطرف وخادم ذاتي الاستضافة.
 
 - **iOS:** تطبيق SwiftUI أصلي بواجهة Liquid Glass (iOS 26). التشفير منفّذ بمكتبة CryptoKit المدمجة فقط.
-- **الخادم:** Bun وTypeScript وSQLite المدمجة (`bun:sqlite`) دون أي حزم خارجية.
+- **الخادم:** Bun وTypeScript وSQLite المدمجة (`bun:sqlite`) وArgon2id المدمج (`Bun.password`) دون أي حزم خارجية.
 - **البروتوكول:** PM1، وهو X3DH وDouble Ratchet وفق مواصفات Signal المنشورة في الملك العام. التفاصيل في `spec/PROTOCOL.md`.
 - **Android:** تطبيق أصلي لاحقًا (Kotlin وCompose) بالبروتوكول نفسه ومتجهات الاختبار نفسها.
 
