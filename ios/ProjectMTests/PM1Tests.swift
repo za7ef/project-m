@@ -1,4 +1,5 @@
 // Copyright © 2026 za7ef
+import CryptoKit
 import XCTest
 @testable import ProjectM
 
@@ -29,6 +30,34 @@ final class PM1Tests: XCTestCase {
     func loadVectors() throws -> V {
         let url = Bundle(for: PM1Tests.self).url(forResource: "pm1_vectors", withExtension: "json")!
         return try JSONDecoder().decode(V.self, from: Data(contentsOf: url))
+    }
+
+    func testAttachmentMatchesReference() throws {
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle(for: Self.self).url(forResource: "pm1_vectors", withExtension: "json")!)) as! [String: Any]
+        let v = j["attachment"] as! [String: Any]
+        let b = { (k: String) in Data(base64Encoded: v[k] as! String)! }
+        let (blob, key, sha) = try AttachmentCrypto.seal(b("plain"), key: SymmetricKey(data: b("key")), nonce: try AES.GCM.Nonce(data: b("nonce")))
+        XCTAssertEqual(blob, b("blob")); XCTAssertEqual(key, b("key")); XCTAssertEqual(sha, v["sha256"] as! String)
+        XCTAssertEqual(try AttachmentCrypto.open(blob, key: key, sha256: sha), b("plain"))
+        var bad = blob; bad[bad.count - 1] ^= 1
+        XCTAssertThrowsError(try AttachmentCrypto.open(bad, key: key, sha256: sha))      // digest mismatch
+        XCTAssertThrowsError(try AttachmentCrypto.open(blob, key: Data(repeating: 1, count: 32), sha256: sha))
+        // wire round trip keeps only sent fields
+        var a = Attachment(kind: .image); a.blobId = String(repeating: "a", count: 32); a.key = key; a.sha256 = sha; a.localFile = "x.jpg"
+        let back = Attachment(wire: a.wire)
+        XCTAssertEqual(back?.key, key); XCTAssertNil(back?.localFile)
+    }
+
+    func testProfileMatchesReference() throws {
+        let j = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle(for: Self.self).url(forResource: "pm1_vectors", withExtension: "json")!)) as! [String: Any]
+        let v = j["profile"] as! [String: Any]
+        let b = { (k: String) in Data(base64Encoded: v[k] as! String)! }
+        let user = v["username"] as! String
+        let blob = try ProfileCrypto.sealRaw(b("plain"), key: b("key"), username: user, nonce: try AES.GCM.Nonce(data: b("nonce")))
+        XCTAssertEqual(blob, b("blob"))
+        let p = try ProfileCrypto.open(blob, key: b("key"), username: user)
+        XCTAssertEqual(p.name, "قمر 🌙"); XCTAssertEqual(p.status, "متاح")
+        XCTAssertThrowsError(try ProfileCrypto.open(blob, key: b("key"), username: "someone"))   // bound to the username
     }
 
     func testCallPacketMatchesReference() throws {
