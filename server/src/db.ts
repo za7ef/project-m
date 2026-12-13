@@ -237,6 +237,12 @@ export class Store {
 
   // ---- جهات الاتصال ----
 
+  /** 2.4: deletes the sender's own queued copies that were not delivered yet. */
+  unsend(sender: string, ids: string[]) {
+    const q = this.db.query("DELETE FROM messages WHERE id = ? AND sender = ?");
+    for (const id of ids) q.run(id, sender);
+  }
+
   areContacts(a: string, b: string): boolean {
     return !!this.db.query("SELECT 1 FROM contacts WHERE owner = ? AND peer = ?").get(a, b);
   }

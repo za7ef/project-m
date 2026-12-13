@@ -8,7 +8,7 @@ import { join } from "node:path";
 export const MAX_BLOB = 100 * 1024 * 1024;            // 100 MB of ciphertext per attachment
 export const USER_QUOTA = 1024 * 1024 * 1024;         // 1 GB of undelivered attachments per sender
 export const BLOB_TTL_MS = 30 * 24 * 3600 * 1000;
-export const MAX_RECIPIENTS = 32;
+export const MAX_RECIPIENTS = 256; // 2.4: a whole group (max 256 members)
 
 export class BlobStore {
   constructor(private db: Database, private dir: string) {

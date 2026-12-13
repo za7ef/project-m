@@ -3,6 +3,7 @@
 import { Store, type PreKey, type SignedPreKey } from "./db";
 import { makeTicket, startRelay, TICKET_TTL_S } from "./relay";
 import { Accounts, HANDLE_COOLDOWN_MS, LOGIN_RE } from "./accounts";
+import { Groups, GID_RE, MAX_MEMBERS } from "./groups";
 import { BlobStore, MAX_BLOB, MAX_RECIPIENTS, USER_QUOTA } from "./blobs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -75,6 +76,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   const MAX_PROFILE = 1_500_000;
   const blobs = new BlobStore(store.db, opts.blobDir ??
     (opts.dbPath === ":memory:" ? join(tmpdir(), "pm-blobs-" + crypto.randomUUID()) : join(dirname(opts.dbPath), "blobs")));
+  const groups = new Groups(store.db);
   const accounts = new Accounts(store.db, store.secret());
   const handleLimiter = new RateLimiter(60, 60_000);
   const sockets = new Map<string, Set<import("bun").ServerWebSocket<WsData>>>();
@@ -108,6 +110,15 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     const s = JSON.stringify(payload);
     for (const ws of set) ws.send(s);
     return true;
+  }
+
+  // 1:1 PM1 traffic is allowed between contacts, and between members of a shared group (for sender-key
+  // distribution and receipts; clients drop anything else from non-contacts). Blocking always wins.
+  const linked = (a: string, b: string) =>
+    store.areContacts(a, b) || (groups.sharesGroup(a, b) && !store.isBlocked(a, b) && !store.isBlocked(b, a));
+
+  function pushGroup0(gid: string, extra: Record<string, unknown>) {
+    for (const m of groups.members(gid)) pushTo(m.username, { t: "group", gid, ...extra });
   }
 
   const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); }, 3600_000);
@@ -401,7 +412,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       const bm = /^\/v1\/keys\/([a-z0-9_]{3,24})$/.exec(url.pathname);
       if (bm && req.method === "GET") {
         // حزم المفاتيح لجهات الاتصال المقبولة فقط، حتى لا يستنزف الغرباء المفاتيح المسبقة
-        if (!store.areContacts(me, bm[1])) return json({ error: "not_contact" }, 403);
+        if (!linked(me, bm[1])) return json({ error: "not_contact" }, 403);
         const bundle = store.takeBundle(bm[1]);
         if (!bundle) return json({ error: "not_found" }, 404);
         return json(bundle);
@@ -426,12 +437,109 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         return new Response(row.blob, { headers: { "content-type": "application/octet-stream", "x-updated": String(row.updated), "cache-control": "no-store" } });
       }
 
+      // 2.4 groups: roster and admin rules only; the name/photo blob is sealed by the clients
+      const pushGroup = (gid: string, extra: Record<string, unknown>, also: string[] = []) => {
+        const to = new Set([...groups.members(gid).map((m) => m.username), ...also]);
+        for (const u of to) pushTo(u, { t: "group", gid, ...extra });
+      };
+      if (url.pathname === "/v1/groups" && req.method === "GET") return json({ groups: groups.groupsOf(me) });
+      if (url.pathname === "/v1/groups" && req.method === "POST") {
+        const b: any = await req.json().catch(() => null);
+        const ms = Array.isArray(b?.members) ? [...new Set(b.members.map((x: unknown) => String(x).toLowerCase()))] as string[] : null;
+        if (!ms || ms.length + 1 > MAX_MEMBERS) return json({ error: "too_many_members" }, 400);
+        if (!ms.every((u) => USERNAME_RE.test(u) && u !== me && store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
+        const gid = groups.create(me, ms);
+        pushGroup(gid, { event: "created", by: me });
+        return json({ gid, members: groups.members(gid) });
+      }
+      const gm = /^\/v1\/groups\/([0-9a-f]{32})(?:\/(members|remove|admin|settings|state|leave))?$/.exec(url.pathname);
+      if (gm) {
+        const gid = gm[1];
+        const self = groups.member(gid, me);
+        if (!self) return json({ error: "not_found" }, 404);
+        const b: any = req.method === "GET" ? null : await req.json().catch(() => null);
+        switch (gm[2] ?? "") {
+          case "":
+            if (req.method === "GET") return json({ gid, adminsOnly: groups.adminsOnly(gid), stateUpdated: groups.state(gid)?.state_updated ?? 0, members: groups.members(gid) });
+            break;
+          case "state":
+            if (req.method === "GET") {
+              const st = groups.state(gid);
+              if (!st?.state) return json({ error: "not_found" }, 404);
+              return new Response(st.state, { headers: { "content-type": "application/octet-stream", "x-updated": String(st.state_updated), "cache-control": "no-store" } });
+            }
+            if (req.method === "PUT") {
+              if (!self.admin) return json({ error: "not_admin" }, 403);
+              if (!isB64(b?.blob, 2_100_000) || !groups.putState(gid, Buffer.from(b.blob, "base64"))) return json({ error: "bad_state" }, 400);
+              pushGroup(gid, { event: "state", by: me });
+              return json({ ok: true });
+            }
+            break;
+          case "members":
+            if (req.method === "POST") {
+              if (!self.admin) return json({ error: "not_admin" }, 403);
+              const add = Array.isArray(b?.add) ? [...new Set(b.add.map((x: unknown) => String(x).toLowerCase()))] as string[] : [];
+              if (add.length === 0) return json({ error: "bad_request" }, 400);
+              if (!add.every((u) => USERNAME_RE.test(u) && store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
+              const fresh = add.filter((u) => !groups.member(gid, u));
+              if (groups.count(gid) + fresh.length > MAX_MEMBERS) return json({ error: "too_many_members" }, 400);
+              groups.add(gid, fresh);
+              if (fresh.length) pushGroup(gid, { event: "added", by: me, users: fresh });
+              return json({ ok: true, members: groups.members(gid) });
+            }
+            break;
+          case "remove":
+            if (req.method === "POST") {
+              if (!self.admin) return json({ error: "not_admin" }, 403);
+              const u = String(b?.username ?? "").toLowerCase();
+              if (!groups.member(gid, u) || u === me) return json({ error: "bad_request" }, 400);
+              groups.remove(gid, u);
+              pushGroup(gid, { event: "removed", by: me, users: [u] }, [u]);
+              return json({ ok: true, members: groups.members(gid) });
+            }
+            break;
+          case "leave":
+            if (req.method === "POST") {
+              groups.remove(gid, me);
+              if (groups.exists(gid)) pushGroup(gid, { event: "left", by: me, users: [me] }, [me]);
+              else pushTo(me, { t: "group", gid, event: "left", by: me, users: [me] });
+              return json({ ok: true });
+            }
+            break;
+          case "admin":
+            if (req.method === "POST") {
+              if (!self.admin) return json({ error: "not_admin" }, 403);
+              const u = String(b?.username ?? "").toLowerCase();
+              if (!groups.member(gid, u) || typeof b?.admin !== "boolean") return json({ error: "bad_request" }, 400);
+              groups.setAdmin(gid, u, b.admin);
+              if (!b.admin && !groups.members(gid).some((m) => m.admin)) groups.setAdmin(gid, u, true);   // never zero admins
+              pushGroup(gid, { event: b.admin ? "promoted" : "demoted", by: me, users: [u] });
+              return json({ ok: true, members: groups.members(gid) });
+            }
+            break;
+          case "settings":
+            if (req.method === "POST") {
+              if (!self.admin) return json({ error: "not_admin" }, 403);
+              if (typeof b?.adminsOnly !== "boolean") return json({ error: "bad_request" }, 400);
+              groups.setAdminsOnly(gid, b.adminsOnly);
+              pushGroup(gid, { event: "settings", by: me, adminsOnly: b.adminsOnly });
+              return json({ ok: true });
+            }
+            break;
+        }
+        return json({ error: "not_found" }, 404);
+      }
+
       // encrypted attachments
       if (url.pathname === "/v1/blobs" && req.method === "PUT") {
         const to = [...new Set((url.searchParams.get("to") ?? "").toLowerCase().split(",").filter(Boolean))];
         if (to.length === 0 || to.length > MAX_RECIPIENTS || !to.every((u) => USERNAME_RE.test(u)))
           return json({ error: "bad_recipients" }, 400);
-        if (!to.every((u) => store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
+        // 1:1 attachments go to contacts; group attachments (?gid=) to fellow members of that group
+        const bgid = url.searchParams.get("gid") ?? "";
+        if (bgid) {
+          if (!GID_RE.test(bgid) || !groups.member(bgid, me) || !to.every((u) => groups.member(bgid, u))) return json({ error: "not_member" }, 403);
+        } else if (!to.every((u) => store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
         const len = Number(req.headers.get("content-length") ?? "0");
         if (len > MAX_BLOB) return json({ error: "too_large" }, 413);
         const data = new Uint8Array(await req.arrayBuffer());
@@ -441,10 +549,17 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         return json({ id: await blobs.put(me, to, data), size: data.length, maxAgeDays: 30 });
       }
       const blm = /^\/v1\/blobs\/([0-9a-f]{32})(\/done)?$/.exec(url.pathname);
+      if (blm && !blm[2] && req.method === "DELETE") {
+        // 2.4 delete for everyone: the sender drops an attachment nobody has fetched yet
+        const row = store.db.query("SELECT owner FROM blobs WHERE id=?").get(blm[1]) as { owner: string } | null;
+        if (row?.owner !== me) return json({ error: "not_found" }, 404);
+        blobs.remove(blm[1]);
+        return json({ ok: true });
+      }
       if (blm) {
         const owner = blobs.access(blm[1], me);
         // also re-checked here: removing or blocking a contact cuts access
-        if (!owner || !store.areContacts(me, owner) || !blobs.exists(blm[1])) return json({ error: "not_found" }, 404);
+        if (!owner || !(store.areContacts(me, owner) || groups.sharesGroup(me, owner)) || !blobs.exists(blm[1])) return json({ error: "not_found" }, 404);
         if (blm[2] && req.method === "POST") { blobs.done(blm[1], me); return json({ ok: true }); }
         if (!blm[2] && req.method === "GET")
           return new Response(blobs.file(blm[1]), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
@@ -454,6 +569,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         blobs.deleteOwner(me);
         store.db.query("DELETE FROM profiles WHERE username=?").run(me);
         const uid = accounts.row(me)?.uid;
+        for (const g of groups.leaveAll(me)) pushGroup0(g, { event: "left", by: me, users: [me] });
         store.deleteUser(me);
         if (uid) accounts.reserve(me, uid);   // nobody can take a deleted handle for 14 days
         for (const ws of sockets.get(me) ?? []) ws.close(4001, "deleted");
@@ -489,7 +605,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             const to = typeof m.to === "string" ? m.to.toLowerCase() : "";
             if (!USERNAME_RE.test(to) || !store.userExists(to))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "no_such_user" }));
-            if (!store.areContacts(me, to))
+            if (!linked(me, to))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "not_contact" }));
             if (!(m.type === 2 || m.type === 3) || !isB64(m.body, MAX_BODY_B64))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "bad_message" }));
@@ -498,6 +614,39 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             store.queueMessage(id, to, me, m.type, m.body, ts);
             pushTo(to, { t: "msg", id, sender: me, type: m.type, body: m.body, ts });
             return ws.send(JSON.stringify({ t: "sent", ref: m.ref, id, ts }));
+          }
+          case "gsend": {
+            // 2.4: one Sender-Key ciphertext, stored and delivered to every other member (type 4)
+            const gid = typeof m.gid === "string" ? m.gid : "";
+            const self = GID_RE.test(gid) ? groups.member(gid, me) : null;
+            if (!self) return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "not_member" }));
+            if (groups.adminsOnly(gid) && !self.admin)
+              return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "admins_only" }));
+            if (!isB64(m.body, MAX_BODY_B64)) return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "bad_message" }));
+            const ts = Date.now();
+            const ids: string[] = [];
+            for (const mem of groups.members(gid)) {
+              if (mem.username === me) continue;
+              const id = crypto.randomUUID();
+              ids.push(id);
+              store.queueMessage(id, mem.username, me, 4, m.body, ts);
+              pushTo(mem.username, { t: "msg", id, sender: me, type: 4, body: m.body, ts });
+            }
+            return ws.send(JSON.stringify({ t: "sent", ref: m.ref, ids, ts }));
+          }
+          case "unsend": {
+            // 2.4 delete for everyone: drop copies not yet delivered (only the sender's own messages)
+            if (!Array.isArray(m.ids) || m.ids.length > 500 || !m.ids.every((x: unknown) => typeof x === "string")) return;
+            store.unsend(me, m.ids);
+            return;
+          }
+          case "grelay": {
+            // 2.4: ephemeral group signal (typing), not stored; content encrypted by the client
+            const gid = typeof m.gid === "string" ? m.gid : "";
+            if (!GID_RE.test(gid) || !groups.member(gid, me) || !isB64(m.body, 8 * 1024)) return;
+            for (const mem of groups.members(gid)) if (mem.username !== me)
+              pushTo(mem.username, { t: "relay", sender: me, gid, kind: String(m.kind ?? "").slice(0, 32), body: m.body });
+            return;
           }
           case "ack": {
             if (!Array.isArray(m.ids) || m.ids.length > 500 || !m.ids.every((x: unknown) => typeof x === "string")) return;
