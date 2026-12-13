@@ -15,6 +15,7 @@ struct StatusTabView: View {
     @State private var showPrivacy = false
     @State private var showMuted = false
     @State private var busy = false
+    @State private var showCamera = false
 
     var body: some View {
         NavigationStack {
@@ -46,6 +47,9 @@ struct StatusTabView: View {
             .overlay { if busy { ProgressView("جارٍ النشر…").padding().glassEffect(in: .rect(cornerRadius: 16)) } }
             .sheet(isPresented: $composingText) { TextStatusComposer() }
             .sheet(isPresented: $showPrivacy) { StatusPrivacyView() }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraCaptureView(sendTitle: "إرسال كتحديث") { m, caption in postCaptured(m, caption: caption) }
+            }
             .fullScreenCover(item: Binding(get: { viewing.map(OwnerID.init) }, set: { viewing = $0?.id })) { o in
                 StatusViewer(owner: o.id)
             }
@@ -64,8 +68,9 @@ struct StatusTabView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { composingText = true } label: { Image(systemName: "pencil") }
                 .accessibilityLabel("تحديث نصي")
-            PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos])) { Image(systemName: "camera.fill") }
-                .accessibilityLabel("صورة أو فيديو")
+            // 2.7: opens the in-app camera directly (the library is one tap away inside it)
+            Button { showCamera = true } label: { Image(systemName: "camera.fill") }
+                .accessibilityLabel("الكاميرا")
         }
     }
 
@@ -98,6 +103,22 @@ struct StatusTabView: View {
         .contextMenu {
             Button(model.settings.statusMuted.contains(o) ? "إلغاء الكتم" : "كتم التحديثات",
                    systemImage: model.settings.statusMuted.contains(o) ? "speaker.wave.2" : "speaker.slash") { model.toggleStatusMute(o) }
+        }
+    }
+
+    /// From the camera screen: post the photo or video as a status, with its caption.
+    func postCaptured(_ m: CapturedMedia, caption: String) {
+        busy = true
+        Task {
+            var err: String?
+            switch m {
+            case .photo(let d): err = await model.postImageStatus(d, caption: caption)
+            case .video(let u):
+                err = await model.postVideoStatus(u, caption: caption)
+                try? FileManager.default.removeItem(at: u)
+            }
+            if let err { model.lastError = err }
+            busy = false
         }
     }
 
