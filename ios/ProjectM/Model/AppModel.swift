@@ -1,7 +1,11 @@
 // Copyright © 2026 za7ef
+import CryptoKit
 import Foundation
 import Observation
 import UIKit
+
+/// Thrown when both sides opened a session at the same time and ours wins.
+private struct SessionRace: Error {}
 
 @Observable
 @MainActor
@@ -11,11 +15,15 @@ final class AppModel {
     var connected = false
     var lastError: String?
     var update: UpdateInfo?
+    var contacts = ContactsState()
+    var backupStatus: String?
 
     private var api: APIClient?
     private var socket: URLSessionWebSocketTask?
     private var reconnectDelay: Double = 1
     private var stopped = false
+    private var backupTask: Task<Void, Never>?
+    private var lastResync: [String: Date] = [:]
 
     static let preKeyBatch: UInt32 = 100
     static let preKeyLowWater = 20
@@ -34,6 +42,7 @@ final class AppModel {
     private func persist() {
         if let secrets { LocalStore.saveSecrets(secrets) }
         LocalStore.saveChats(chats)
+        scheduleBackup()
     }
 
     // MARK: registration
@@ -63,23 +72,45 @@ final class AppModel {
         return ["id": s.currentSPK, "pub": pub.base64EncodedString(), "sig": try s.identity.signPreKey(pub).base64EncodedString()]
     }
 
-    func register(username: String) async {
+    static let minPasswordLength = 8
+
+    /// Derivation is deliberately slow; keep it off the main actor.
+    private static func deriveKeys(_ password: String, salt: Data, iterations: Int) async throws -> PM1Vault.Keys {
+        try await Task.detached(priority: .userInitiated) {
+            try PM1Vault.derive(password: password, salt: salt, iterations: iterations)
+        }.value
+    }
+
+    private func reachableClient() async -> APIClient? {
+        let client = APIClient(base: URL(string: Self.defaultServer)!, token: nil)
+        guard await client.health() else { lastError = "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."; return nil }
+        return client
+    }
+
+    func signUp(username: String, password: String) async {
         lastError = nil
-        let trimmed = Self.defaultServer
-        let url = URL(string: trimmed)!
-        let client = APIClient(base: url, token: nil)
-        guard await client.health() else { lastError = "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."; return }
+        guard let client = await reachableClient() else { return }
         do {
+            let user = username.lowercased()
+            let salt = PM1Vault.newSalt()
+            let keys = try await Self.deriveKeys(password, salt: salt, iterations: PM1Vault.iterations)
             let identity = PM1Identity.generate()
-            var s = Secrets(serverURL: trimmed, username: username.lowercased(), token: Self.randomToken(), identity: identity)
+            var s = Secrets(serverURL: Self.defaultServer, username: user, token: "", identity: identity)
+            s.vaultKey = keys.vault
             s.signedPreKeys[1] = PM1.newPrivateKey()
             let pks = try makePreKeys(&s, count: Self.preKeyBatch)
-            _ = try await client.request("POST", "v1/register", body: [
-                "username": s.username, "token": s.token, "registrationId": 0,
+            let d = try await client.request("POST", "v1/register", body: [
+                "username": user, "registrationId": 0,
                 "identityKey": try identity.blob().base64EncodedString(),
                 "signedPreKey": try spkJSON(s), "preKeys": pks,
+                "auth": ["key": keys.auth.base64EncodedString(), "salt": salt.base64EncodedString(), "iterations": PM1Vault.iterations],
+                "keyBlob": try PM1Vault.sealIdentity(identity, key: keys.vault, username: user).base64EncodedString(),
             ], auth: false)
-            client.token = s.token
+            guard let token = (try JSONSerialization.jsonObject(with: d) as? [String: Any])?["token"] as? String else {
+                throw APIError(code: "bad_response", status: 0)
+            }
+            s.token = token
+            client.token = token
             secrets = s
             api = client
             persist()
@@ -88,6 +119,204 @@ final class AppModel {
             lastError = error.localizedDescription
         }
     }
+
+    /// Restores the same identity (no key-change warning for contacts), contacts from the server,
+    /// and, when a backup exists, chats and ratchet sessions.
+    func login(username: String, password: String) async {
+        lastError = nil
+        guard let client = await reachableClient() else { return }
+        let user = username.lowercased()
+        do {
+            let pj = try JSONSerialization.jsonObject(with: await client.request("GET", "v1/login/params/\(user)", auth: false)) as? [String: Any]
+            guard let saltB64 = pj?["salt"] as? String, let salt = Data(base64Encoded: saltB64), let iter = pj?["iterations"] as? Int
+            else { throw APIError(code: "bad_response", status: 0) }
+            let keys = try await Self.deriveKeys(password, salt: salt, iterations: iter)
+            let lj = try JSONSerialization.jsonObject(with: await client.request("POST", "v1/login", body: [
+                "username": user, "authKey": keys.auth.base64EncodedString()], auth: false)) as? [String: Any]
+            guard let token = lj?["token"] as? String, let kb = (lj?["keyBlob"] as? String).flatMap({ Data(base64Encoded: $0) })
+            else { throw APIError(code: "bad_response", status: 0) }
+            let identity = try PM1Vault.openIdentity(kb, key: keys.vault, username: user)
+            client.token = token
+            var s = Secrets(serverURL: Self.defaultServer, username: user, token: token, identity: identity)
+            s.vaultKey = keys.vault
+            var restoredChats: [String: Conversation] = [:]
+            if lj?["hasBackup"] as? Bool == true, let b = try? await fetchBackup(client: client, key: keys.vault, username: user) {
+                restoredChats = b.chats
+                s.sessions = b.sessions
+                s.trusted = b.trusted
+                // keep old private prekeys so messages queued while logged out still decrypt
+                s.signedPreKeys = b.signedPreKeys
+                s.oneTimePreKeys = b.oneTimePreKeys
+            }
+            // fresh keys with new ids that cannot collide with the old ones
+            let base = UInt32(Date().timeIntervalSince1970) & 0x3FFF_FFFF
+            s.currentSPK = base
+            s.signedPreKeys[base] = PM1.newPrivateKey()
+            s.spkCreated = Date()
+            s.nextPreKeyId = base
+            let pks = try makePreKeys(&s, count: Self.preKeyBatch)
+            _ = try await client.request("PUT", "v1/keys", body: ["preKeys": pks, "replace": true, "signedPreKey": try spkJSON(s)])
+            secrets = s
+            chats = restoredChats
+            api = client
+            persist()
+            connect()
+            await refreshContacts()
+            // contacts without a restored session get a fresh one, so their next message decrypts
+            for peer in contacts.contacts where s.sessions[peer] == nil { await resync(peer) }
+        } catch let e as APIError where e.code == "bad_credentials" {
+            lastError = "اسم المستخدم أو كلمة المرور غير صحيحة."
+        } catch is CryptoKitError {
+            lastError = "تعذّر فك مفاتيح الحساب."
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func logout() async {
+        await uploadBackupNow()
+        _ = try? await api?.request("POST", "v1/logout")
+        resetLocal()
+    }
+
+    private func resetLocal() {
+        backupTask?.cancel()
+        disconnect()
+        LocalStore.wipe()
+        secrets = nil
+        chats = [:]
+        contacts = ContactsState()
+        api = nil
+    }
+
+    /// Change the password, or set one for an account created before 1.2.
+    func changePassword(old: String?, new: String) async -> String? {
+        guard var s = secrets, let api else { return "غير متصل." }
+        do {
+            var oldAuth: String?
+            if let old, s.vaultKey != nil {
+                let pj = try JSONSerialization.jsonObject(with: await api.request("GET", "v1/login/params/\(s.username)", auth: false)) as? [String: Any]
+                guard let salt = (pj?["salt"] as? String).flatMap({ Data(base64Encoded: $0) }), let iter = pj?["iterations"] as? Int
+                else { return "تعذّر الاتصال بالخادم." }
+                oldAuth = try await Self.deriveKeys(old, salt: salt, iterations: iter).auth.base64EncodedString()
+            }
+            let salt = PM1Vault.newSalt()
+            let keys = try await Self.deriveKeys(new, salt: salt, iterations: PM1Vault.iterations)
+            var body: [String: Any] = [
+                "auth": ["key": keys.auth.base64EncodedString(), "salt": salt.base64EncodedString(), "iterations": PM1Vault.iterations],
+                "keyBlob": try PM1Vault.sealIdentity(s.identity, key: keys.vault, username: s.username).base64EncodedString(),
+            ]
+            if let oldAuth { body["oldAuthKey"] = oldAuth }
+            _ = try await api.request("PUT", "v1/account/password", body: body)
+            s.vaultKey = keys.vault
+            secrets = s
+            persist()
+            await uploadBackupNow()
+            return nil
+        } catch let e as APIError where e.code == "bad_credentials" {
+            return "كلمة المرور الحالية غير صحيحة."
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: encrypted backup
+
+    static let maxBackupBytes = 9 * 1024 * 1024  // sealed size; the server accepts up to 12MB of base64
+
+    var backupEnabled: Bool {
+        get { secrets?.backupOff != true }
+        set {
+            secrets?.backupOff = !newValue
+            if let secrets { LocalStore.saveSecrets(secrets) }
+            Task { if newValue { await uploadBackupNow() } else { await deleteServerBackup() } }
+        }
+    }
+
+    private func scheduleBackup() {
+        guard secrets?.vaultKey != nil, backupEnabled else { return }
+        backupTask?.cancel()
+        backupTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled else { return }
+            await self?.uploadBackupNow()
+        }
+    }
+
+    func uploadBackupNow() async {
+        guard let s = secrets, let key = s.vaultKey, let api, backupEnabled else { return }
+        var payload = BackupPayload(chats: chats, sessions: s.sessions, trusted: s.trusted,
+                                    signedPreKeys: s.signedPreKeys, oneTimePreKeys: s.oneTimePreKeys)
+        do {
+            var sealed = try Self.sealBackup(payload, key: key, username: s.username)
+            // too big: keep the newest messages, halving the oldest part until it fits
+            while sealed.count > Self.maxBackupBytes, payload.chats.values.contains(where: { $0.messages.count > 50 }) {
+                for (k, c) in payload.chats where c.messages.count > 50 {
+                    payload.chats[k]?.messages = Array(c.messages.suffix(c.messages.count / 2))
+                }
+                sealed = try Self.sealBackup(payload, key: key, username: s.username)
+            }
+            _ = try await api.request("PUT", "v1/backup", body: ["blob": sealed.base64EncodedString()])
+            backupStatus = "آخر نسخة: " + Date().formatted(date: .omitted, time: .shortened)
+        } catch {
+            backupStatus = "تعذّر رفع النسخة الاحتياطية."
+        }
+    }
+
+    private func deleteServerBackup() async {
+        _ = try? await api?.request("DELETE", "v1/backup")
+        backupStatus = nil
+    }
+
+    private static func sealBackup(_ p: BackupPayload, key: Data, username: String) throws -> Data {
+        let json = try JSONEncoder().encode(p)
+        let z = try (json as NSData).compressed(using: .zlib) as Data
+        return try PM1Vault.seal(z, key: key, kind: "Backup", username: username)
+    }
+
+    private func fetchBackup(client: APIClient, key: Data, username: String) async throws -> BackupPayload {
+        let j = try JSONSerialization.jsonObject(with: await client.request("GET", "v1/backup")) as? [String: Any]
+        guard let blob = (j?["blob"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw PM1Error.badMessage }
+        let z = try PM1Vault.open(blob, key: key, kind: "Backup", username: username)
+        let json = try (z as NSData).decompressed(using: .zlib) as Data
+        return try JSONDecoder().decode(BackupPayload.self, from: json)
+    }
+
+    // MARK: contacts
+
+    func refreshContacts() async {
+        guard let api, let d = try? await api.request("GET", "v1/contacts"),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
+        func names(_ k: String) -> [String] { (j[k] as? [[String: Any]] ?? []).compactMap { $0["username"] as? String } }
+        contacts = ContactsState(contacts: names("contacts"), incoming: names("incoming"),
+                                 outgoing: names("outgoing"), blocked: names("blocked"))
+    }
+
+    enum ContactAction: String { case request, accept, reject, cancel, remove, block, unblock }
+
+    /// Returns an Arabic error message, or nil on success.
+    @discardableResult
+    func contact(_ action: ContactAction, _ username: String) async -> String? {
+        guard let api else { return "غير متصل." }
+        let user = username.lowercased()
+        do {
+            _ = try await api.request("POST", "v1/contacts/\(action.rawValue)", body: ["username": user])
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            await refreshContacts()
+            return nil
+        } catch let e as APIError {
+            switch e.code {
+            case "self": return "لا يمكن إضافة الحساب نفسه."
+            case "blocked_by_you": return "هذا المستخدم محظور. ألغِ الحظر أولًا."
+            case "too_many_requests": return "طلبات معلّقة كثيرة. ألغِ بعضها أولًا."
+            default: return e.localizedDescription
+            }
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func isContact(_ peer: String) -> Bool { contacts.contacts.contains(peer) }
 
     // MARK: connection
 
@@ -157,6 +386,10 @@ final class AppModel {
             }
             secrets = s
             persist()
+        } catch let e as APIError where e.code == "unauthorized" {
+            // session ended elsewhere (password changed on another device): back to the login screen
+            resetLocal()
+            lastError = "انتهت الجلسة. سجّل الدخول من جديد."
         } catch {}
     }
 
@@ -165,7 +398,16 @@ final class AppModel {
     private func handleFrame(_ text: String) async {
         guard let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let t = obj["t"] as? String else { return }
-        if t == "msg" { handleMessage(obj) }
+        switch t {
+        case "msg": handleMessage(obj)
+        case "hello": await refreshContacts()
+        case "contact":
+            await refreshContacts()
+            if obj["event"] as? String == "request" || obj["event"] as? String == "accepted" {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        default: break
+        }
     }
 
     private func handleMessage(_ m: [String: Any]) {
@@ -178,6 +420,10 @@ final class AppModel {
             if type == 3 {
                 let (info, rest) = try PM1Session.parsePreKey(body)
                 wire = rest
+                // both sides started a session at the same moment: the smaller username's session wins
+                if let mine = session, mine.pendingPreKey != nil, mine.initEK != info.ek, s.username < sender {
+                    throw SessionRace()
+                }
                 if session?.initEK != info.ek {
                     // new session from the peer (first contact or a reinstall)
                     if let known = s.trusted[sender], known != info.identity {
@@ -197,7 +443,14 @@ final class AppModel {
             secrets = s
             apply(payload: plain, from: sender, date: ts)
         } catch {
-            appendSystem(to: sender, "تعذّر فك تشفير رسالة.", date: ts)
+            if type == 2 {
+                // our session is out of date (for example after restoring an older backup): start a fresh one
+                appendSystem(to: sender, "تعذّر فك تشفير رسالة.", date: ts)
+                secrets?.sessions.removeValue(forKey: sender)
+                Task { await resync(sender) }
+            } else if !(error is SessionRace) {
+                appendSystem(to: sender, "تعذّر فك تشفير رسالة.", date: ts)
+            }
         }
         persist()
         Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
@@ -218,6 +471,8 @@ final class AppModel {
                 let e = p["emoji"] as? String
                 c.messages[i].reaction = (e?.isEmpty ?? true) ? nil : String(e!.prefix(4))
             }
+        case "sync":
+            return  // empty message that only starts a fresh session
         case "read":
             for target in p["ids"] as? [String] ?? [] {
                 if let i = c.messages.firstIndex(where: { $0.id == target && $0.outgoing }) { c.messages[i].status = .read }
@@ -258,10 +513,12 @@ final class AppModel {
         try await sendFrame(["t": "send", "ref": UUID().uuidString, "to": peer, "type": type, "body": wire.base64EncodedString()])
     }
 
-    func userExists(_ peer: String) async -> Bool {
-        guard let api else { return false }
-        if secrets?.sessions[peer] != nil { return true }
-        do { _ = try await api.request("GET", "v1/users/\(peer)"); return true } catch { return false }
+    /// Starts a fresh session with a contact (at most once a minute per contact).
+    func resync(_ peer: String) async {
+        if let t = lastResync[peer], t.timeIntervalSinceNow > -60 { return }
+        lastResync[peer] = Date()
+        secrets?.sessions.removeValue(forKey: peer)
+        try? await encryptAndSend(peer: peer, payload: ["kind": "sync", "v": 1])
     }
 
     func send(_ text: String, to peer: String) async {
@@ -324,11 +581,7 @@ final class AppModel {
 
     func deleteAccount() async {
         _ = try? await api?.request("DELETE", "v1/account")
-        disconnect()
-        LocalStore.wipe()
-        secrets = nil
-        chats = [:]
-        api = nil
+        resetLocal()
     }
 
     // MARK: updates

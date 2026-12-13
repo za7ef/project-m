@@ -16,6 +16,26 @@ struct Secrets: Codable {
     var nextPreKeyId: UInt32 = 1
     var sessions: [String: PM1Session] = [:]
     var trusted: [String: Data] = [:]         // peer -> identity blob (TOFU)
+    // 1.2: password accounts. Optional so 1.0/1.1 Keychain data still decodes.
+    var vaultKey: Data?                       // derived from the password; never sent to the server
+    var backupOff: Bool?                      // nil/false = encrypted chat backup on (default)
+}
+
+/// What the encrypted backup holds (zlib-compressed JSON sealed with the vault key).
+struct BackupPayload: Codable {
+    var v = 1
+    var chats: [String: Conversation]
+    var sessions: [String: PM1Session]
+    var trusted: [String: Data]
+    var signedPreKeys: [UInt32: Data]
+    var oneTimePreKeys: [UInt32: Data]
+}
+
+struct ContactsState: Equatable {
+    var contacts: [String] = []
+    var incoming: [String] = []
+    var outgoing: [String] = []
+    var blocked: [String] = []
 }
 
 enum ChatStatus: String, Codable { case sending, sent, failed, received, read }
