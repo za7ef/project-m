@@ -35,6 +35,7 @@ extension AppModel {
 
     func deliverAttachment(cid: String, to peer: String, plain: Data?) async {
         guard let api, var m = chats[peer]?.messages.first(where: { $0.id == cid }), var a = m.attachment else { return }
+        guard connected else { setStatus(cid, peer, .queued); return }   // sent automatically on reconnect
         setStatus(cid, peer, .sending)
         do {
             if a.kind != .location && a.blobId == nil {
@@ -48,6 +49,7 @@ extension AppModel {
             try await encryptAndSend(peer: peer, payload: ["kind": "attachment", "cid": cid, "text": m.text, "att": a.wire, "v": 1])
             setStatus(cid, peer, .sent)
         } catch {
+            if !connected { setStatus(cid, peer, .queued); return }
             setStatus(cid, peer, .failed)
             if let e = error as? APIError { lastError = e.errorDescription }
         }
