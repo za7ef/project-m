@@ -44,7 +44,7 @@ function ws(token: string): Promise<{ sock: WebSocket; msgs: any[]; next: (t: st
 }
 
 beforeAll(() => {
-  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1" });
+  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100 });
   base = `http://127.0.0.1:${srv.server.port}`;
 });
 afterAll(() => srv.stop());
@@ -295,3 +295,36 @@ test("login is rate limited per username", async () => {
   expect(last).toBe(429);
 });
 
+
+test("call tickets: contacts only, callee must be invited; relay forwards sealed packets", async () => {
+  const f = "f".repeat(43), g = "g".repeat(43), h = "h".repeat(43);
+  await reg("frank", f); await reg("gina", g); await reg("hank", h);
+  await post(f, "request", "gina"); await post(g, "accept", "frank");
+  const callId = "ab".repeat(16);
+  const t = (tok: string, peer: string, side: number) =>
+    fetch(base + "/v1/call/ticket", { method: "POST", headers: { authorization: "Bearer " + tok }, body: JSON.stringify({ peer, callId, side }) });
+  expect((await t(h, "frank", 0)).status).toBe(403);           // not a contact
+  expect((await t(g, "frank", 1)).status).toBe(409);           // no invite yet
+  const ta = await (await t(f, "gina", 0)).json();
+  const tb = await (await t(g, "frank", 1)).json();
+  expect(ta.ticket.length).toBeGreaterThan(10);
+
+  const r = await srv.relay;
+  const pkt = (side: number, tk: any, payload: string) => {
+    const hdr = Buffer.alloc(38);
+    hdr[0] = 0x50; Buffer.from(callId, "hex").copy(hdr, 1); hdr[17] = side; hdr.writeUInt32BE(tk.expiry, 18);
+    Buffer.from(tk.ticket, "base64").copy(hdr, 22);
+    return Buffer.concat([hdr, Buffer.from(payload)]);
+  };
+  const got: string[] = [];
+  const A = await Bun.udpSocket({ hostname: "127.0.0.1", socket: { data() {} } });
+  const B = await Bun.udpSocket({ hostname: "127.0.0.1", socket: { data(_s, buf) { got.push(Buffer.from(buf).subarray(38).toString()); } } });
+  B.send(pkt(1, tb, ""), r.port, "127.0.0.1");                  // callee registers
+  await Bun.sleep(50);
+  A.send(pkt(0, ta, "sealed-audio-1"), r.port, "127.0.0.1");
+  const forged = pkt(0, { ...ta, ticket: Buffer.alloc(16).toString("base64") }, "forged");
+  A.send(forged, r.port, "127.0.0.1");
+  await Bun.sleep(100);
+  expect(got).toEqual(["sealed-audio-1"]);
+  A.close(); B.close();
+});
