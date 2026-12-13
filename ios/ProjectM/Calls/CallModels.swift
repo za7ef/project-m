@@ -55,6 +55,12 @@ final class ActiveCall {
     var sharing = false          // we are sending our screen
     var remoteSharing = false    // the other side is sending theirs
     var remoteRotation: UInt8 = 1
+    // 2.8 video calls
+    var video = false             // started as a video call (CallKit hasVideo, log icon)
+    var cameraOn = false          // our camera is being sent
+    var frontCamera = true
+    var remoteCamera = false      // the other side's stream is their camera
+    var previewSession: AnyObject?   // AVCaptureSession for the local preview (AnyObject keeps this file AVFoundation-free)
 
     init(callId: Data, peer: String, outgoing: Bool, secret: Data) {
         self.callId = callId; self.peer = peer; self.outgoing = outgoing; self.secret = secret

@@ -24,19 +24,22 @@ extension AppModel {
 
     // MARK: outgoing
 
-    func startCall(to peer: String) {
+    func startCall(to peer: String, video: Bool = false) {
         guard call == nil, isContact(peer) else { return }
         guard AVAudioApplication.shared.recordPermission != .denied else {
             lastError = "اسمح للتطبيق باستخدام الميكروفون من «الإعدادات» لإجراء المكالمات."; return
         }
         let c = ActiveCall(callId: Self.random(16), peer: peer, outgoing: true, secret: Self.random(32))
+        c.video = video
+        c.speaker = video            // video calls start on the loudspeaker, like FaceTime
         call = c
-        callKit.startOutgoing(c.uuid, peer: peer)
+        callKit.startOutgoing(c.uuid, peer: peer, video: video)
         Task {
             guard await AVAudioApplication.requestRecordPermission() else { finishCall(.failed, reason: "الميكروفون غير مسموح"); return }
             do {
                 try await openRelay(c, side: 0)
-                await signal(peer, "invite", c, extra: ["secret": c.secret.base64EncodedString(), "media": "audio"])
+                await signal(peer, "invite", c, extra: ["secret": c.secret.base64EncodedString(), "media": video ? "video" : "audio"])
+                if video { self.startCamera() }      // our preview shows while it rings; frames flow once the relay connects
             } catch {
                 finishCall(.failed, reason: (error as? APIError)?.errorDescription ?? "تعذّر بدء المكالمة")
                 return
@@ -64,8 +67,10 @@ extension AppModel {
         rx.sendCtl = { [weak r] d in r?.send(.videoCtl, d) }
         rx.onActive = { [weak c] on in Task { @MainActor in c?.remoteSharing = on } }
         rx.onRotation = { [weak c] rot in Task { @MainActor in c?.remoteRotation = rot } }
+        rx.onCamera = { [weak c] cam in Task { @MainActor in c?.remoteCamera = cam } }
         let tx = ScreenSender(relay: r)
         tx.onState = { [weak c] on in Task { @MainActor in c?.sharing = on } }
+        tx.onCamera = { [weak c] session in Task { @MainActor in c?.cameraOn = session != nil; c?.previewSession = session } }
         sink.screenRx = rx; sink.screenTx = tx
         screenReceiver = rx; screenSender = tx
         r.onPacket = { kind, _, data in
@@ -100,7 +105,7 @@ extension AppModel {
                   let cid = Data(hexString: idHex) else { return }
             // signaling is stored while offline: an old invite is only a missed call
             if ts.timeIntervalSinceNow < -Self.ringTimeout || !isContact(peer) {
-                logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed)); return
+                logCall(CallRecord(id: idHex, peer: peer, outgoing: false, video: (p["media"] as? String) == "video", date: ts, outcome: .missed)); return
             }
             if call != nil {
                 let busy = ActiveCall(callId: cid, peer: peer, outgoing: false, secret: secret)
@@ -108,8 +113,10 @@ extension AppModel {
                 logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed)); return
             }
             let c = ActiveCall(callId: cid, peer: peer, outgoing: false, secret: secret)
+            c.video = (p["media"] as? String) == "video"
+            c.speaker = c.video
             call = c
-            callKit.reportIncoming(c.uuid, peer: peer)
+            callKit.reportIncoming(c.uuid, peer: peer, video: c.video)
             Task { await signal(peer, "ringing", c) }
             armTimer(Self.ringTimeout) { [weak self] in
                 guard let self, let cur = self.call, cur === c, cur.phase == .incoming else { return }
@@ -265,6 +272,8 @@ extension AppModel {
         c.phase = .active
         c.connectedAt = Date()
         screenSender?.listen()      // the broadcast extension may connect from now on
+        if c.video && !c.outgoing { startCamera() }   // answered a video call: our camera joins
+        else if c.cameraOn { screenSender?.cameraGoLive() }   // caller: the ringing preview starts sending
         callTimer?.cancel()
         if c.outgoing { callKit.reportConnected(c.uuid) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -293,12 +302,43 @@ extension AppModel {
         callKit.reportEnded(c.uuid, outcome == .failed ? .failed : (outcome == .missed || outcome == .noAnswer) ? .unanswered : .remoteEnded)
         c.outcome = outcome
         let dur = c.connectedAt.map { Date().timeIntervalSince($0) } ?? 0
-        logCall(CallRecord(id: c.callIdHex, peer: c.peer, outgoing: c.outgoing, date: Date().addingTimeInterval(-dur), duration: dur, outcome: outcome))
+        logCall(CallRecord(id: c.callIdHex, peer: c.peer, outgoing: c.outgoing, video: c.video || c.cameraOn, date: Date().addingTimeInterval(-dur), duration: dur, outcome: outcome))
+        c.cameraOn = false; c.previewSession = nil; c.remoteCamera = false
         c.phase = .ended(reason)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
             if self.call === c { self.call = nil }
         }
+    }
+
+    // MARK: 2.8 video
+
+    /// Camera on (also how a voice call becomes video). Asks for camera access once.
+    func startCamera() {
+        guard let c = call else { return }
+        Task {
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized: break
+            case .notDetermined:
+                guard await AVCaptureDevice.requestAccess(for: .video) else { return }
+            default:
+                lastError = "اسمح للتطبيق باستخدام الكاميرا من «الإعدادات» لمكالمات الفيديو."; return
+            }
+            guard call === c else { return }
+            if c.sharing { stopScreenShare() }
+            if !c.speaker { c.speaker = true; CallAudio.setSpeaker(true) }
+            screenSender?.startCamera(front: c.frontCamera, live: c.phase == .active)
+        }
+    }
+
+    func stopCamera() { screenSender?.stopCamera() }
+
+    func toggleCamera() { if call?.cameraOn == true { stopCamera() } else { startCamera() } }
+
+    func flipCamera() {
+        guard let c = call else { return }
+        c.frontCamera.toggle()
+        screenSender?.switchCamera(front: c.frontCamera)
     }
 
     // MARK: 2.6 screen share

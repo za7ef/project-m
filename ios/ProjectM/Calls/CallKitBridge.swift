@@ -11,7 +11,7 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
 
     override init() {
         let cfg = CXProviderConfiguration()
-        cfg.supportsVideo = false
+        cfg.supportsVideo = true          // 2.8
         cfg.maximumCallGroups = 1
         cfg.maximumCallsPerCallGroup = 1
         cfg.supportedHandleTypes = [.generic]
@@ -21,8 +21,9 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
         provider.setDelegate(self, queue: nil)
     }
 
-    func startOutgoing(_ uuid: UUID, peer: String) {
+    func startOutgoing(_ uuid: UUID, peer: String, video: Bool = false) {
         let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: peer))
+        action.isVideo = video
         controller.request(CXTransaction(action: action)) { [weak self] e in if e != nil { self?.fallback("start") } }
     }
 
@@ -30,11 +31,11 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
         DispatchQueue.main.async { MainActor.assumeIsolated { self.model?.callKitUnavailable(action) } }
     }
 
-    func reportIncoming(_ uuid: UUID, peer: String) {
+    func reportIncoming(_ uuid: UUID, peer: String, video: Bool = false) {
         let u = CXCallUpdate()
         u.remoteHandle = CXHandle(type: .generic, value: peer)
         u.localizedCallerName = peer
-        u.hasVideo = false
+        u.hasVideo = video
         u.supportsHolding = false; u.supportsGrouping = false; u.supportsUngrouping = false; u.supportsDTMF = false
         provider.reportNewIncomingCall(with: uuid, update: u) { _ in }
     }

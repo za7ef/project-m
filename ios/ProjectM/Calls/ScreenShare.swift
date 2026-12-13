@@ -20,6 +20,9 @@ enum ScreenWire {
     static let started: UInt8 = 2
     static let stopped: UInt8 = 3
     static let report: UInt8 = 4            // u16 lossPermille | u16 fps
+    // 2.8: optional second byte of `started`: what the stream is (older clients send only the op = screen)
+    static let srcScreen: UInt8 = 1
+    static let srcCamera: UInt8 = 2
 
     static func fragments(unitId: UInt32, type: UInt8, _ body: Data) -> [Data] {
         let n = max(1, (body.count + chunk - 1) / chunk)
@@ -54,6 +57,11 @@ final class ScreenSender: @unchecked Sendable {
     private var lastPLI = Date.distantPast
     /// Main-actor UI hook: sharing started / stopped.
     var onState: ((Bool) -> Void)?
+    // 2.8 camera video (same H.264 stream; the camera and screen sharing never run together)
+    private var camera: CameraSource?
+    private var cameraLive = false     // false while an outgoing video call rings: preview only, nothing sent
+    /// Main-actor UI hook: camera on/off, with the capture session for the local preview.
+    var onCamera: ((AVCaptureSession?) -> Void)?
 
     init(relay: MediaRelay) { self.relay = relay }
 
@@ -121,7 +129,8 @@ final class ScreenSender: @unchecked Sendable {
     }
 
     private func started() {
-        relay?.send(.videoCtl, Data([ScreenWire.started]))
+        if camera != nil { stopCameraLocked(announce: false) }     // the screen takes over the stream
+        relay?.send(.videoCtl, Data([ScreenWire.started, ScreenWire.srcScreen]))
         let cb = onState
         DispatchQueue.main.async { cb?(true) }
     }
@@ -151,13 +160,13 @@ final class ScreenSender: @unchecked Sendable {
                 // at most two keyframes a second, whatever the viewer asks
                 guard Date().timeIntervalSince(lastPLI) > 0.5 else { return }
                 lastPLI = Date()
-                tell(ScreenLink.wantKey, Data()); inApp?.requestKeyframe()
+                tell(ScreenLink.wantKey, Data()); inApp?.requestKeyframe(); camera?.encoder.requestKeyframe()
             case ScreenWire.report:
                 guard let loss = BE.r16(d, 1) else { return }
                 // simple AIMD: back off on loss, creep up when clean
                 bitrate = loss > 50 ? Int(Double(bitrate) * 0.7) : loss > 10 ? Int(Double(bitrate) * 0.9) : Int(Double(bitrate) * 1.08)
                 bitrate = min(max(bitrate, 250_000), 2_500_000)
-                tell(ScreenLink.bitrate, BE.u32(UInt32(bitrate))); inApp?.setBitrate(bitrate)
+                tell(ScreenLink.bitrate, BE.u32(UInt32(bitrate))); inApp?.setBitrate(bitrate); camera?.encoder.setBitrate(bitrate)
             default: break
             }
         }
@@ -171,11 +180,55 @@ final class ScreenSender: @unchecked Sendable {
         }
     }
 
+    // MARK: 2.8 camera
+
+    func startCamera(front: Bool, live: Bool) {
+        queue.async { [self] in
+            guard conn == nil, inApp == nil else { return }       // screen sharing has the stream
+            if let camera { camera.switchTo(front: front); if live { goLiveLocked() }; return }
+            let cam = CameraSource(front: front)
+            cam.encoder.setBitrate(bitrate)
+            cam.encoder.onConfig = { [weak self] d in self?.queue.async { if self?.cameraLive == true { self?.forward(ScreenLink.config, d) } } }
+            cam.encoder.onFrame = { [weak self] d in self?.queue.async { if self?.cameraLive == true { self?.forward(ScreenLink.frame, d) } } }
+            camera = cam
+            cameraLive = false
+            cam.start()
+            if live { goLiveLocked() }
+            let cb = onCamera, session = cam.session
+            DispatchQueue.main.async { cb?(session) }
+        }
+    }
+
+    /// The call connected: start sending the camera that was previewing.
+    func cameraGoLive() { queue.async { [self] in goLiveLocked() } }
+
+    private func goLiveLocked() {
+        guard let cam = camera, !cameraLive else { return }
+        cameraLive = true
+        relay?.send(.videoCtl, Data([ScreenWire.started, ScreenWire.srcCamera]))
+        cam.encoder.requestKeyframe()
+    }
+
+    func switchCamera(front: Bool) { queue.async { [self] in camera?.switchTo(front: front) } }
+
+    func stopCamera() { queue.async { [self] in stopCameraLocked(announce: true) } }
+
+    private func stopCameraLocked(announce: Bool) {
+        guard let cam = camera else { return }
+        cam.stop(); camera = nil
+        let wasLive = cameraLive
+        cameraLive = false
+        if announce && wasLive { relay?.send(.videoCtl, Data([ScreenWire.stopped])) }
+        let cb = onCamera
+        DispatchQueue.main.async { cb?(nil) }
+    }
+
     // MARK: in-app fallback (only Project M's own screen; for when the extension can't run)
 
     func startInApp(_ done: @escaping @Sendable (Bool) -> Void) {
         queue.async { [self] in
             guard conn == nil, inApp == nil else { done(false); return }
+            if camera != nil { stopCameraLocked(announce: false) }
             let enc = ScreenEncoder()
             enc.setBitrate(bitrate)
             enc.onConfig = { [weak self] d in self?.queue.async { self?.forward(ScreenLink.config, d) } }
@@ -207,6 +260,7 @@ final class ScreenSender: @unchecked Sendable {
         queue.async { [self] in
             tell(ScreenLink.stop, Data())
             if inApp != nil { stopInApp() }
+            if camera != nil { stopCameraLocked(announce: true) }
             conn?.cancel(); conn = nil
             listener?.cancel(); listener = nil
         }
@@ -222,6 +276,8 @@ final class ScreenReceiver: @unchecked Sendable {
     var onActive: ((Bool) -> Void)?
     var onRotation: ((UInt8) -> Void)?
     var sendCtl: ((Data) -> Void)?
+    /// 2.8: true when the other side's stream is their camera (not their screen).
+    var onCamera: ((Bool) -> Void)?
 
     private struct Partial { var type: UInt8; var count: Int; var parts: [Int: Data]; var born: Date }
     private var partial: [UInt32: Partial] = [:]
@@ -242,7 +298,12 @@ final class ScreenReceiver: @unchecked Sendable {
 
     func control(_ d: Data) {
         guard let op = d.first else { return }
-        if op == ScreenWire.started { setActive(true); needKey = true; pli(force: true) }
+        if op == ScreenWire.started {
+            let cam = d.count > 1 && d[d.startIndex + 1] == ScreenWire.srcCamera
+            let l = layer, cb = onCamera
+            DispatchQueue.main.async { l.videoGravity = cam ? .resizeAspectFill : .resizeAspect; cb?(cam) }
+            setActive(true); needKey = true; pli(force: true)
+        }
         if op == ScreenWire.stopped { setActive(false); reset() }
     }
 
@@ -379,5 +440,77 @@ final class ScreenReceiver: @unchecked Sendable {
         partial.removeAll(); lastUnit = 0; needKey = true; format = nil
         let l = layer
         DispatchQueue.main.async { l.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil) }
+    }
+}
+
+// MARK: 2.8 camera source
+
+/// Front/back camera → portrait, upright pixel buffers → ScreenEncoder. Runs on its own capture queue.
+final class CameraSource: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let session = AVCaptureSession()
+    let encoder = ScreenEncoder()
+    private let output = AVCaptureVideoDataOutput()
+    private let q = DispatchQueue(label: "pm.camera")
+    private var front: Bool
+
+    init(front: Bool) {
+        self.front = front
+        super.init()
+        encoder.fps = 24
+    }
+
+    func start() {
+        q.async { [self] in
+            session.beginConfiguration()
+            // never let the camera touch the call's audio session (CallKit owns it)
+            session.automaticallyConfiguresApplicationAudioSession = false
+            session.sessionPreset = .hd1280x720
+            // keeps capturing while the call is in Picture in Picture, where iOS allows it
+            if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+            attachInput()
+            output.alwaysDiscardsLateVideoFrames = true
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+            output.setSampleBufferDelegate(self, queue: q)
+            if session.canAddOutput(output) { session.addOutput(output) }
+            orient()
+            session.commitConfiguration()
+            session.startRunning()
+        }
+    }
+
+    private func attachInput() {
+        for i in session.inputs { session.removeInput(i) }
+        guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: front ? .front : .back),
+              let input = try? AVCaptureDeviceInput(device: dev), session.canAddInput(input) else { return }
+        session.addInput(input)
+    }
+
+    /// Portrait buffers, so the receiver needs no rotation (rotation byte 1 = up).
+    private func orient() {
+        guard let c = output.connection(with: .video) else { return }
+        if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
+        // the other side sees the true (unmirrored) image, like FaceTime; only the local preview is mirrored
+        if c.isVideoMirroringSupported { c.automaticallyAdjustsVideoMirroring = false; c.isVideoMirrored = false }
+    }
+
+    func switchTo(front f: Bool) {
+        q.async { [self] in
+            guard f != front else { return }
+            front = f
+            session.beginConfiguration()
+            attachInput()
+            orient()
+            session.commitConfiguration()
+            encoder.requestKeyframe()
+        }
+    }
+
+    func stop() {
+        q.async { [self] in session.stopRunning(); encoder.stop() }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let pb = CMSampleBufferGetImageBuffer(sample) else { return }
+        encoder.encode(pb, time: CMSampleBufferGetPresentationTimeStamp(sample), rotation: 1)
     }
 }
