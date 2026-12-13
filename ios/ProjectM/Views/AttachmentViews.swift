@@ -145,7 +145,7 @@ struct VoiceNoteView: View {
             Text(CallView.duration(a.duration ?? 0)).font(Theme.plex("Medium", 12)).monospacedDigit()
                 .lineLimit(1).fixedSize()
         }
-        .frame(width: 220, alignment: .leading)   // fixed like iMessage; never full width
+        .frame(width: 196, alignment: .leading)   // fixed like iMessage (≈210 pt with the bubble padding); never full width
         .foregroundStyle(message.outgoing ? Theme.current.sentColor.textColor : (Theme.current.receivedColor?.textColor ?? .primary))
         .padding(.horizontal, 4)
     }
@@ -154,28 +154,34 @@ struct VoiceNoteView: View {
 struct LocationBubble: View {
     let a: Attachment
     @State private var snap: UIImage?
+    @State private var showMap = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack {
-                if let snap { Image(uiImage: snap).resizable().scaledToFill() } else { Rectangle().fill(.quaternary); ProgressView() }
-            }
-            .frame(width: 240, height: 150)
-            .clipShape(.rect(cornerRadius: 15))
-            Label(a.place ?? "الموقع", systemImage: "mappin.and.ellipse").font(Theme.plex("Medium", 13)).padding(.horizontal, 6).padding(.bottom, 2)
+        VStack(alignment: .leading, spacing: 6) {
+            // 2.7: a fixed box that the snapshot fills, then clipped, so the map can never poke out of the bubble
+            Color.clear
+                .frame(width: 232, height: 146)
+                .overlay {
+                    if let snap { Image(uiImage: snap).resizable().scaledToFill() }
+                    else { Rectangle().fill(.quaternary).overlay(ProgressView()) }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Label(a.place ?? "الموقع", systemImage: "mappin.and.ellipse")
+                .font(Theme.plex("Medium", 13)).lineLimit(2)
+                .frame(width: 232, alignment: .leading)
+                .padding(.horizontal, 4).padding(.bottom, 4)
         }
+        .padding(4)
+        .frame(width: 240)
         .contentShape(.rect)
-        .onTapGesture { open() }
+        .onTapGesture { showMap = true }
+        .fullScreenCover(isPresented: $showMap) {
+            if let lat = a.lat, let lon = a.lon { LocationViewer(lat: lat, lon: lon, place: a.place) }
+        }
         .task { if snap == nil, let lat = a.lat, let lon = a.lon { snap = await MediaPrep.mapSnapshot(lat: lat, lon: lon) } }
         .accessibilityLabel("موقع، اضغط للفتح في الخرائط")
     }
 
-    func open() {
-        guard let lat = a.lat, let lon = a.lon else { return }
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
-        item.name = a.place ?? "الموقع"
-        item.openInMaps()
-    }
 }
 
 /// Full-screen viewer: pinch to zoom, double-tap, save to Photos, share.

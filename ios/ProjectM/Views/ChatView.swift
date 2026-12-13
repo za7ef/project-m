@@ -19,15 +19,23 @@ struct ChatView: View {
     @State private var preparing = false
     @State private var recorder = VoiceRecorder()
     @State private var cancelRecording = false
+    // 2.7 WhatsApp-style hold-to-record: slide toward the trash to delete, slide up to lock
+    @State private var dragX: CGFloat = 0          // ≤ 0: toward the leading end, where the trash is
+    @State private var dragUp: CGFloat = 0
+    @State private var lockedRecording = false
+    @State private var trashing = false
+    static let trashDistance: CGFloat = 120
+    static let lockDistance: CGFloat = 80
     @State private var releasedEarly = false
     @State private var startingRecord = false
-    @State private var locator = OneShotLocation()
     @AppStorage("sendOriginalMedia") private var sendOriginal = false
     // 2.4
     @State private var editing: ChatMessage?
     @State private var deleting: ChatMessage?
     @State private var showGroupInfo = false
     @State private var showListInfo = false
+    @State private var showGames = false      // 2.7
+    @State private var editingPick: EditorItem?   // 2.7: a single picked photo/video opens the editor
     var gid: String? { ChatID.gid(peer) }
     var listId: String? { ChatID.listId(peer) }
     var isDirect: Bool { ChatID.isDirect(peer) }
@@ -49,6 +57,18 @@ struct ChatView: View {
             .sheet(isPresented: $showSafety) { ContactProfileView(peer: peer).scrollEdgeEffectStyle(.soft, for: .all) }
             .sheet(isPresented: $showGroupInfo) { if let gid { GroupInfoView(gid: gid).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
+            .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
+            .fullScreenCover(item: $editingPick) { item in
+                MediaEditor(media: item.media, sendTitle: "إرسال", onRetake: { editingPick = nil }) { result, caption in
+                    editingPick = nil
+                    if !caption.isEmpty { draft = caption }
+                    switch result {
+                    case .photo(let d): sendCamera(UIImage(data: d), nil)
+                    case .video(let u): sendCamera(nil, u)
+                    }
+                }
+            }
+            .modifier(GamePresenter())
             .background { ChatWallpaper(chat: peer).ignoresSafeArea() }
             .modifier(DeleteDialog(message: $deleting, chat: peer))
             .modifier(attachmentPickers)
@@ -196,7 +216,7 @@ struct ChatView: View {
     var attachmentPickers: AttachmentPickers {
         AttachmentPickers(peerName: model.displayName(peer), showPhotos: $showPhotos, pickedItems: $pickedItems,
                           showCamera: $showCamera, showFiles: $showFiles, showLocationConfirm: $showLocationConfirm,
-                          onPicked: sendPicked, onCamera: sendCamera, onFile: sendFile, onLocation: sendCurrentLocation)
+                          onPicked: sendPicked, onCamera: { img, url, caption in if !caption.isEmpty { draft = caption }; sendCamera(img, url) }, onFile: sendFile, onLocation: sendCurrentLocation)
     }
 
     /// The server only relays messages between accepted contacts.
@@ -215,9 +235,11 @@ struct ChatView: View {
             Menu {
                 Button("الصور والفيديو", systemImage: "photo.on.rectangle") { showPhotos = true }
                 Button("الكاميرا", systemImage: "camera") { showCamera = true }
-                    .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
                 Button("ملف", systemImage: "doc") { showFiles = true }
-                Button("الموقع الحالي", systemImage: "location") { showLocationConfirm = true }
+                Button("الموقع", systemImage: "location") { showLocationConfirm = true }
+                if ChatID.listId(peer) == nil {
+                    Button("ألعاب", systemImage: "gamecontroller") { showGames = true }
+                }
                 Divider()
                 Toggle("إرسال الصور والفيديو بالجودة الأصلية", systemImage: "sparkles.rectangle.stack", isOn: $sendOriginal)
             } label: {
@@ -228,16 +250,28 @@ struct ChatView: View {
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel("إرفاق")
             .disabled(preparing || recorder.recording)
+            .environment(\.layoutDirection, .rightToLeft)   // the menu itself stays Arabic RTL
 
-            HStack(alignment: .bottom, spacing: 6) {
-                if recorder.recording {
-                    RecordingStrip(recorder: recorder, cancelling: cancelRecording)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                } else {
-                    composerField
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 16).padding(.vertical, 11)
-                }
+            HStack(alignment: .bottom, spacing: 8) {
+                // 2.7: the field always stays in the hierarchy (and keeps focus, so the keyboard stays up like WhatsApp);
+                // while recording it is only hidden and the strip is laid over it, inside the same bar
+                composerField
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, .rightToLeft)   // Arabic text stays right-aligned inside the field
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .opacity(recorder.recording ? 0 : 1)
+                    .allowsHitTesting(!recorder.recording)
+                    .overlay(alignment: .bottom) {
+                        if recorder.recording {
+                            RecordingStrip(recorder: recorder, cancelling: cancelRecording, progress: min(1, -dragX / Self.trashDistance),
+                                           locked: lockedRecording, trashing: trashing, onTrash: { trashRecording() })
+                                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+                // send / mic: its own round button outside the field, on the right (like WhatsApp in Arabic)
                 ZStack {
                     // send (when there is text)
                     Button { submit() } label: {
@@ -250,19 +284,48 @@ struct ChatView: View {
                     .opacity(empty ? 0 : 1).scaleEffect(empty ? 0.6 : 1)
                     .disabled(empty)
                     .accessibilityLabel("إرسال")
+                    // locked (hands-free) recording: the mic becomes «إرسال»
+                    if lockedRecording && recorder.recording {
+                        Button { lockedRecording = false; finishRecording() } label: {
+                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
+                                .symbolRenderingMode(.palette).foregroundStyle(.white, Theme.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale.combined(with: .opacity))
+                        .accessibilityLabel("إرسال الرسالة الصوتية")
+                    }
                     // hold to record (when empty)
                     Image(systemName: recorder.recording ? "mic.circle.fill" : "mic")
                         .font(.system(size: recorder.recording ? 30 : 20, weight: .medium))
                         .foregroundStyle(recorder.recording ? (cancelRecording ? Color.secondary : Color.red) : Color.secondary)
                         .frame(width: 34, height: 34)
                         .contentShape(.rect)
-                        .opacity(empty ? 1 : 0).scaleEffect(empty ? 1 : 0.6)
-                        .allowsHitTesting(empty && model.call == nil)
+                        .scaleEffect(holding ? 1.25 : 1)
+                        .offset(x: lockedRecording ? 0 : dragX, y: lockedRecording ? 0 : max(dragUp, -Self.lockDistance))
+                        .opacity(empty && !lockedRecording && !trashing ? 1 : 0).scaleEffect(empty ? 1 : 0.6)
+                        .allowsHitTesting(empty && model.call == nil && !lockedRecording)
+                        .overlay(alignment: .bottom) {
+                            // slide-up-to-lock hint above the finger
+                            if recorder.recording && !lockedRecording && !cancelRecording {
+                                // tall glass pill rising above the mic: open lock on top, chevron.up below
+                                VStack(spacing: 16) {
+                                    Image(systemName: dragUp < -Self.lockDistance * 0.6 ? "lock.fill" : "lock.open")
+                                        .font(.system(size: 22, weight: .regular))
+                                    Image(systemName: "chevron.up").font(.system(size: 16, weight: .semibold))
+                                }
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 16).padding(.bottom, 52)
+                                .frame(width: 52)
+                                .glassEffect(.regular, in: .capsule)
+                                .offset(y: -44 + max(dragUp, -Self.lockDistance) * 0.4)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .allowsHitTesting(false)
+                            }
+                        }
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in
                                 if !recorder.recording && !startingRecord {
                                     startingRecord = true
-                                    focused = false   // recording hides the keyboard
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                                     releasedEarly = false
                                     Task {
@@ -272,19 +335,37 @@ struct ChatView: View {
                                         if releasedEarly { _ = recorder.stop(cancel: true); releasedEarly = false }
                                     }
                                 }
-                                // slide sideways (either way, RTL-safe) or up to cancel
-                                cancelRecording = abs(v.translation.width) > 90 || v.translation.height < -90
+                                guard !lockedRecording else { return }
+                                // offsets and translations share the layout direction, so "negative" is toward the trash in LTR and RTL
+                                let x = min(0, max(-Self.trashDistance * 1.3, v.translation.width))
+                                let up = min(0, v.translation.height)
+                                // whichever way the finger goes first wins: sideways to delete, up to lock
+                                if abs(up) > abs(x) { dragUp = up; dragX = 0 } else { dragX = x; dragUp = 0 }
+                                let over = -dragX >= Self.trashDistance
+                                if over != cancelRecording { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+                                cancelRecording = over
+                                if -dragUp >= Self.lockDistance, recorder.recording {
+                                    lockedRecording = true
+                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                    withAnimation(.smooth) { dragX = 0; dragUp = 0 }
+                                }
                             }
-                            .onEnded { _ in if startingRecord { releasedEarly = true } else { finishRecording() } })
+                            .onEnded { _ in
+                                if startingRecord { releasedEarly = true; resetDrag(); return }
+                                if lockedRecording { return }                     // hands-free: keeps recording
+                                if cancelRecording { trashRecording() } else { finishRecording(); resetDrag() }
+                            })
                         .accessibilityLabel("اضغط مطولًا لتسجيل رسالة صوتية")
                 }
-                .frame(width: 34, height: 34)
-                .padding(.trailing, 5).padding(.bottom, 5)
+                .frame(width: 44, height: 44)
+                .glassEffect(.regular.interactive(), in: .circle)
                 .animation(.smooth(duration: 0.2), value: empty)
             }
             .frame(maxWidth: .infinity)
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
         }
+        // 2.7: physical order like WhatsApp in Arabic: «+» left · field · send/mic right. The recording strip is LTR too,
+        // so its trash sits at the left end, opposite the mic, and sliding left (negative x) moves toward it.
+        .environment(\.layoutDirection, .leftToRight)
         .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
@@ -317,9 +398,30 @@ struct ChatView: View {
         if model.settings.enterToSend { focused = true }
     }
 
+    /// Finger on the mic, not locked.
+    var holding: Bool { recorder.recording && !lockedRecording }
+
+    func resetDrag() {
+        withAnimation(.spring(duration: 0.25)) { dragX = 0; dragUp = 0 }
+    }
+
+    /// Release over the trash, or the trash button while locked: animate, then drop the recording. Nothing is sent.
+    func trashRecording() {
+        guard recorder.recording, !trashing else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        withAnimation(.spring(duration: 0.35)) { trashing = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(650))   // let the mic-into-bin animation play
+            _ = recorder.stop(cancel: true)
+            trashing = false; cancelRecording = false; lockedRecording = false
+            resetDrag()
+        }
+    }
+
     func finishRecording() {
         let cancel = cancelRecording
         cancelRecording = false
+        lockedRecording = false
         guard recorder.recording else { return }
         guard case let (url, meta)? = recorder.stop(cancel: cancel) else { return }
         guard let data = try? Data(contentsOf: url), !data.isEmpty else {
@@ -342,6 +444,19 @@ struct ChatView: View {
 
     func sendPicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        // 2.7: one item → the editor first; several → sent as they are
+        if items.count == 1, let item = items.first {
+            preparing = true
+            Task {
+                defer { preparing = false; pickedItems = [] }
+                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                    if let m = try? await item.loadTransferable(type: PickedMovie.self) { editingPick = EditorItem(media: .video(m.url)) }
+                } else if let d = try? await item.loadTransferable(type: Data.self) {
+                    editingPick = EditorItem(media: .photo(d))
+                }
+            }
+            return
+        }
         let original = sendOriginal
         var caption = takeCaption()
         preparing = true
@@ -392,14 +507,8 @@ struct ChatView: View {
         Task { await model.sendAttachment(data, meta, caption: caption, to: peer) }
     }
 
-    func sendCurrentLocation() {
-        preparing = true
-        Task {
-            defer { preparing = false }
-            guard let loc = await locator.get() else { model.lastError = "تعذّر تحديد الموقع. اسمح بالوصول إلى الموقع من «الإعدادات»."; return }
-            let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first.map { [$0.name, $0.locality].compactMap { $0 }.joined(separator: "، ") }
-            await model.sendLocation(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude, place: place ?? nil, to: peer)
-        }
+    func sendCurrentLocation(_ lat: Double, _ lon: Double, _ place: String?) {
+        Task { await model.sendLocation(lat: lat, lon: lon, place: place, to: peer) }
     }
 }
 
@@ -407,22 +516,82 @@ struct ChatView: View {
 struct RecordingStrip: View {
     let recorder: VoiceRecorder
     let cancelling: Bool
+    var progress: CGFloat = 0       // 0…1 toward the cancel side
+    var locked = false
+    var trashing = false
+    var onTrash: () -> Void = {}
+    @State private var dropped = false
+    @State private var binUp = false
+
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(.red).frame(width: 9, height: 9).opacity(cancelling ? 0.3 : 1)
-            Text(CallView.duration(recorder.elapsed)).font(Theme.plex("Medium", 14)).monospacedDigit()
-            // drawn into whatever width is left, so it can never push the bar wider than the screen
-            WaveformShape(levels: recorder.levels.suffix(60).map { CGFloat($0) }, alignTrailing: true)
-                .fill(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
-                .environment(\.layoutDirection, .leftToRight)
-            Text(cancelling ? "أفلِت للإلغاء" : "اسحب للإلغاء")
-                .font(Theme.plex("Regular", 12)).foregroundStyle(cancelling ? .red : .secondary)
-                .lineLimit(1).fixedSize()
+            if locked {
+                // hands-free: trash · waveform · timer (send is the round button on the right)
+                trashButton
+                WaveformShape(levels: recorder.levels.suffix(60).map { CGFloat($0) }, alignTrailing: true)
+                    .fill(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
+                timer
+            } else {
+                // holding: static red mic + timer on the left, «‹ اسحب للإلغاء» toward the middle
+                micOrBin.frame(width: 26, height: 40)
+                timer
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
+                    Text(cancelling ? "أفلِت للإلغاء" : "اسحب للإلغاء")
+                        .font(Theme.plex("Regular", 14)).lineLimit(1).fixedSize()
+                }
+                .foregroundStyle(cancelling ? Color.red : Color.secondary)
+                .offset(x: -progress * 36)
+                .opacity(trashing ? 0 : 1 - progress * 0.5)
+                .animation(.smooth(duration: 0.15), value: cancelling)
+                Spacer(minLength: 4)
+            }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 10).padding(.trailing, 14)
         .frame(maxWidth: .infinity)
         .clipped()
+        .onChange(of: trashing) { _, on in
+            guard on else { dropped = false; binUp = false; return }
+            withAnimation(.spring(duration: 0.25)) { binUp = true }
+            withAnimation(.easeIn(duration: 0.3).delay(0.2)) { dropped = true }
+        }
+    }
+
+    var timer: some View {
+        Text(CallView.duration(recorder.elapsed)).font(Theme.plex("Medium", 15)).monospacedDigit().fixedSize()
+    }
+
+    /// The mic stays still; on cancel a bin rises and the mic drops into it.
+    @ViewBuilder var micOrBin: some View {
+        ZStack {
+            if trashing {
+                Image(systemName: "trash")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.red)
+                    .offset(y: binUp ? 0 : 26)
+                    .rotationEffect(.degrees(binUp ? 0 : -25))
+            }
+            Image(systemName: "mic.fill")
+                .font(.system(size: trashing ? 13 : 18))
+                .foregroundStyle(.red)
+                .offset(y: trashing ? (dropped ? 4 : -26) : 0)
+                .scaleEffect(dropped ? 0.2 : 1)
+                .opacity(dropped ? 0 : 1)
+        }
+    }
+
+    var trashButton: some View {
+        Button(action: onTrash) {
+            Image(systemName: trashing ? "trash.fill" : "trash")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(trashing ? Color.red : Color.secondary)
+                .frame(width: 32, height: 32)
+                .scaleEffect(trashing ? 1.3 : 1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("حذف التسجيل")
     }
 }
 
@@ -512,6 +681,8 @@ struct BubbleRow: View {
                     .font(Theme.plex("Regular", model.settings.textSize - 2)).italic()
                     .foregroundStyle(textColor.opacity(0.75))
                     .padding(.horizontal, 14).padding(.vertical, 9)
+            } else if let g = message.game {
+                GameCard(session: g, chat: peer, color: textColor)
             } else if message.attachment != nil {
                 AttachmentContent(message: message, peer: peer).padding(4)
             } else {
@@ -579,7 +750,7 @@ struct BubbleRow: View {
                 Button(e) { Task { await model.react(message.reaction == e ? nil : e, to: message.id, peer: peer) } }
             }
         }
-        if !message.text.isEmpty {
+        if !message.text.isEmpty, message.game == nil {
             Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         }
         if let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
@@ -663,18 +834,28 @@ struct AttachmentPickers: ViewModifier {
     @Binding var showFiles: Bool
     @Binding var showLocationConfirm: Bool
     let onPicked: ([PhotosPickerItem]) -> Void
-    let onCamera: (UIImage?, URL?) -> Void
+    let onCamera: (UIImage?, URL?, String) -> Void
     let onFile: (URL) -> Void
-    let onLocation: () -> Void
+    let onLocation: (Double, Double, String?) -> Void
 
     func body(content: Content) -> some View {
         content
             .photosPicker(isPresented: $showPhotos, selection: $pickedItems, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
             .onChange(of: pickedItems) { _, items in onPicked(items) }
-            .fullScreenCover(isPresented: $showCamera) { CameraPicker { img, url in onCamera(img, url) }.ignoresSafeArea() }
+            // 2.7: the in-app camera (shared with statuses)
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraCaptureView(sendTitle: "إرسال") { m, caption in
+                    switch m {
+                    case .photo(let d): onCamera(UIImage(data: d), nil, caption)
+                    case .video(let u): onCamera(nil, u, caption)
+                    }
+                }
+            }
             .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { r in if case .success(let u) = r { onFile(u) } }
-            .confirmationDialog("إرسال موقعك الحالي إلى \(peerName)؟", isPresented: $showLocationConfirm, titleVisibility: .visible) {
-                Button("إرسال الموقع الحالي") { onLocation() }
-            } message: { Text("يُرسل الموقع مشفّرًا من طرف لطرف، مرة واحدة وليس موقعًا مباشرًا.") }
+            // 2.7: the WhatsApp-style map sheet replaces the old confirmation popover
+            .fullScreenCover(isPresented: $showLocationConfirm) {
+                LocationPickerSheet(peerName: peerName) { lat, lon, place in onLocation(lat, lon, place) }
+            }
     }
 }
+
