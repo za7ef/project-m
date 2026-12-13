@@ -41,8 +41,8 @@ struct ChatView: View {
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .glassEffect(.regular, in: .capsule)
                         .padding(.vertical, 12)
-                    }
                         .onTapGesture { showSafety = true }
+                    }
                     if conversation.keyChanged { KeyChangedCard(peer: peer) }
                     ForEach(Array(conversation.messages.enumerated()), id: \.element.id) { i, m in
                         if i == 0 || m.date.timeIntervalSince(conversation.messages[i - 1].date) > 3600 {
