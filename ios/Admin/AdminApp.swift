@@ -103,6 +103,7 @@ struct FilterChips: View {
     let items: [(String, String)]   // (tag, label)
     @Binding var selection: String
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(items, id: \.0) { it in
@@ -115,11 +116,17 @@ struct FilterChips: View {
                     .foregroundStyle(selection == it.0 ? Color.white : Color.primary)
                     .background(selection == it.0 ? AnyShapeStyle(Color.indigo) : AnyShapeStyle(.thinMaterial), in: .capsule)
                     .accessibilityAddTraits(selection == it.0 ? .isSelected : [])
+                    .id(it.0)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
         }
         .scrollClipDisabled()
+        // 1.2.1: in RTL the row must open at its first chip (on the right), and keep the selected chip in view
+        .defaultScrollAnchor(.leading)
+        .onAppear { proxy.scrollTo(items.first?.0 ?? selection, anchor: .leading) }
+        .onChange(of: selection) { _, v in withAnimation(.snappy) { proxy.scrollTo(v, anchor: .center) } }
+        }
     }
 }
 

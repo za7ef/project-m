@@ -9,21 +9,26 @@ struct UsersView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ErrorRow()
-                // 1.2: the rows get their own section, so the card starts cleanly under the filters
-                Section {
-                    ForEach(users.indices, id: \.self) { i in
-                        let u = users[i]
-                        NavigationLink { UserDetailView(username: u["username"] as? String ?? "") } label: { UserRow(u: u) }
-                    }
-                    if users.isEmpty { Text("لا نتائج").foregroundStyle(.secondary) }
-                }
-            }
-            .contentMargins(.top, 4, for: .scrollContent)
-            .safeAreaInset(edge: .top, spacing: 0) {
+            // 1.2.1: one structure for empty and filled: chips under the title, then the list (empty state as an overlay)
+            VStack(spacing: 0) {
                 FilterChips(items: [("", "الكل"), ("online", "متصل"), ("suspended", "موقوف"), ("banned", "محظور"),
                                     ("restricted", "مقيّد"), ("rename", "تغيير المعرّف")], selection: $filter)
+                List {
+                    ErrorRow()
+                    Section {
+                        ForEach(users.indices, id: \.self) { i in
+                            let u = users[i]
+                            NavigationLink { UserDetailView(username: u["username"] as? String ?? "") } label: { UserRow(u: u) }
+                        }
+                    }
+                }
+                .contentMargins(.top, 4, for: .scrollContent)
+                .overlay {
+                    if users.isEmpty && model.error == nil {
+                        ContentUnavailableView(q.isEmpty ? "لا حسابات هنا" : "لا نتائج", systemImage: q.isEmpty ? "person.2.slash" : "magnifyingglass",
+                                               description: Text(q.isEmpty ? "لا توجد حسابات بهذه التصفية." : "لا يوجد معرّف يطابق البحث."))
+                    }
+                }
             }
             .navigationTitle("الحسابات")
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "بحث بالمعرّف")

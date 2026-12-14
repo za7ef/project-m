@@ -15,6 +15,10 @@ struct ReportsView: View {
 
     var body: some View {
         NavigationStack {
+            // 1.2.1: one structure for empty and filled: chips under the title, then the list (empty state as an overlay)
+            VStack(spacing: 0) {
+            FilterChips(items: [("new", "جديد"), ("progress", "قيد العمل"), ("solved", "تم الحل"), ("rejected", "مرفوض"),
+                                ("closed", "مغلق"), ("", "الكل")], selection: $status)
             List {
                 ErrorRow()
                 Section {
@@ -33,14 +37,15 @@ struct ReportsView: View {
                         }
                     }
                 }
-                if list.isEmpty { Text("لا بلاغات هنا").foregroundStyle(.secondary) }
                 }
             }
             .contentMargins(.top, 4, for: .scrollContent)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                // 1.2: chips instead of a segmented picker inside the list (no blank row, no cut labels)
-                FilterChips(items: [("new", "جديد"), ("progress", "قيد العمل"), ("solved", "تم الحل"), ("rejected", "مرفوض"),
-                                    ("closed", "مغلق"), ("", "الكل")], selection: $status)
+            .overlay {
+                if list.isEmpty && model.error == nil {
+                    ContentUnavailableView(kind == "problem" ? "لا أخطاء هنا" : "لا بلاغات هنا", systemImage: kind == "problem" ? "ladybug" : "flag.slash",
+                                           description: Text(status.isEmpty ? "لم يصل شيء بعد." : "لا شيء بحالة «\(statusNames[status] ?? status)»."))
+                }
+            }
             }
             .navigationTitle(title)
             .task(id: status) { await load() }
