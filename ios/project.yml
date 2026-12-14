@@ -102,7 +102,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.admin
         PRODUCT_NAME: ProjectMAdmin
         MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "3"
+        CURRENT_PROJECT_VERSION: "4"
         GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: "PM Admin"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
