@@ -321,6 +321,7 @@ struct MediaViewer: View {
     let url: URL
     let isVideo: Bool
     var allowExport = true          // 2.8: restricted chats can't save or share
+    var paged = false               // 2.10.8: inside a swipeable gallery (horizontal swipes belong to the pages)
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
@@ -336,12 +337,15 @@ struct MediaViewer: View {
                 } else if let img = UIImage(contentsOfFile: url.path) {
                     Image(uiImage: img).resizable().scaledToFit()
                         .scaleEffect(scale).offset(offset)
+                        // 2.10.8: the one-finger drag used to be attached all the time, so inside the album's paging
+                        // TabView it captured every horizontal swipe and the pages never moved. Now: pinch always;
+                        // pan only while zoomed; swipe-down-to-close only in the single viewer (not paged)
                         .gesture(MagnifyGesture()
                             .onChanged { scale = max(1, min(base * $0.magnification, 6)) }
-                            .onEnded { _ in base = scale; if scale == 1 { withAnimation { offset = .zero } } }
-                            .simultaneously(with: DragGesture()
-                                .onChanged { if scale > 1 { offset = $0.translation } }
-                                .onEnded { if scale <= 1 && $0.translation.height > 120 { dismiss() } }))
+                            .onEnded { _ in base = scale; if scale == 1 { withAnimation { offset = .zero } } })
+                        .gesture(DragGesture().onChanged { offset = $0.translation }, isEnabled: scale > 1)
+                        .gesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 120 && abs($0.translation.width) < 80 { dismiss() } },
+                                 isEnabled: scale <= 1 && !paged)
                         .onTapGesture(count: 2) { withAnimation(.smooth) { scale = scale > 1 ? 1 : 2.5; base = scale; offset = .zero } }
                 }
                 if let saved {

@@ -55,6 +55,10 @@ struct ChatView: View {
     @State private var firstUnreadID: String?
     @State private var unreadAtOpen = 0
     @State private var newWhileUp = 0
+    // 2.10.8: the scroll-down button is hidden by default; it shows only while scrolling DOWN far from the bottom
+    // (or when a new message arrives up there) and hides 2 s after the scrolling stops, or at once at the bottom
+    @State private var showDown = false
+    @State private var downHide: Task<Void, Never>?
     @State private var editingPick: EditorItem?   // 2.7: a single picked photo/video opens the editor
     // 2.10.6 (iMessage): picked photos/videos wait in the composer; tap = editor, ✕ = remove, send = all (album when 2+)
     @State private var staged: [StagedMedia] = []
@@ -83,7 +87,7 @@ struct ChatView: View {
         messageScroller
             .safeAreaInset(edge: .bottom) {
                 // 2.10.6: the scroll-to-bottom button floats just above the composer
-                bottomBar.overlay(alignment: .topTrailing) { scrollDownButton.offset(y: -52).animation(.smooth(duration: 0.25), value: atBottom) }   // RTL: the left side, like WhatsApp in Arabic
+                bottomBar.overlay(alignment: .topTrailing) { scrollDownButton.offset(y: -52).animation(.smooth(duration: 0.25), value: showDown && !atBottom) }   // RTL: the left side, like WhatsApp in Arabic
             }
             .overlay { ghostLayer }
             .navigationBarTitleDisplayMode(.inline)
@@ -160,12 +164,24 @@ struct ChatView: View {
         // 2.7: messages load after the view appears, so pinning waits for real content. The list stays hidden
         // until the first pin (or briefly, for an empty chat), so the chat never shows at the top first.
         .opacity(pinnedOnce ? 1 : 0)
+        // 2.10.8: scroll direction for the scroll-down button (state is written only when it changes)
+        .onScrollGeometryChange(for: DownProbe.self) { g in
+            DownProbe(y: (g.contentOffset.y / 4).rounded() * 4,
+                      // 2.10.8: "far" = about 1.5 screens up (at least 900 pt); the 300 pt at-bottom/auto-follow threshold is separate
+                      far: g.contentSize.height + g.contentInsets.bottom - (g.contentOffset.y + g.containerSize.height) > max(900, 1.5 * g.containerSize.height))
+        } action: { old, new in
+            guard pinnedOnce else { return }
+            if !new.far { hideDown() }
+            else if new.y > old.y { flashDown() }                  // moving toward the newest messages
+            else if new.y < old.y, showDown, newWhileUp == 0 { hideDown() }   // back toward older ones
+        }
         .onScrollGeometryChange(for: ScrollMetrics.self) { g in
             ScrollMetrics(content: g.contentSize.height, container: g.containerSize.height,
                                                     // 2.10.7: real distance from the bottom (bottom inset included); the button needs > 300 pt
                           nearBottom: g.contentSize.height + g.contentInsets.bottom - (g.contentOffset.y + g.containerSize.height) < 300)
         } action: { _, m in
             atBottom = m.nearBottom
+            if atBottom { hideDown() }
             if atBottom && newWhileUp > 0 { newWhileUp = 0 }
             guard !conversation.messages.isEmpty, m.content > 0 else { return }
             // until settled (and later while the reader is at the bottom), any height change re-pins instantly:
@@ -208,7 +224,7 @@ struct ChatView: View {
         .onChange(of: conversation.messages.count) { old, new in
             guard new > old, pinnedOnce else { return }
             let mine = conversation.messages.last?.outgoing ?? false
-            if !atBottom && !mine && !settling { newWhileUp += new - old }   // 2.10.6: badge on the scroll-down button
+            if !atBottom && !mine && !settling { newWhileUp += new - old; flashDown() }   // 2.10.6: badge on the scroll-down button
             if let g = ghost, conversation.messages.last?.id == g.id {
                 jumpToBottom()       // the ghost needs a still target: the list jumps, the ghost does the motion
                 return
@@ -1513,6 +1529,8 @@ struct AttachmentPickers: ViewModifier {
 }
 
 /// 2.7: what the chat scroller watches to stay pinned at the newest message.
+struct DownProbe: Equatable { var y: CGFloat; var far: Bool }
+
 struct ScrollMetrics: Equatable {
     var content: CGFloat
     var container: CGFloat
@@ -1617,8 +1635,22 @@ final class BubbleFrameBox { var rect: CGRect = .zero }
 // MARK: 2.10.6 call bubbles, unread bar, scroll-to-bottom
 
 extension ChatView {
+    /// show the scroll-down button and (re)start its 2 s auto-hide
+    func flashDown() {
+        if !showDown { showDown = true }
+        downHide?.cancel()
+        downHide = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { showDown = false }
+        }
+    }
+    func hideDown() {
+        downHide?.cancel(); downHide = nil
+        if showDown { showDown = false }
+    }
+
     @ViewBuilder var scrollDownButton: some View {
-        if pinnedOnce && !atBottom && !searching {
+        if pinnedOnce && showDown && !atBottom && !searching {
             Button {
                 newWhileUp = 0
                 withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) }
@@ -1853,7 +1885,7 @@ struct PhotoGallery: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
                 Group {
                     if let u = model.localURL(m.attachment) {
-                        MediaViewer(url: u, isVideo: m.attachment?.kind == .video, allowExport: model.canExport(peer))
+                        MediaViewer(url: u, isVideo: m.attachment?.kind == .video, allowExport: model.canExport(peer), paged: items.count > 1)
                     } else {
                         ZStack {
                             Color.black.ignoresSafeArea()

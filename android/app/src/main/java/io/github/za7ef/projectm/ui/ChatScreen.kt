@@ -331,9 +331,34 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     }
                 }
                 // 1.9.5: scroll-to-bottom button with a badge for messages that arrived while scrolled up
-                val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
-                LaunchedEffect(showDown) { if (!showDown) newWhileUp = 0 }
-                androidx.compose.animation.AnimatedVisibility(showDown && messages.isNotEmpty(),
+                // 1.9.7: hidden by default; shows only while scrolling DOWN (toward the newest) far from the bottom, or when
+                // a message arrives up there, and hides 2 s after scrolling stops, or at once at the bottom
+                // far = about 1.5 viewports up: more than 12 messages, or the scrolled-past items already exceed 1.5 viewports
+                val far by remember { derivedStateOf {
+                    val li = listState.layoutInfo
+                    val vp = (li.viewportEndOffset - li.viewportStartOffset).coerceAtLeast(1)
+                    val avg = li.visibleItemsInfo.takeIf { it.isNotEmpty() }?.let { v -> v.sumOf { it.size } / v.size } ?: 0
+                    listState.firstVisibleItemIndex > 12 || listState.firstVisibleItemIndex * avg + listState.firstVisibleItemScrollOffset > vp * 3 / 2
+                } }
+                var showDown by remember(peer) { mutableStateOf(false) }
+                var flash by remember(peer) { mutableIntStateOf(0) }
+                LaunchedEffect(far) { if (!far) { showDown = false; newWhileUp = 0 } }
+                LaunchedEffect(listState) {
+                    var prev = Long.MAX_VALUE
+                    snapshotFlow { listState.firstVisibleItemIndex.toLong() * 1_000_000L + listState.firstVisibleItemScrollOffset }
+                        .collect { pos ->   // reverseLayout: a smaller position = closer to the newest message
+                            if (far && pos < prev - 8) flash++ else if (pos > prev + 8 && newWhileUp == 0) showDown = false
+                            prev = pos
+                        }
+                }
+                LaunchedEffect(newWhileUp) { if (newWhileUp > 0 && far) flash++ }
+                LaunchedEffect(flash) {
+                    if (flash == 0) return@LaunchedEffect
+                    showDown = true
+                    kotlinx.coroutines.delay(2000)   // restarted by every new flash, so it hides 2 s after the last movement
+                    showDown = false
+                }
+                androidx.compose.animation.AnimatedVisibility(showDown && far && messages.isNotEmpty(),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                     enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
                     exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
