@@ -128,11 +128,11 @@ fun Composer(
             // «+» and its menu (the menu itself stays Arabic RTL)
             Box(Modifier.alpha(if (recording) 0.4f else 1f)) {
                 GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, L.s(R.string.s0122), tint = PM.outBubble, size = 48.dp) {
-                    hideKeyboard()   // 1.8: like iOS, the keyboard goes down when the «+» menu opens
+                    // 1.9.4: like iOS, the keyboard stays up while the «+» menu opens
                     if (!preparing && !recording) menu = true
                 }
                 // iOS 2.7 «+» menu: same items and order; the quality toggle sits under a break
-                GlassMenu(menu, { menu = false }, alignLeft = true, items =
+                GlassMenu(menu, { menu = false }, alignLeft = true, focusable = false, items =
                     ATTACH_ITEMS.map { (t, icon, a) -> GlassMenuItem(t, icon) { onAttach(a) } } +
                     (if (gamesAllowed) listOf(GlassMenuItem(L.s(R.string.s0094), PMIcon.game) { onAttach(AttachAction.games) }) else emptyList()) +
                     GlassMenuItem(L.s(R.string.s0301), PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
@@ -144,9 +144,10 @@ fun Composer(
                     BasicTextField(
                         // 1.7: «الإرسال بزر الإدخال»: a typed newline sends instead
                         value = text, onValueChange = { v ->
-                            if (sendOnEnter && v.endsWith("\n") && v.length == text.length + 1 && v.trim().isNotEmpty()) { onText(v.dropLast(1)); onSend() }
+                            if (recording) Unit   // 1.9.4: the field stays enabled (keeps focus and the keyboard) but ignores typing while recording
+                            else if (sendOnEnter && v.endsWith("\n") && v.length == text.length + 1 && v.trim().isNotEmpty()) { onText(v.dropLast(1)); onSend() }
                             else onText(v)
-                        }, maxLines = 6, enabled = !recording,
+                        }, maxLines = 6,
                         textStyle = TextStyle(fontSize = 17.sp, color = PM.text, textDirection = TextDirection.Content),
                         cursorBrush = SolidColor(PM.outBubble),
                         modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp)
@@ -191,7 +192,7 @@ fun Composer(
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 pressed = true
-                                hideKeyboard()   // 1.8: the keyboard goes down when recording starts
+                                // 1.9.4: the keyboard stays up while recording, like iOS and WhatsApp
                                 try {
                                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO); return@awaitEachGesture

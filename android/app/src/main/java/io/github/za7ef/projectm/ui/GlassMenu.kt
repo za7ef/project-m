@@ -62,14 +62,15 @@ private class MenuPosition(val alignLeft: Boolean, val gap: Int, val preferAbove
  */
 @Composable
 fun GlassMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<GlassMenuItem>, alignLeft: Boolean = true,
-              preferAbove: Boolean = true, width: Dp = 250.dp, header: (@Composable () -> Unit)? = null) {
+              preferAbove: Boolean = true, width: Dp = 250.dp, header: (@Composable () -> Unit)? = null,
+              focusable: Boolean = true) {
     val vis = remember { MutableTransitionState(false) }
     vis.targetState = expanded
     if (!vis.currentState && !vis.targetState) return
     val density = LocalDensity.current
     var above by remember { mutableStateOf(preferAbove) }
     val provider = remember(alignLeft, preferAbove) { MenuPosition(alignLeft, with(density) { 8.dp.roundToPx() }, preferAbove) { above = it } }
-    Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+    Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = focusable)) {   // non-focusable keeps the text field's focus, so the keyboard stays up
         val origin = TransformOrigin(if (alignLeft) 0.1f else 0.9f, if (above) 1f else 0f)
         AnimatedVisibility(vis,
             enter = scaleIn(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f, transformOrigin = origin) + fadeIn(tween(140)),
