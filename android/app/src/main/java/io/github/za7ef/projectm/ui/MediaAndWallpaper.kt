@@ -3,6 +3,9 @@
 // default from المظهر and per chat from «سمة الدردشة». Same JSON as iOS, so a backup carries a chat's wallpaper.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -72,11 +75,11 @@ fun mediaCount(msgs: List<ChatMessage>?) = msgs?.count { it.deleted != true && (
 fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
     val ctx = LocalContext.current
     val chats by core.chats.collectAsStateWithLifecycle()
-    val tabs = listOf("وسائط", "روابط", "مستندات", "صوتيات")
+    val tabs = listOf(L.s(R.string.s1035), L.s(R.string.s0724), L.s(R.string.s0934), L.s(R.string.s0741))
     var tab by remember { mutableStateOf(0) }
     var viewer by remember { mutableStateOf<Triple<File, Boolean, String>?>(null) }
     val msgs = (chats[peer]?.messages ?: emptyList()).filter { it.deleted != true }.reversed()
-    val fmt = remember { SimpleDateFormat("d MMM yyyy، h:mm a", Locale.forLanguageTag("ar-u-nu-latn")) }
+    val fmt = remember { SimpleDateFormat(L.s(R.string.s0035), io.github.za7ef.projectm.core.L.fmtLocale()) }
     Box(Modifier.fillMaxSize().background(PM.bg)) {
         Column(Modifier.fillMaxSize().padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp)) {
             Row(Modifier.fillMaxWidth().padding(16.dp).height(32.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.10f)).padding(2.dp)) {
@@ -89,7 +92,7 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                 0 -> {
                     val kinds = setOf(AttachmentKind.image, AttachmentKind.video, AttachmentKind.gif, AttachmentKind.sticker)
                     val items = msgs.filter { it.attachment?.kind in kinds }
-                    if (items.isEmpty()) EmptyTab("لا توجد وسائط") else
+                    if (items.isEmpty()) EmptyTab(L.s(R.string.s0842)) else
                         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = listBottomPadding())) {
                             items(items, key = { it.id }) { m -> GridThumb(core, peer, m) { f, video, mime -> viewer = Triple(f, video, mime) } }
@@ -97,7 +100,7 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                 }
                 1 -> {
                     val items = msgs.flatMap { m -> LinkScan.links(m.text).map { m to it } }
-                    if (items.isEmpty()) EmptyTab("لا توجد روابط") else
+                    if (items.isEmpty()) EmptyTab(L.s(R.string.s0836)) else
                         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listBottomPadding())) {
                             item {
                                 IOSCard(top = 0) {
@@ -108,7 +111,7 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                                 Text(LinkScan.host(u), fontSize = 16.sp, color = PM.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(u, fontSize = 12.sp, color = PM.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(textDirection = TextDirection.Ltr))
-                                                Text((if (m.outgoing) "أنت" else core.displayName(peer)) + " · " + fmt.format(Date(m.date)), fontSize = 11.sp, color = PM.tertiary)
+                                                Text((if (m.outgoing) L.s(R.string.s0099) else core.displayName(peer)) + " · " + fmt.format(Date(m.date)), fontSize = 11.sp, color = PM.tertiary)
                                             }
                                         }
                                     }
@@ -119,13 +122,13 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                 else -> {
                     val kind = if (tab == 2) AttachmentKind.file else AttachmentKind.voice
                     val items = msgs.filter { it.attachment?.kind == kind }
-                    if (items.isEmpty()) EmptyTab(if (tab == 2) "لا توجد مستندات" else "لا توجد صوتيات") else
+                    if (items.isEmpty()) EmptyTab(if (tab == 2) L.s(R.string.s0840) else L.s(R.string.s0837)) else
                         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, listBottomPadding()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(items.size) { i ->
                                 val m = items[i]
                                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PM.surface).padding(10.dp)) {
-                                    Text((if (m.outgoing) "أنت" else core.displayName(peer)) + " · " + fmt.format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
+                                    Text((if (m.outgoing) L.s(R.string.s0099) else core.displayName(peer)) + " · " + fmt.format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
                                         modifier = Modifier.padding(bottom = 4.dp))
                                     AttachmentContent(core, peer, m) { f, k -> viewer = Triple(f, k == AttachmentKind.video, m.attachment?.mime ?: "") }
                                 }
@@ -134,7 +137,7 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                 }
             }
         }
-        SoftTopBar("وسائط وروابط ومستندات", back = back)
+        SoftTopBar(L.s(R.string.s1036), back = back)
     }
     viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime, allowExport = core.canExport(peer)) { viewer = null } }
 }
@@ -246,34 +249,34 @@ fun WallpaperPage(core: Core, chat: String?, back: () -> Unit) {
         }
     }
     fun same(w: JsonObject) = kind(w) == kind(current) && colors(w) == colors(current)
-    ListPage(if (chat == null) "خلفية المحادثات" else "خلفية هذه المحادثة", back) {
+    ListPage(if (chat == null) L.s(R.string.s0688) else L.s(R.string.s0691), back) {
         item {
             WallpaperView(current, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp)))
         }
         item {
-            IOSHeader("ألوان")
+            IOSHeader(L.s(R.string.s0095))
             Swatch(SOLIDS.map { wp("solid", listOf(it)) }, ::same) { core.setWallpaper(chat, it) }
         }
         item {
-            IOSHeader("تدرّجات")
+            IOSHeader(L.s(R.string.s0486))
             Swatch(GRADIENTS.map { wp("gradient", it) }, ::same) { core.setWallpaper(chat, it) }
         }
         item {
             IOSCard {
-                IOSRow("صورة من الألبوم", PMIcon.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                IOSRow(L.s(R.string.s0745), PMIcon.photo) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 if (kind(current) != "none") Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                    Text("التعتيم", fontSize = 14.sp)
+                    Text(L.s(R.string.s0293), fontSize = 14.sp)
                     Slider(dimV, { dimV = it }, valueRange = 0f..0.8f, onValueChangeFinished = {
                         current?.let { c -> core.setWallpaper(chat, JsonObject(c + ("dim" to JsonPrimitive(dimV.toDouble())))) }
                     })
                 }
             }
-            IOSFooter("الصورة تبقى على هذا الجهاز فقط." + if (chat == null) " يمكن اختيار خلفية مختلفة لكل محادثة من «سمة الدردشة»." else "")
+            IOSFooter(L.s(R.string.s0344) + if (chat == null) L.s(R.string.s0017) else "")
         }
         item {
             IOSCard {
-                if (chat != null && core.chatHasWallpaper(chat)) IOSRow("استخدام الخلفية الافتراضية", color = PM.accent) { core.setWallpaper(chat, null) }
-                IOSRow("بدون خلفية", color = PM.danger) { core.setWallpaper(chat, wp("none", emptyList(), dim = 0.2)) }
+                if (chat != null && core.chatHasWallpaper(chat)) IOSRow(L.s(R.string.s0191), color = PM.accent) { core.setWallpaper(chat, null) }
+                IOSRow(L.s(R.string.s0463), color = PM.danger) { core.setWallpaper(chat, wp("none", emptyList(), dim = 0.2)) }
             }
         }
     }

@@ -46,7 +46,7 @@ struct AttachmentContent: View {
             .contentShape(.rect)
             .onTapGesture { openOrDownload { viewer = $0 } }
             .fullScreenCover(item: $viewer) { url in MediaViewer(url: url, isVideo: a.kind == .video, allowExport: model.canExport(peer)) }
-            .accessibilityLabel(a.kind == .video ? "فيديو" : "صورة")
+            .accessibilityLabel(a.kind == .video ? String(localized: "فيديو") : String(localized: "صورة"))
     }
 
     var full: some View {
@@ -111,7 +111,7 @@ struct AttachmentContent: View {
         .clipShape(.rect(cornerRadius: 15))
         .contentShape(.rect)
         .onTapGesture { openOrDownload { viewer = $0 } }
-        .accessibilityLabel(a.kind == .image ? "صورة" : "فيديو")
+        .accessibilityLabel(a.kind == .image ? String(localized: "صورة") : String(localized: "فيديو"))
     }
 
     // 2.8: stickers have no bubble; GIFs loop muted inside the bubble like photos
@@ -155,10 +155,10 @@ struct AttachmentContent: View {
     var sizeLine: String {
         let total = ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)
         if let p = model.transfer[message.id] {
-            return ByteCountFormatter.string(fromByteCount: Int64(Double(a.size) * p), countStyle: .file) + " من " + total
+            return ByteCountFormatter.string(fromByteCount: Int64(Double(a.size) * p), countStyle: .file) + String(localized: " من ") + total
         }
         let ext = ((a.name ?? "") as NSString).pathExtension.uppercased()
-        return total + (ext.isEmpty ? "" : " · " + ext) + (a.failed == true ? " · تعذّر التنزيل" : "")
+        return total + (ext.isEmpty ? "" : " · " + ext) + (a.failed == true ? String(localized: " · تعذّر التنزيل") : "")
     }
 
     var file: some View {
@@ -182,7 +182,7 @@ struct AttachmentContent: View {
                 if model.transfer[message.id] != nil { model.cancelTransfer(message.id) } else { openOrDownload { quickLook = $0 } }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(a.name ?? "ملف").font(Theme.plex("Medium", 15)).lineLimit(2)
+                Text(a.name ?? String(localized: "ملف")).font(Theme.plex("Medium", 15)).lineLimit(2)
                 Text(sizeLine)
                     .font(Theme.plex("Regular", 12)).opacity(0.75)
             }
@@ -223,7 +223,7 @@ struct VoiceNoteView: View {
                 .font(.system(size: 18, weight: .semibold)).frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(playing ? "إيقاف" : "تشغيل")
+            .accessibilityLabel(playing ? String(localized: "إيقاف") : String(localized: "تشغيل"))
             // waveform reads left to right like audio, regardless of RTL; drawn into a fixed width
             ZStack(alignment: .leading) {
                 WaveformShape(levels: bars).fill(.primary.opacity(0.45))
@@ -262,7 +262,7 @@ struct LocationBubble: View {
                     else { Rectangle().fill(.quaternary).overlay(ProgressView()) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-            Label(a.place ?? "الموقع", systemImage: "mappin.and.ellipse")
+            Label(a.place ?? String(localized: "الموقع"), systemImage: "mappin.and.ellipse")
                 .font(Theme.plex("Medium", 13)).lineLimit(2)
                 .frame(width: 224, alignment: .leading)
                 .padding(.horizontal, 8).padding(.bottom, 4)
@@ -329,11 +329,11 @@ struct MediaViewer: View {
 
     func save() {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { st in
-            guard st == .authorized || st == .limited else { Task { @MainActor in saved = "اسمح بالإضافة إلى الصور من «الإعدادات»." }; return }
+            guard st == .authorized || st == .limited else { Task { @MainActor in saved = String(localized: "اسمح بالإضافة إلى الصور من «الإعدادات».") }; return }
             PHPhotoLibrary.shared().performChanges({
                 if isVideo { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }
                 else { PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) }
-            }) { ok, _ in Task { @MainActor in saved = ok ? "تم الحفظ في الصور" : "تعذّر الحفظ" } }
+            }) { ok, _ in Task { @MainActor in saved = ok ? String(localized: "تم الحفظ في الصور") : String(localized: "تعذّر الحفظ") } }
         }
     }
 }

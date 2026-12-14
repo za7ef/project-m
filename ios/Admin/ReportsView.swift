@@ -3,7 +3,7 @@
 import CryptoKit
 import SwiftUI
 
-let statusNames = ["new": "جديد", "progress": "قيد العمل", "solved": "تم الحل", "rejected": "مرفوض", "closed": "مغلق"]
+let statusNames = ["new": String(localized: "جديد"), "progress": String(localized: "قيد العمل"), "solved": String(localized: "تم الحل"), "rejected": String(localized: "مرفوض"), "closed": String(localized: "مغلق")]
 let statusColors: [String: Color] = ["new": .red, "progress": .orange, "solved": .green, "rejected": .pink, "closed": .gray]
 
 struct ReportsView: View {
@@ -17,8 +17,8 @@ struct ReportsView: View {
         NavigationStack {
             // 1.2.1: one structure for empty and filled: chips under the title, then the list (empty state as an overlay)
             VStack(spacing: 0) {
-            FilterChips(items: [("new", "جديد"), ("progress", "قيد العمل"), ("solved", "تم الحل"), ("rejected", "مرفوض"),
-                                ("closed", "مغلق"), ("", "الكل")], selection: $status)
+            FilterChips(items: [("new", String(localized: "جديد")), ("progress", String(localized: "قيد العمل")), ("solved", String(localized: "تم الحل")), ("rejected", String(localized: "مرفوض")),
+                                ("closed", String(localized: "مغلق")), ("", String(localized: "الكل"))], selection: $status)
             List {
                 ErrorRow()
                 Section {
@@ -42,8 +42,8 @@ struct ReportsView: View {
             .contentMargins(.top, 4, for: .scrollContent)
             .overlay {
                 if list.isEmpty && model.error == nil {
-                    ContentUnavailableView(kind == "problem" ? "لا أخطاء هنا" : "لا بلاغات هنا", systemImage: kind == "problem" ? "ladybug" : "flag.slash",
-                                           description: Text(status.isEmpty ? "لم يصل شيء بعد." : "لا شيء بحالة «\(statusNames[status] ?? status)»."))
+                    ContentUnavailableView(kind == "problem" ? String(localized: "لا أخطاء هنا") : String(localized: "لا بلاغات هنا"), systemImage: kind == "problem" ? "ladybug" : "flag.slash",
+                                           description: Text(status.isEmpty ? String(localized: "لم يصل شيء بعد.") : "لا شيء بحالة «\(statusNames[status] ?? status)»."))
                 }
             }
             }
@@ -80,7 +80,7 @@ struct ReportDetailView: View {
             }
             if let p = plain {
                 if let c = p["category"] as? String { Section("نوع البلاغ") { Text(c).font(.headline).foregroundStyle(.red) } }
-                Section(r["kind"] as? String == "user" ? "سبب البلاغ" : "وصف المشكلة") {
+                Section(r["kind"] as? String == "user" ? String(localized: "سبب البلاغ") : String(localized: "وصف المشكلة")) {
                     Text(p["text"] as? String ?? "").textSelection(.enabled)
                 }
                 Section("المُبلِّغ وجهازه") {
@@ -110,7 +110,7 @@ struct ReportDetailView: View {
                 if let log = p["log"] as? [String], !log.isEmpty {
                     Section("سجل الأخطاء (\(log.count))") {
                         ForEach(log.indices, id: \.self) { Text(log[$0]).font(.system(size: 11, design: .monospaced)).environment(\.layoutDirection, .leftToRight) }
-                        ShareLink("مشاركة السجل", item: log.joined(separator: "\n"))
+                        ShareLink(String(localized: "مشاركة السجل"), item: log.joined(separator: "\n"))
                     }
                 }
                 if let crashes = p["crashes"] as? [String], !crashes.isEmpty {
@@ -118,7 +118,7 @@ struct ReportDetailView: View {
                         ForEach(crashes.indices, id: \.self) { i in
                             DisclosureGroup(crashTitle(crashes[i])) {
                                 Text(crashes[i].prefix(6000)).font(.system(size: 10, design: .monospaced)).environment(\.layoutDirection, .leftToRight)
-                                ShareLink("مشاركة التقرير", item: crashes[i])
+                                ShareLink(String(localized: "مشاركة التقرير"), item: crashes[i])
                             }
                         }
                     }
@@ -139,7 +139,7 @@ struct ReportDetailView: View {
                 Button("حذف البلاغ", role: .destructive) { Task { if await model.run("DELETE", "/reports/\(id)") != nil { r = [:]; plain = nil } } }
             }
         }
-        .navigationTitle(r["kind"] as? String == "user" ? "بلاغ عن حساب" : "بلاغ مشكلة")
+        .navigationTitle(r["kind"] as? String == "user" ? String(localized: "بلاغ عن حساب") : String(localized: "بلاغ مشكلة"))
         .task { await load() }
     }
 
@@ -160,7 +160,7 @@ struct ReportDetailView: View {
 
     func crashTitle(_ json: String) -> String {
         let crash = json.contains("crashDiagnostics") && !json.contains("\"crashDiagnostics\":[]")
-        return (crash ? "تعطّل" : "تجمّد") + " · \(json.count / 1024) KB"
+        return (crash ? String(localized: "تعطّل") : String(localized: "تجمّد")) + " · \(json.count / 1024) KB"
     }
 
     func load() async {
@@ -172,7 +172,7 @@ struct ReportDetailView: View {
         } catch {
             // 1.1: sealed to an earlier admin phone and not re-sealed during the transfer
             openError = x["readable"] as? Bool == false
-                ? "مختوم بمفتاح جوال إدارة قديم، ولا يمكن فكّه على هذا الجوال. يبقى ظاهرًا لمعرفة المُبلِّغ ووقت البلاغ فقط."
+                ? String(localized: "مختوم بمفتاح جوال إدارة قديم، ولا يمكن فكّه على هذا الجوال. يبقى ظاهرًا لمعرفة المُبلِّغ ووقت البلاغ فقط.")
                 : error.localizedDescription
         }
     }

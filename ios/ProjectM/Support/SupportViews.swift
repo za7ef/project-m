@@ -12,7 +12,7 @@ struct ReportFormView: View {
     @State private var items: [PhotosPickerItem] = []
     @State private var screenshots: [Data] = []
     @State private var category = ""
-    static let categories = ["إزعاج / سبام", "تحرّش", "محتوى مسيء", "احتيال", "انتحال شخصية", "أخرى"]
+    static let categories = [String(localized: "إزعاج / سبام"), String(localized: "تحرّش"), String(localized: "محتوى مسيء"), String(localized: "احتيال"), String(localized: "انتحال شخصية"), String(localized: "أخرى")]
     @State private var draft: DraftBox?
 
     var body: some View {
@@ -26,14 +26,14 @@ struct ReportFormView: View {
                 }
             }
             Section {
-                TextField(kind == "user" ? "اشرح ما حدث مع هذا الحساب" : "اشرح المشكلة: ماذا فعلت، وماذا حدث، وماذا توقعت", text: $text, axis: .vertical)
+                TextField(kind == "user" ? String(localized: "اشرح ما حدث مع هذا الحساب") : String(localized: "اشرح المشكلة: ماذا فعلت، وماذا حدث، وماذا توقعت"), text: $text, axis: .vertical)
                     .lineLimit(5...12)
-            } header: { Text(kind == "user" ? "سبب البلاغ" : "وصف المشكلة") } footer: {
+            } header: { Text(kind == "user" ? String(localized: "سبب البلاغ") : String(localized: "وصف المشكلة")) } footer: {
                 if kind == "user" { Text("لا تُرسل رسائلكما. يستطيع المطوّر إيقاف الحساب أو حظره أو إلزامه بتغيير معرّفه.") }
             }
             Section {
                 PhotosPicker(selection: $items, maxSelectionCount: 4, matching: .images) {
-                    Label(screenshots.isEmpty ? "إرفاق صور شاشة (اختياري، حتى 4)" : "تغيير الصور (\(screenshots.count))", systemImage: "photo.on.rectangle")
+                    Label(screenshots.isEmpty ? String(localized: "إرفاق صور شاشة (اختياري، حتى 4)") : "تغيير الصور (\(screenshots.count))", systemImage: "photo.on.rectangle")
                 }
                 if !screenshots.isEmpty {
                     ScrollView(.horizontal) {
@@ -62,7 +62,7 @@ struct ReportFormView: View {
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).count < 3 || (kind == "user" && category.isEmpty))
             }
         }
-        .navigationTitle(kind == "user" ? "الإبلاغ عن حساب" : "الإبلاغ عن مشكلة")
+        .navigationTitle(kind == "user" ? String(localized: "الإبلاغ عن حساب") : String(localized: "الإبلاغ عن مشكلة"))
         .navigationDestination(item: $draft) { box in
             ReportPreviewView(draft: box.draft)
         }
@@ -192,10 +192,10 @@ struct OfficialNoticesView: View {
                             .padding(.horizontal, 10).padding(.vertical, 4).background(Material.thinMaterial, in: .capsule)
                             .frame(maxWidth: .infinity)
                     case .notice(let n):
-                        bubble(n.text, date: n.date, title: n.kind == "reply" ? "رد على بلاغك" : "إعلان", mine: false,
+                        bubble(n.text, date: n.date, title: n.kind == "reply" ? String(localized: "رد على بلاغك") : String(localized: "إعلان"), mine: false,
                                quote: n.kind == "reply" ? quote(n.reportId) : nil)
                     case .report(let r):
-                        bubble(r.text, date: r.date, title: r.kind == "user" ? "بلاغ عن @\(r.target ?? "")" : "بلاغ مشكلة", mine: true, status: r.status)
+                        bubble(r.text, date: r.date, title: r.kind == "user" ? "بلاغ عن @\(r.target ?? "")" : String(localized: "بلاغ مشكلة"), mine: true, status: r.status)
                     }
                 }
             }.padding()
@@ -210,7 +210,7 @@ struct OfficialNoticesView: View {
     /// 2.9.2: which report a reply answers (its title and first line).
     func quote(_ reportId: String?) -> (String, String)? {
         guard let r = model.sentReports.first(where: { $0.id == reportId }) else { return nil }
-        return (r.kind == "user" ? "بلاغك عن @\(r.target ?? "")" : "بلاغك", r.text.split(separator: "\n").first.map(String.init) ?? "")
+        return (r.kind == "user" ? "بلاغك عن @\(r.target ?? "")" : String(localized: "بلاغك"), r.text.split(separator: "\n").first.map(String.init) ?? "")
     }
 
     static func statusColor(_ s: String?) -> Color {

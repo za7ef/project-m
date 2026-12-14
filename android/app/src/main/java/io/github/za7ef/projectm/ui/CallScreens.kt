@@ -3,6 +3,9 @@
 // Call screen (iOS CallViews) with screen share, and the Calls tab (history).
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
@@ -72,7 +75,7 @@ fun rememberCallStarter(core: Core): (String, Boolean) -> Unit {
         val t = target
         val mic = res[android.Manifest.permission.RECORD_AUDIO] ?: granted(ctx, android.Manifest.permission.RECORD_AUDIO)
         if (mic && t != null) core.calls.start(t.first, t.second)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
-        else if (!mic) Toast.makeText(ctx, "اسمح للتطبيق باستخدام الميكروفون لإجراء المكالمات.", Toast.LENGTH_LONG).show()
+        else if (!mic) Toast.makeText(ctx, L.s(R.string.s0218), Toast.LENGTH_LONG).show()
     }
     return { peer, video ->
         target = peer to video
@@ -109,7 +112,7 @@ fun CallOverlay(core: Core) {
         if (need.isEmpty()) core.calls.answer() else answerPerm.launch(need.toTypedArray())
     }
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) core.calls.startCamera() else Toast.makeText(ctx, "اسمح للتطبيق باستخدام الكاميرا لمكالمات الفيديو.", Toast.LENGTH_LONG).show()
+        if (ok) core.calls.startCamera() else Toast.makeText(ctx, L.s(R.string.s0215), Toast.LENGTH_LONG).show()
     }
     val toggleCamera = {
         if (s.cameraOn) core.calls.stopCamera()
@@ -124,11 +127,11 @@ fun CallOverlay(core: Core) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(s.phase) { while (s.phase == CallPhase.active) { now = System.currentTimeMillis(); delay(500) } }
     val status = when (s.phase) {
-        CallPhase.calling -> if (s.peerRinging) "يرن…" else "جارٍ الاتصال…"
-        CallPhase.incoming -> if (s.video) "مكالمة فيديو واردة" else "مكالمة صوتية واردة"
-        CallPhase.connecting -> "جارٍ التوصيل…"
+        CallPhase.calling -> if (s.peerRinging) L.s(R.string.s1057) else L.s(R.string.s0634)
+        CallPhase.incoming -> if (s.video) L.s(R.string.s0981) else L.s(R.string.s0977)
+        CallPhase.connecting -> L.s(R.string.s0638)
         CallPhase.active -> s.connectedAt?.let { dur((now - it) / 1000) } ?: ""
-        CallPhase.ended -> s.endedReason ?: "انتهت المكالمة"
+        CallPhase.ended -> s.endedReason ?: L.s(R.string.s0446)
     }
     // 2.8: either side's camera → the full-screen video layout (iOS VideoCallStage)
     if (s.video || s.cameraOn || (s.remoteCamera && s.remoteSharing)) {
@@ -160,36 +163,36 @@ fun CallOverlay(core: Core) {
             Text(core.displayName(s.peer), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
             Text("@" + s.peer, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
             Text(when (s.phase) {
-                CallPhase.calling -> if (s.peerRinging) "يرن…" else "جارٍ الاتصال…"
+                CallPhase.calling -> if (s.peerRinging) L.s(R.string.s1057) else L.s(R.string.s0634)
                 CallPhase.incoming -> status
                 CallPhase.connecting -> status
-                CallPhase.active -> status + if (s.sharing) " · تشارك شاشتك" else ""
+                CallPhase.active -> status + if (s.sharing) L.s(R.string.s0005) else ""
                 CallPhase.ended -> status
             }, color = Color.White.copy(alpha = 0.85f), fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 10.dp))
             // iOS: lock label in a glass capsule
             Row(Modifier.padding(top = 14.dp).glass(RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(PMIcon.lock, Color.White.copy(alpha = 0.85f), Modifier.size(11.dp))
-                Text(" مكالمة مشفّرة من طرف لطرف", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                Text(L.s(R.string.s0013), color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
             if (s.phase == CallPhase.incoming) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    RoundAction(PMIcon.phone, "رفض", PM.danger, rotate = 135f) { core.calls.hangUp() }
-                    RoundAction(PMIcon.phone, "رد", Color(0xFF30D158)) { answer() }
+                    RoundAction(PMIcon.phone, L.s(R.string.s0714), PM.danger, rotate = 135f) { core.calls.hangUp() }
+                    RoundAction(PMIcon.phone, L.s(R.string.s0703), Color(0xFF30D158)) { answer() }
                 }
             } else if (s.phase != CallPhase.ended) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    ToggleAction(PMIcon.mic, "كتم", s.muted) { core.calls.setMuted(!s.muted) }
-                    ToggleAction(PMIcon.calls, "مكبر الصوت", s.speaker) { core.calls.toggleSpeaker() }
+                    ToggleAction(PMIcon.mic, L.s(R.string.s0809), s.muted) { core.calls.setMuted(!s.muted) }
+                    ToggleAction(PMIcon.calls, L.s(R.string.s0984), s.speaker) { core.calls.toggleSpeaker() }
                     // 2.8: voice → video mid-call
-                    ToggleAction(PMIcon.video, "فيديو", false, enabled = s.phase == CallPhase.active) { toggleCamera() }
-                    ToggleAction(PMIcon.share, if (s.sharing) "إيقاف" else "مشاركة الشاشة", s.sharing, enabled = s.phase == CallPhase.active) {
+                    ToggleAction(PMIcon.video, L.s(R.string.s0786), false, enabled = s.phase == CallPhase.active) { toggleCamera() }
+                    ToggleAction(PMIcon.share, if (s.sharing) L.s(R.string.s0170) else L.s(R.string.s0943), s.sharing, enabled = s.phase == CallPhase.active) {
                         if (s.sharing) core.calls.stopShare()
                         else shareLauncher.launch(ctx.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
                     }
                 }
                 Spacer(Modifier.height(28.dp))
-                RoundAction(PMIcon.phone, "إنهاء", PM.danger, rotate = 135f) { core.calls.hangUp() }
+                RoundAction(PMIcon.phone, L.s(R.string.s0169), PM.danger, rotate = 135f) { core.calls.hangUp() }
             }
             Spacer(Modifier.height(40.dp))
         }
@@ -216,7 +219,7 @@ private fun VideoCallStage(core: Core, s: io.github.za7ef.projectm.core.CallStat
             else -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 // camera off on both sides: the avatar, as in a voice call
                 Avatar(core, s.peer, if (inPip) 64.dp else 120.dp)
-                if (!inPip) Text("الكاميرا متوقفة", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                if (!inPip) Text(L.s(R.string.s0358), color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(top = 14.dp))
             }
         }
@@ -276,18 +279,18 @@ private fun VideoCallStage(core: Core, s: io.github.za7ef.projectm.core.CallStat
 private fun VideoControls(core: Core, s: io.github.za7ef.projectm.core.CallState, answer: () -> Unit, toggleCamera: () -> Unit) {
     if (s.phase == CallPhase.incoming) {
         Row(horizontalArrangement = Arrangement.spacedBy(60.dp)) {
-            RoundAction(PMIcon.phone, "رفض", PM.danger, rotate = 135f) { core.calls.hangUp() }
-            RoundAction(PMIcon.video, "رد", Color(0xFF30D158)) { answer() }
+            RoundAction(PMIcon.phone, L.s(R.string.s0714), PM.danger, rotate = 135f) { core.calls.hangUp() }
+            RoundAction(PMIcon.video, L.s(R.string.s0703), Color(0xFF30D158)) { answer() }
         }
         return
     }
     val ended = s.phase == CallPhase.ended
     CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            SmallGlass(if (s.cameraOn) PMIcon.video else PMIcon.videoSlash, "الكاميرا", on = s.cameraOn, enabled = !ended) { toggleCamera() }
-            SmallGlass(PMIcon.flipCamera, "تبديل الكاميرا", enabled = s.cameraOn && !ended) { core.calls.flipCamera() }
-            SmallGlass(PMIcon.mic, "كتم", on = s.muted, enabled = !ended) { core.calls.setMuted(!s.muted) }
-            SmallGlass(PMIcon.calls, "مكبر الصوت", on = s.speaker, enabled = !ended) { core.calls.toggleSpeaker() }
+            SmallGlass(if (s.cameraOn) PMIcon.video else PMIcon.videoSlash, L.s(R.string.s0357), on = s.cameraOn, enabled = !ended) { toggleCamera() }
+            SmallGlass(PMIcon.flipCamera, L.s(R.string.s0477), enabled = s.cameraOn && !ended) { core.calls.flipCamera() }
+            SmallGlass(PMIcon.mic, L.s(R.string.s0809), on = s.muted, enabled = !ended) { core.calls.setMuted(!s.muted) }
+            SmallGlass(PMIcon.calls, L.s(R.string.s0984), on = s.speaker, enabled = !ended) { core.calls.toggleSpeaker() }
             Box(Modifier.size(58.dp).clip(CircleShape).background(PM.danger).clickable(enabled = !ended) { core.calls.hangUp() },
                 contentAlignment = Alignment.Center) {
                 Glyph(PMIcon.phone, Color.White, Modifier.size(24.dp).graphicsLayer { rotationZ = 135f })
@@ -384,7 +387,7 @@ fun CallsScreen(core: Core) {
     LaunchedEffect(Unit) { core.calls.markSeen() }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
-            item { LargeTitle("المكالمات") }
+            item { LargeTitle(L.s(R.string.s0402)) }
             if (records.isNotEmpty()) {
                 item {
                     ListCard {
@@ -409,26 +412,26 @@ fun CallsScreen(core: Core) {
                                     Spacer(Modifier.width(10.dp))
                                     val can = call == null && r.peer in contacts.contacts
                                     Box(Modifier.alpha(if (can) 1f else 0.4f)) {
-                                        GlassCircleButton(if (r.video) PMIcon.video else PMIcon.phone, "اتصال بـ ${r.peer}", tint = PM.accent, size = 40.dp) { if (can) startCall(r.peer, r.video) }
+                                        GlassCircleButton(if (r.video) PMIcon.video else PMIcon.phone, L.s(R.string.s0177, r.peer), tint = PM.accent, size = 40.dp) { if (can) startCall(r.peer, r.video) }
                                     }
                                 }
                                 // iOS swipe «حذف»
                                 GlassMenu(menuFor == r.id + r.outgoing, { menuFor = null }, alignLeft = false, preferAbove = false, items = listOf(
-                                    GlassMenuItem("حذف", PMIcon.trash, danger = true) { core.calls.deleteCall(r.id) }))
+                                    GlassMenuItem(L.s(R.string.s0653), PMIcon.trash, danger = true) { core.calls.deleteCall(r.id) }))
                             }
                         }
                     }
                 }
                 item {
-                    Text("المكالمات مشفّرة من طرف لطرف. تصل المكالمات الواردة فقط أثناء فتح التطبيق، لعدم وجود إشعارات فورية.",
+                    Text(L.s(R.string.s0407),
                         color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 36.dp, vertical = 8.dp))
                 }
             } else item {
                 // iOS ContentUnavailableView
                 Column(Modifier.fillMaxWidth().padding(top = 140.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Glyph(PMIcon.phone, PM.secondary, Modifier.size(44.dp))
-                    Text("لا توجد مكالمات", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-                    Text("اتصل بجهة اتصال من محادثتها أو من هنا. تصل المكالمات الواردة فقط أثناء فتح التطبيق.", color = PM.secondary, fontSize = 15.sp,
+                    Text(L.s(R.string.s0841), fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Text(L.s(R.string.s0179), color = PM.secondary, fontSize = 15.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -436,16 +439,16 @@ fun CallsScreen(core: Core) {
         // toolbar: «مسح» on the leading (right) side, segmented control in the middle, new call on the trailing (left) side
         SoftTopBar("", leading = {
             if (log.isNotEmpty()) Box(Modifier.height(44.dp).glass(RoundedCornerShape(50)).clickable { core.calls.clearLog() }.padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center) { Text("مسح", color = PM.danger, fontSize = 16.sp) }
+                contentAlignment = Alignment.Center) { Text(L.s(R.string.s0936), color = PM.danger, fontSize = 16.sp) }
         }) {
             Box {
                 Box(Modifier.alpha(if (call == null && contacts.contacts.isNotEmpty()) 1f else 0.4f)) {
-                    GlassCircleButton(PMIcon.phonePlus, "مكالمة جديدة", tint = PM.accent, size = 48.dp) { if (call == null && contacts.contacts.isNotEmpty()) newCall = true }
+                    GlassCircleButton(PMIcon.phonePlus, L.s(R.string.s0974), tint = PM.accent, size = 48.dp) { if (call == null && contacts.contacts.isNotEmpty()) newCall = true }
                 }
             }
         }
         if (newCall) NewCallSheet(core, contacts.contacts, { newCall = false }) { c, v -> startCall(c, v) }
-        Segmented(listOf("الكل", "الفائتة"), if (missedOnly) 1 else 0, { missedOnly = it == 1 },
+        Segmented(listOf(L.s(R.string.s0363), L.s(R.string.s0351)), if (missedOnly) 1 else 0, { missedOnly = it == 1 },
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).width(180.dp))
     }
 }
@@ -460,19 +463,19 @@ private fun NewCallSheet(core: Core, contacts: List<String>, onDismiss: () -> Un
     androidx.compose.material3.ModalBottomSheet(onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = GlassSheet.color, shape = GlassSheet.shape) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
-            Text("مكالمة جديدة", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
+            Text(L.s(R.string.s0974), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(PM.surface2).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Glyph(PMIcon.search, PM.secondary, Modifier.size(16.dp))
                 Box(Modifier.weight(1f).padding(start = 8.dp)) {
-                    if (q.isEmpty()) Text("بحث", color = PM.tertiary, fontSize = 17.sp)
+                    if (q.isEmpty()) Text(L.s(R.string.s0459), color = PM.tertiary, fontSize = 17.sp)
                     androidx.compose.foundation.text.BasicTextField(q, { q = it }, singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(color = PM.text, fontSize = 17.sp),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.accent), modifier = Modifier.fillMaxWidth())
                 }
             }
             androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
-                if (list.isEmpty()) item { Text("لا نتائج", color = PM.secondary, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                if (list.isEmpty()) item { Text(L.s(R.string.s0848), color = PM.secondary, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 items(list.size) { i -> val c = list[i]
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(core, c, 40.dp)

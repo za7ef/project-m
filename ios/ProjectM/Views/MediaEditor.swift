@@ -86,7 +86,7 @@ struct EditOverlay: Identifiable, Equatable {
     var scale: CGFloat = 1
     var angle: Angle = .zero
 
-    static let styles = ["عادي", "عريض", "دائري", "كلاسيكي"]
+    static let styles = [String(localized: "عادي"), String(localized: "عريض"), String(localized: "دائري"), String(localized: "كلاسيكي")]
     static let colors: [Color] = [.white, .black, .red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink]
 
     func font(_ base: CGFloat) -> Font {
@@ -117,7 +117,7 @@ struct OverlayLabel: View {
                 if o.highlight && o.kind == .text { RoundedRectangle(cornerRadius: base * 0.3).fill(fg) }
             }
             .shadow(color: .black.opacity(o.highlight || o.kind == .emoji ? 0 : 0.45), radius: 2)
-            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.layoutDirection, L10n.direction)
             .fixedSize()
             .scaleEffect(o.scale)
             .rotationEffect(o.angle)
@@ -163,7 +163,7 @@ struct DrawingCanvas: UIViewRepresentable {
 
 enum CropAspect: Int, CaseIterable {
     case original, square, portrait45, story, wide
-    var title: String { ["الأصل", "مربع", "4:5", "9:16", "16:9"][rawValue] }
+    var title: String { [String(localized: "الأصل"), String(localized: "مربع"), "4:5", "9:16", "16:9"][rawValue] }
     var ratio: CGFloat? { [nil, 1, 4.0 / 5, 9.0 / 16, 16.0 / 9][rawValue] }
 }
 
@@ -312,18 +312,18 @@ struct MediaEditor: View {
             // like WhatsApp in Arabic: tools on the left, ✕ on the top right
             HStack(spacing: 10) {
                 if tool == .draw {
-                    round("arrow.uturn.backward", "تراجع") { canvas.undoManager?.undo() }
-                    round("checkmark", "تم") { tool = .none }
+                    round("arrow.uturn.backward", String(localized: "تراجع")) { canvas.undoManager?.undo() }
+                    round("checkmark", String(localized: "تم")) { tool = .none }
                 } else if tool == .crop {
-                    round("checkmark", "تم") { tool = .none }
+                    round("checkmark", String(localized: "تم")) { tool = .none }
                 } else {
-                    round("textformat", "نص") { editingText = EditOverlay(kind: .text, text: "") }
-                    round("face.smiling", "ملصق") { showEmoji = true }
-                    round("scribble", "رسم") { tool = .draw }
-                    if !isVideo { round("crop.rotate", "قص وتدوير") { tool = .crop } }
+                    round("textformat", String(localized: "نص")) { editingText = EditOverlay(kind: .text, text: "") }
+                    round("face.smiling", String(localized: "ملصق")) { showEmoji = true }
+                    round("scribble", String(localized: "رسم")) { tool = .draw }
+                    if !isVideo { round("crop.rotate", String(localized: "قص وتدوير")) { tool = .crop } }
                 }
                 Spacer()
-                round("xmark", "رجوع") { onRetake() }
+                round("xmark", String(localized: "رجوع")) { onRetake() }
             }
             .padding(.horizontal, 14).padding(.top, 8)
             .environment(\.layoutDirection, .leftToRight)

@@ -1,0 +1,3328 @@
+{
+  "sourceLanguage": "ar",
+  "strings": {
+    " · حتى %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · until %1$@"
+          }
+        }
+      }
+    },
+    " · حتى %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · until %1$lld"
+          }
+        }
+      }
+    },
+    " · نهائي": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · permanent"
+          }
+        }
+      }
+    },
+    " بلا مدة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " with no duration"
+          }
+        }
+      }
+    },
+    " حتى %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " until %1$@"
+          }
+        }
+      }
+    },
+    " حتى %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " until %1$lld"
+          }
+        }
+      }
+    },
+    " مُسحت مفاتيح هذا الجوال.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " This phone's keys have been erased."
+          }
+        }
+      }
+    },
+    "%@ · %@ ملف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ files"
+          }
+        }
+      }
+    },
+    "%@ · %lld ملف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld files"
+          }
+        }
+      }
+    },
+    "%@ اتصال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ connections"
+          }
+        }
+      }
+    },
+    "%@ ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ hr"
+          }
+        }
+      }
+    },
+    "%@ محظور": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ banned"
+          }
+        }
+      }
+    },
+    "%@ من %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ من %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$lld"
+          }
+        }
+      }
+    },
+    "%@ هذا الأسبوع": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ this week"
+          }
+        }
+      }
+    },
+    "%@ يوم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ days"
+          }
+        }
+      }
+    },
+    "%lld · %@ ملف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld · %2$@ files"
+          }
+        }
+      }
+    },
+    "%lld · %lld ملف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld · %2$lld files"
+          }
+        }
+      }
+    },
+    "%lld اتصال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld connections"
+          }
+        }
+      }
+    },
+    "%lld ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld hr"
+          }
+        }
+      }
+    },
+    "%lld محظور": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld banned"
+          }
+        }
+      }
+    },
+    "%lld من %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$@"
+          }
+        }
+      }
+    },
+    "%lld من %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "%lld هذا الأسبوع": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld this week"
+          }
+        }
+      }
+    },
+    "%lld يوم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld days"
+          }
+        }
+      }
+    },
+    ". يدخل حسابه عاديًا، لكن الميزات المحددة تُرفض من الخادم.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ". They can sign in normally, but the selected features are rejected by the server."
+          }
+        }
+      }
+    },
+    "1. على الجوال الجديد ثبّت Project M Admin واختر «نقل من الجوال القديم (رمز QR)».\n2. هنا: امسح الرمز وطابِق رمز التحقق.\n3. يُعاد تشفير البلاغات المحفوظة لمفتاح الجوال الجديد، ثم يُسلَّم المفتاح ويمسح هذا الجوال مفاتيحه.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. On the new phone, install Project M Admin and choose “Transfer from old phone (QR code)”.\n2. Here: scan the code and match the verification code.\n3. Saved reports are re-encrypted for the new phone's key, then the key is handed over and this phone erases its keys."
+          }
+        }
+      }
+    },
+    "24 ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "24 hours"
+          }
+        }
+      }
+    },
+    "30 يومًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 days"
+          }
+        }
+      }
+    },
+    "7 أيام": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 days"
+          }
+        }
+      }
+    },
+    "Project M Admin أداة لإدارة خادم Project M، مخصّصة لمشغّل الخادم فقط، ولا تُوزَّع للعامة.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project M Admin is a tool for managing a Project M server, intended only for the server operator and not distributed publicly."
+          }
+        }
+      }
+    },
+    "«بدعوة»: لا يُنشأ حساب جديد إلا برمز دعوة يُستخدم مرة واحدة. الحسابات الموجودة لا تتأثر.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Invite only”: new accounts can only be created with a single-use invite code. Existing accounts are not affected."
+          }
+        }
+      }
+    },
+    "، وبقي %@ مختومًا بمفتاح قديم لا يُقرأ.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", and %1$@ remain sealed with an old key and can't be read."
+          }
+        }
+      }
+    },
+    "، وبقي %lld مختومًا بمفتاح قديم لا يُقرأ.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", and %1$lld remain sealed with an old key and can't be read."
+          }
+        }
+      }
+    },
+    "آخر تحديث: 14 ديسمبر 2026 (الإصدار 1.0)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last updated: December 14, 2026 (version 1.0)"
+          }
+        }
+      }
+    },
+    "آخر سجل النسخ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest backup log"
+          }
+        }
+      }
+    },
+    "آخر فحص": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last check"
+          }
+        }
+      }
+    },
+    "آخر نشاط نسخ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest backup activity"
+          }
+        }
+      }
+    },
+    "أخرى": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        }
+      }
+    },
+    "أوامر الإدارة مع توقيعها، والجزء العام من المفتاحين عند الربط أو النقل، والبلاغات بعد إعادة تشفيرها لمفتاح الجوال الجديد عند النقل، والردود مشفّرة لمفتاح المستخدم. الكاميرا تُستخدم لمسح رمز النقل فقط.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin commands with their signatures, the public part of both keys when linking or transferring, reports re-encrypted for the new phone's key during transfer, and replies encrypted for the user's key. The camera is used only to scan the transfer code."
+          }
+        }
+      }
+    },
+    "إرسال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        }
+      }
+    },
+    "إرسال الإعلان لكل المستخدمين؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the announcement to all users?"
+          }
+        }
+      }
+    },
+    "إرسال الرد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send reply"
+          }
+        }
+      }
+    },
+    "إرسال الوسائط والملفات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send media and files"
+          }
+        }
+      }
+    },
+    "إرسال لكل المستخدمين": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to all users"
+          }
+        }
+      }
+    },
+    "إزالة كل القيود": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove all restrictions"
+          }
+        }
+      }
+    },
+    "إضافة جهات اتصال جديدة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add new contacts"
+          }
+        }
+      }
+    },
+    "إعادة تشفير البلاغات %@ من %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-encrypting reports %1$@ of %2$@…"
+          }
+        }
+      }
+    },
+    "إعادة تشفير البلاغات %@ من %lld…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-encrypting reports %1$@ of %2$lld…"
+          }
+        }
+      }
+    },
+    "إعادة تشفير البلاغات %lld من %@…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-encrypting reports %1$lld of %2$@…"
+          }
+        }
+      }
+    },
+    "إعادة تشفير البلاغات %lld من %lld…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-encrypting reports %1$lld of %2$lld…"
+          }
+        }
+      }
+    },
+    "إعلان جديد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New announcement"
+          }
+        }
+      }
+    },
+    "إلزام @%@ بتغيير معرّفه؟ يظهر له طلب إلزامي، ويُعفى من مهلة 14 يومًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Require @%1$@ to change their username? They'll see a mandatory prompt and be exempt from the 14-day wait."
+          }
+        }
+      }
+    },
+    "إلزام @%lld بتغيير معرّفه؟ يظهر له طلب إلزامي، ويُعفى من مهلة 14 يومًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Require @%1$lld to change their username? They'll see a mandatory prompt and be exempt from the 14-day wait."
+          }
+        }
+      }
+    },
+    "إلزامه بتغيير المعرّف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Require username change"
+          }
+        }
+      }
+    },
+    "إلغاء الإيقاف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lift suspension"
+          }
+        }
+      }
+    },
+    "إلغاء الحظر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unblock"
+          }
+        }
+      }
+    },
+    "إنشاء رمز دعوة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create invite code"
+          }
+        }
+      }
+    },
+    "إنشاء مجموعات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create groups"
+          }
+        }
+      }
+    },
+    "إيقاف @%@ لمدة %@؟ ينقطع اتصاله فورًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspend @%1$@ for %2$@? They'll be disconnected immediately."
+          }
+        }
+      }
+    },
+    "إيقاف @%@ لمدة %lld؟ ينقطع اتصاله فورًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspend @%1$@ for %2$lld? They'll be disconnected immediately."
+          }
+        }
+      }
+    },
+    "إيقاف @%lld لمدة %@؟ ينقطع اتصاله فورًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspend @%1$lld for %2$@? They'll be disconnected immediately."
+          }
+        }
+      }
+    },
+    "إيقاف @%lld لمدة %lld؟ ينقطع اتصاله فورًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspend @%1$lld for %2$lld? They'll be disconnected immediately."
+          }
+        }
+      }
+    },
+    "إيقاف مؤقت": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "استخدمه @%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used by @%1$@"
+          }
+        }
+      }
+    },
+    "استخدمه @%lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used by @%1$lld"
+          }
+        }
+      }
+    },
+    "اكتب ردًا يصله في «رسائل Project M»": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a reply they'll receive in “Project M Messages”"
+          }
+        }
+      }
+    },
+    "الآن": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now"
+          }
+        }
+      }
+    },
+    "الأخطاء": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Errors"
+          }
+        }
+      }
+    },
+    "الأمان": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Security"
+          }
+        }
+      }
+    },
+    "الإحصائيات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Statistics"
+          }
+        }
+      }
+    },
+    "الإصدار %@ (Build %@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %1$@ (Build %2$@)"
+          }
+        }
+      }
+    },
+    "الإصدار %@ (Build %lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %1$@ (Build %2$lld)"
+          }
+        }
+      }
+    },
+    "الإصدار %lld (Build %@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %1$lld (Build %2$@)"
+          }
+        }
+      }
+    },
+    "الإصدار %lld (Build %lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %1$lld (Build %2$lld)"
+          }
+        }
+      }
+    },
+    "الإعلانات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Announcements"
+          }
+        }
+      }
+    },
+    "الاستجابة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Response"
+          }
+        }
+      }
+    },
+    "الاستخدام المسؤول": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responsible use"
+          }
+        }
+      }
+    },
+    "البلاغات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports"
+          }
+        }
+      }
+    },
+    "التتبع": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tracking"
+          }
+        }
+      }
+    },
+    "التحديثات (الحالات)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates (Status)"
+          }
+        }
+      }
+    },
+    "التسجيل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registration"
+          }
+        }
+      }
+    },
+    "التسجيل والدعوات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registration & invites"
+          }
+        }
+      }
+    },
+    "الجهاز": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device"
+          }
+        }
+      }
+    },
+    "الحالة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "الحساب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        }
+      }
+    },
+    "الحسابات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accounts"
+          }
+        }
+      }
+    },
+    "الحسابات المسجّلة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registered accounts"
+          }
+        }
+      }
+    },
+    "الحظر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bans"
+          }
+        }
+      }
+    },
+    "الحِمل (1/5/15 د)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load (1/5/15 min)"
+          }
+        }
+      }
+    },
+    "الخادم رفض التوقيع. هذا الجهاز ليس مفتاح الإدارة المسجّل، أو وقت الجوال غير مضبوط.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server rejected the signature. This device isn't the registered admin key, or the phone's time is wrong."
+          }
+        }
+      }
+    },
+    "الخادم مربوط بجوال إدارة آخر. انقل الإدارة من الجوال القديم: المزيد ← «نقل الإدارة لجوال جديد».": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server is linked to another admin phone. Transfer admin from the old phone: More → “Transfer admin to a new phone”."
+          }
+        }
+      }
+    },
+    "الرد الرسمي": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Official reply"
+          }
+        }
+      }
+    },
+    "السبب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason"
+          }
+        }
+      }
+    },
+    "السبب (يظهر للمستخدم)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason (shown to the user)"
+          }
+        }
+      }
+    },
+    "الشكر والتراخيص": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acknowledgements & Licenses"
+          }
+        }
+      }
+    },
+    "الصلاحيات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        }
+      }
+    },
+    "الصور المرفقة (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attached photos (%1$@)"
+          }
+        }
+      }
+    },
+    "الصور المرفقة (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attached photos (%1$lld)"
+          }
+        }
+      }
+    },
+    "الغرض": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purpose"
+          }
+        }
+      }
+    },
+    "الكاميرا غير متاحة. فعّل إذن الكاميرا من الإعدادات.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera unavailable. Allow camera access in Settings."
+          }
+        }
+      }
+    },
+    "الكل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        }
+      }
+    },
+    "المجموعات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups"
+          }
+        }
+      }
+    },
+    "المحظورون": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked"
+          }
+        }
+      }
+    },
+    "المدة: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration: %1$@"
+          }
+        }
+      }
+    },
+    "المدة: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration: %1$lld"
+          }
+        }
+      }
+    },
+    "المرسلة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent"
+          }
+        }
+      }
+    },
+    "المرفقات المعلّقة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending attachments"
+          }
+        }
+      }
+    },
+    "المزيد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        }
+      }
+    },
+    "المساحة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage"
+          }
+        }
+      }
+    },
+    "المطوّر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer"
+          }
+        }
+      }
+    },
+    "المعرّف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Username"
+          }
+        }
+      }
+    },
+    "المعرّف الداخلي": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Internal ID"
+          }
+        }
+      }
+    },
+    "المفاتيح أو الإثبات غير صالح.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid keys or proof."
+          }
+        }
+      }
+    },
+    "المكالمات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calls"
+          }
+        }
+      }
+    },
+    "المهام المجدولة (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scheduled jobs (%1$@)"
+          }
+        }
+      }
+    },
+    "المهام المجدولة (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scheduled jobs (%1$lld)"
+          }
+        }
+      }
+    },
+    "المُبلَّغ عنه": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reported account"
+          }
+        }
+      }
+    },
+    "المُبلِّغ وجهازه": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reporter and device"
+          }
+        }
+      }
+    },
+    "النسخ الاحتياطية": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups"
+          }
+        }
+      }
+    },
+    "النسخ اليومية تعمل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily backups running"
+          }
+        }
+      }
+    },
+    "النسخة الأسبوعية لقرص السيرفر كامل تتم من داخل Oracle، ولا تظهر هنا. تُراجع من لوحة Oracle.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The weekly full server disk backup runs inside Oracle and doesn't appear here. Check it in the Oracle console."
+          }
+        }
+      }
+    },
+    "انضم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joined"
+          }
+        }
+      }
+    },
+    "انضم %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joined %1$@"
+          }
+        }
+      }
+    },
+    "انضم %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joined %1$lld"
+          }
+        }
+      }
+    },
+    "انقل الإدارة قبل تغيير جوالك؛ المفتاح لا يخرج من هذا الجوال ولا يمكن استرجاعه إذا ضاع.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer admin before changing your phone; the key never leaves this phone and can't be recovered if lost."
+          }
+        }
+      }
+    },
+    "بانتظار الجوال القديم…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the old phone…"
+          }
+        }
+      }
+    },
+    "بانتظار تغيير المعرّف…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for username change…"
+          }
+        }
+      }
+    },
+    "بحث بالمعرّف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search by username"
+          }
+        }
+      }
+    },
+    "بدعوة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite"
+          }
+        }
+      }
+    },
+    "بدعوة فقط": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite only"
+          }
+        }
+      }
+    },
+    "بصمة الجهاز": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device fingerprint"
+          }
+        }
+      }
+    },
+    "بلا سبب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reason"
+          }
+        }
+      }
+    },
+    "بلاغ عن حساب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account report"
+          }
+        }
+      }
+    },
+    "بلاغ مشكلة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Problem Report"
+          }
+        }
+      }
+    },
+    "بلاغات عنه": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports against them"
+          }
+        }
+      }
+    },
+    "بيانات المستخدمين": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User data"
+          }
+        }
+      }
+    },
+    "تأكد أنه نفس الرمز الظاهر على الجوال الجديد قبل المتابعة.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make sure it's the same code shown on the new phone before continuing."
+          }
+        }
+      }
+    },
+    "تأكيد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm"
+          }
+        }
+      }
+    },
+    "تتحدّث تلقائيًا كل 10 ثوانٍ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshes automatically every 10 seconds"
+          }
+        }
+      }
+    },
+    "تتيح الأداة: عرض إحصائيات الخادم وحالة النسخ الاحتياطية، والبحث عن الحسابات بالمعرّف، وإيقافها مؤقتًا أو حظرها أو حذفها أو إلزامها بتغيير المعرّف، ومراجعة البلاغات والرد عليها، وإرسال الإعلانات، والتحكم في التسجيل ورموز الدعوة.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The tool lets you: view server statistics and backup status, search accounts by username, suspend, ban, delete, or require a username change, review and reply to reports, send announcements, and control registration and invite codes."
+          }
+        }
+      }
+    },
+    "تجمّد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frozen"
+          }
+        }
+      }
+    },
+    "تحديث متوفر: %@ (Build %@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available: %1$@ (Build %2$@)"
+          }
+        }
+      }
+    },
+    "تحديث متوفر: %@ (Build %lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available: %1$@ (Build %2$lld)"
+          }
+        }
+      }
+    },
+    "تحديث متوفر: %lld (Build %@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available: %1$lld (Build %2$@)"
+          }
+        }
+      }
+    },
+    "تحديث متوفر: %lld (Build %lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available: %1$lld (Build %2$lld)"
+          }
+        }
+      }
+    },
+    "تسليم المفتاح…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handing over key…"
+          }
+        }
+      }
+    },
+    "تطبيق القيود": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply restrictions"
+          }
+        }
+      }
+    },
+    "تعذّر فك تشفير البلاغ بمفتاح هذا الجهاز.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't decrypt the report with this device's key."
+          }
+        }
+      }
+    },
+    "تعرض الأداة بيانات الحساب التي يحتاجها الخادم أصلًا (المعرّف، تاريخ الانضمام، آخر ظهور، عدد جهات الاتصال والمجموعات، المساحة). البلاغات تُفك على هذا الجوال فقط. لا يمكن الاطلاع على الرسائل أو الوسائط أو كلمات المرور أو أسماء الدخول.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The tool shows only account data the server already needs (username, join date, last seen, number of contacts and groups, storage). Reports are decrypted on this phone only. Messages, media, passwords, and login names can't be viewed."
+          }
+        }
+      }
+    },
+    "تعطّل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Down"
+          }
+        }
+      }
+    },
+    "تغيير المعرّف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change Username"
+          }
+        }
+      }
+    },
+    "تقارير الأعطال من MetricKit (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MetricKit crash reports (%1$@)"
+          }
+        }
+      }
+    },
+    "تقارير الأعطال من MetricKit (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MetricKit crash reports (%1$lld)"
+          }
+        }
+      }
+    },
+    "تقييد جزئي": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial restriction"
+          }
+        }
+      }
+    },
+    "تم الحل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolved"
+          }
+        }
+      }
+    },
+    "تم نقل الإدارة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin transferred"
+          }
+        }
+      }
+    },
+    "تُستخدم هذه الصلاحيات لتطبيق سياسة استخدام Project M فقط، وبعد التحقق من البلاغ. حذف الحساب نهائي ولا يمكن التراجع عنه.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These permissions are used only to enforce the Project M usage policy, and only after verifying the report. Deleting an account is permanent and can't be undone."
+          }
+        }
+      }
+    },
+    "تُقدَّم الأداة «كما هي» دون أي ضمانات. Copyright © 2026 za7ef.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The tool is provided “as is” without any warranties. Copyright © 2026 za7ef."
+          }
+        }
+      }
+    },
+    "جديد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        }
+      }
+    },
+    "جديد اليوم / الأسبوع": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New today / this week"
+          }
+        }
+      }
+    },
+    "جهات الاتصال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contacts"
+          }
+        }
+      }
+    },
+    "جوال جديد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New phone"
+          }
+        }
+      }
+    },
+    "حالة السيرفر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server status"
+          }
+        }
+      }
+    },
+    "حدود المسؤولية": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limitation of Liability"
+          }
+        }
+      }
+    },
+    "حذف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
+    "حذف @%@ وكل بياناته من الخادم نهائيًا؟ يُحجز المعرّف 14 يومًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently delete @%1$@ and all their data from the server? The username will be reserved for 14 days."
+          }
+        }
+      }
+    },
+    "حذف @%lld وكل بياناته من الخادم نهائيًا؟ يُحجز المعرّف 14 يومًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently delete @%1$lld and all their data from the server? The username will be reserved for 14 days."
+          }
+        }
+      }
+    },
+    "حذف البلاغ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete report"
+          }
+        }
+      }
+    },
+    "حذف الحساب نهائيًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete account permanently"
+          }
+        }
+      }
+    },
+    "حسنًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "حظر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block"
+          }
+        }
+      }
+    },
+    "حظر @%@ %@؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ban @%1$@ %2$@?"
+          }
+        }
+      }
+    },
+    "حظر @%@ %lld؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ban @%1$@ %2$lld?"
+          }
+        }
+      }
+    },
+    "حظر @%lld %@؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ban @%1$lld %2$@?"
+          }
+        }
+      }
+    },
+    "حظر @%lld %lld؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ban @%1$lld %2$lld?"
+          }
+        }
+      }
+    },
+    "حول التطبيق": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        }
+      }
+    },
+    "خطأ من الخادم (%@).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server error (%1$@)."
+          }
+        }
+      }
+    },
+    "خطأ من الخادم (%lld).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server error (%1$lld)."
+          }
+        }
+      }
+    },
+    "دائم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanent"
+          }
+        }
+      }
+    },
+    "ذاكرة الجهاز": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device memory"
+          }
+        }
+      }
+    },
+    "ذاكرة الخادم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server memory"
+          }
+        }
+      }
+    },
+    "ربط أول جوال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link first phone"
+          }
+        }
+      }
+    },
+    "ربط هذا الجوال بالخادم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link this phone to the server"
+          }
+        }
+      }
+    },
+    "ردودك السابقة المحفوظة نصًّا على هذا الجوال لا تنتقل. بعد النقل لا يقبل الخادم هذا الجوال.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your previous replies saved as text on this phone won't be transferred. After the transfer, the server won't accept this phone."
+          }
+        }
+      }
+    },
+    "رسائل بانتظار التسليم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages awaiting delivery"
+          }
+        }
+      }
+    },
+    "رسائل بانتظاره": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages waiting for them"
+          }
+        }
+      }
+    },
+    "رمز التحقق": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verification code"
+          }
+        }
+      }
+    },
+    "رمز الدعوة إلى Project M: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project M invite code: %1$@"
+          }
+        }
+      }
+    },
+    "رمز الدعوة إلى Project M: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project M invite code: %1$lld"
+          }
+        }
+      }
+    },
+    "رموز الدعوة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite codes"
+          }
+        }
+      }
+    },
+    "ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hour"
+          }
+        }
+      }
+    },
+    "سبب البلاغ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason for Report"
+          }
+        }
+      }
+    },
+    "سجل الأخطاء (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error log (%1$@)"
+          }
+        }
+      }
+    },
+    "سجل الأخطاء (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error log (%1$lld)"
+          }
+        }
+      }
+    },
+    "سياسة الاستخدام": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceptable Use Policy"
+          }
+        }
+      }
+    },
+    "سياسة الخصوصية": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy Policy"
+          }
+        }
+      }
+    },
+    "صار الجوال الجديد هو جوال الإدارة. انتقل %@ بلاغ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new phone is now the admin phone. Transferred %1$@ reports"
+          }
+        }
+      }
+    },
+    "صار الجوال الجديد هو جوال الإدارة. انتقل %lld بلاغ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new phone is now the admin phone. Transferred %1$lld reports"
+          }
+        }
+      }
+    },
+    "صورة %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo %1$@"
+          }
+        }
+      }
+    },
+    "صورة %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo %1$lld"
+          }
+        }
+      }
+    },
+    "طلبات كثيرة، حاول بعد قليل.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many requests. Try again shortly."
+          }
+        }
+      }
+    },
+    "على الجوال القديم: المزيد ← «نقل الإدارة لجوال جديد» ← امسح الرمز، وتأكد أن رمز التحقق نفسه يظهر على الجهازين. الرمز يحمل المفاتيح العامة فقط.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the old phone: More → “Transfer admin to a new phone” → scan the code, and make sure the same verification code appears on both devices. The code carries public keys only."
+          }
+        }
+      }
+    },
+    "عن التطبيق": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About the App"
+          }
+        }
+      }
+    },
+    "غير معروفة بعد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not known yet"
+          }
+        }
+      }
+    },
+    "غير موجود.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found."
+          }
+        }
+      }
+    },
+    "فتح بـFace ID": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock with Face ID"
+          }
+        }
+      }
+    },
+    "فتح لوحة إدارة Project M": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Project M admin panel"
+          }
+        }
+      }
+    },
+    "قاعدة البيانات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Database"
+          }
+        }
+      }
+    },
+    "قرص السيرفر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server disk"
+          }
+        }
+      }
+    },
+    "قفل الآن": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock now"
+          }
+        }
+      }
+    },
+    "قيد العمل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Progress"
+          }
+        }
+      }
+    },
+    "كل الحسابات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All accounts"
+          }
+        }
+      }
+    },
+    "لأول مرة فقط؛ أول جهاز يُربط هو الوحيد المقبول.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First time only; the first linked device is the only one accepted."
+          }
+        }
+      }
+    },
+    "لا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No"
+          }
+        }
+      }
+    },
+    "لا أخطاء هنا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No errors here"
+          }
+        }
+      }
+    },
+    "لا بلاغات هنا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reports here"
+          }
+        }
+      }
+    },
+    "لا تحليلات ولا تتبع ولا مكتبات خارجية. التحقق من التحديثات يتم عبر GitHub فقط.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No analytics, no tracking, no third-party libraries. Update checks go through GitHub only."
+          }
+        }
+      }
+    },
+    "لا تصل معلومات النسخ من السيرفر بعد. تظهر بعد نشر الخادم بعشر دقائق.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No backup info from the server yet. It appears ten minutes after the server is deployed."
+          }
+        }
+      }
+    },
+    "لا توجد حسابات بهذه التصفية.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No accounts match this filter."
+          }
+        }
+      }
+    },
+    "لا توجد مهمة نسخ مجدولة في crontab": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No scheduled backup job in crontab"
+          }
+        }
+      }
+    },
+    "لا حسابات هنا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No accounts here"
+          }
+        }
+      }
+    },
+    "لا شيء بحالة «%@».": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing with status “%1$@”."
+          }
+        }
+      }
+    },
+    "لا شيء بحالة «%lld».": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing with status “%1$lld”."
+          }
+        }
+      }
+    },
+    "لا نتائج": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Results"
+          }
+        }
+      }
+    },
+    "لا يستجيب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not responding"
+          }
+        }
+      }
+    },
+    "لا يوجد محظورون": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No banned users"
+          }
+        }
+      }
+    },
+    "لا يوجد معرّف يطابق البحث.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No username matches the search."
+          }
+        }
+      }
+    },
+    "لا يوجد نشاط نسخ خلال آخر 26 ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No backup activity in the last 26 hours"
+          }
+        }
+      }
+    },
+    "لم يتم التحقق بـFace ID.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID verification failed."
+          }
+        }
+      }
+    },
+    "لم يصل شيء بعد.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing received yet."
+          }
+        }
+      }
+    },
+    "لوحة إدارة خادم Project M، لصاحب الخادم وحده. كل أمر إدارة موقّع بمفتاح داخل Secure Enclave في هذا الجوال، ولا يعمل إلا بعد Face ID. البلاغات تصل مشفّرة لمفتاح هذا الجوال، فلا يقرؤها الخادم. ولا يستطيع هذا التطبيق قراءة رسائل المستخدمين أو وسائطهم لأنها مشفّرة من طرف لطرف.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project M server admin panel, for the server owner only. Every admin command is signed with a key inside this phone's Secure Enclave and only works after Face ID. Reports arrive encrypted for this phone's key, so the server can't read them. This app can't read users' messages or media because they're end-to-end encrypted."
+          }
+        }
+      }
+    },
+    "لوحة الإدارة مقفلة بـFace ID ومفتاح هذا الجهاز.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The admin panel is locked with Face ID and this device's key."
+          }
+        }
+      }
+    },
+    "ما يبقى على هذا الجوال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What stays on this phone"
+          }
+        }
+      }
+    },
+    "ما يُرسل للخادم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What's sent to the server"
+          }
+        }
+      }
+    },
+    "مبني بأطر Apple المدمجة فقط: SwiftUI وCryptoKit وLocalAuthentication وSecurity وVisionKit وCoreImage وFoundation.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built only with Apple's built-in frameworks: SwiftUI, CryptoKit, LocalAuthentication, Security, VisionKit, CoreImage, and Foundation."
+          }
+        }
+      }
+    },
+    "متصل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online"
+          }
+        }
+      }
+    },
+    "متصل الآن": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online now"
+          }
+        }
+      }
+    },
+    "مثل: نزل تحديث جديد، حدّث التطبيق من وسم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. A new update is out, update the app from Wasm"
+          }
+        }
+      }
+    },
+    "محظور": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banned"
+          }
+        }
+      }
+    },
+    "محظور حتى %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banned until %1$@"
+          }
+        }
+      }
+    },
+    "محظور حتى %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banned until %1$lld"
+          }
+        }
+      }
+    },
+    "محظور نهائيًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanently banned"
+          }
+        }
+      }
+    },
+    "مختوم بمفتاح جوال إدارة قديم، ولا يمكن فكّه على هذا الجوال. يبقى ظاهرًا لمعرفة المُبلِّغ ووقت البلاغ فقط.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sealed with an old admin phone's key and can't be decrypted on this phone. It stays visible only to show the reporter and report time."
+          }
+        }
+      }
+    },
+    "مخصّص": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        }
+      }
+    },
+    "مدة الإيقاف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspension duration"
+          }
+        }
+      }
+    },
+    "مدة التشغيل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uptime"
+          }
+        }
+      }
+    },
+    "مدة الحظر": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ban duration"
+          }
+        }
+      }
+    },
+    "مدة القيود": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restriction duration"
+          }
+        }
+      }
+    },
+    "مراسلة من ليسوا في جهات اتصاله": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messaging people not in their contacts"
+          }
+        }
+      }
+    },
+    "مرفقات معلّقة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pending attachments"
+          }
+        }
+      }
+    },
+    "مرفوض": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejected"
+          }
+        }
+      }
+    },
+    "مسح رمز الجوال الجديد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan new phone's code"
+          }
+        }
+      }
+    },
+    "مشاركة التقرير": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share report"
+          }
+        }
+      }
+    },
+    "مشاركة السجل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share log"
+          }
+        }
+      }
+    },
+    "مطبّق الآن": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently applied"
+          }
+        }
+      }
+    },
+    "معروفة (يُحظر الجهاز مع الحظر الدائم)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Known (device is banned with a permanent ban)"
+          }
+        }
+      }
+    },
+    "مغلق": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed"
+          }
+        }
+      }
+    },
+    "مفاتيح الإدارة غير موجودة على هذا الجهاز.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin keys not found on this device."
+          }
+        }
+      }
+    },
+    "مفتاح الإدارة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin key"
+          }
+        }
+      }
+    },
+    "مفتاح الإدارة لا يخرج من الجوال، فلا يُنقل إلا من الجوال القديم نفسه. إذا ضاع الجوال القديم فلا يمكن نقل الإدارة من التطبيق.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The admin key never leaves the phone, so it can only be transferred from the old phone itself. If the old phone is lost, admin can't be transferred from the app."
+          }
+        }
+      }
+    },
+    "مفتاح الإدارة مربوط بهذا الجوال وFace ID ولا يمكن استخراجه. يُنقل لجوال جديد من هذا الجوال فقط عبر «نقل الإدارة لجوال جديد» برمز QR. فقدان الجوال أو حذف التطبيق قبل النقل يعني فقدان المفتاح، ولا يُعاد الربط إلا بإعادة ضبط المفتاح من الخادم نفسه.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The admin key is bound to this phone and Face ID and can't be extracted. It can be moved to a new phone only from this phone via “Transfer admin to a new phone” with a QR code. Losing the phone or deleting the app before transferring means losing the key, and relinking requires resetting the key on the server itself."
+          }
+        }
+      }
+    },
+    "مفتاح التوقيع (داخل Secure Enclave ولا يمكن استخراجه)، ومفتاح فك البلاغات (في سلسلة المفاتيح، لهذا الجهاز فقط، ويحتاج Face ID)، ونسخة نصية من ردودك على البلاغات.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The signing key (inside the Secure Enclave and can't be extracted), the report decryption key (in the Keychain, this device only, requires Face ID), and a text copy of your replies to reports."
+          }
+        }
+      }
+    },
+    "مفتوح": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "مفتوح للكل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open to everyone"
+          }
+        }
+      }
+    },
+    "مقيّد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restricted"
+          }
+        }
+      }
+    },
+    "ملفات المرفقات على القرص": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachment files on disk"
+          }
+        }
+      }
+    },
+    "ملفات النسخ (%@)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup files (%1$@)"
+          }
+        }
+      }
+    },
+    "ملفات النسخ (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup files (%1$lld)"
+          }
+        }
+      }
+    },
+    "منذ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since"
+          }
+        }
+      }
+    },
+    "منذ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ago"
+          }
+        }
+      }
+    },
+    "منذ %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld ago"
+          }
+        }
+      }
+    },
+    "موجودة (مشفّرة)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Present (encrypted)"
+          }
+        }
+      }
+    },
+    "موقوف": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspended"
+          }
+        }
+      }
+    },
+    "موقوف / محظور": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspended / Banned"
+          }
+        }
+      }
+    },
+    "موقوف حتى %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspended until %1$@"
+          }
+        }
+      }
+    },
+    "موقوف حتى %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suspended until %1$lld"
+          }
+        }
+      }
+    },
+    "نسخ المستخدمين الاحتياطية": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User backups"
+          }
+        }
+      }
+    },
+    "نسخة احتياطية": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup"
+          }
+        }
+      }
+    },
+    "نشر التحديثات": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posting status updates"
+          }
+        }
+      }
+    },
+    "نشِط": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active"
+          }
+        }
+      }
+    },
+    "نشِط آخر 24 ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active in last 24 hours"
+          }
+        }
+      }
+    },
+    "نشِط مع قيود": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active with restrictions"
+          }
+        }
+      }
+    },
+    "نقل إدارة Project M لجوال جديد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer Project M admin to a new phone"
+          }
+        }
+      }
+    },
+    "نقل الإدارة الآن": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer admin now"
+          }
+        }
+      }
+    },
+    "نقل الإدارة لجوال جديد": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer admin to a new phone"
+          }
+        }
+      }
+    },
+    "نقل من الجوال القديم": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer from old phone"
+          }
+        }
+      }
+    },
+    "نقل من الجوال القديم (رمز QR)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer from old phone (QR code)"
+          }
+        }
+      }
+    },
+    "نهائيًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "permanently"
+          }
+        }
+      }
+    },
+    "نوع البلاغ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report Type"
+          }
+        }
+      }
+    },
+    "هذا الجهاز لا يدعم Secure Enclave.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device doesn't support Secure Enclave."
+          }
+        }
+      }
+    },
+    "هذا ليس رمز نقل إدارة Project M.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This isn't a Project M admin transfer code."
+          }
+        }
+      }
+    },
+    "هذا هو المفتاح الحالي نفسه.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is the same as the current key."
+          }
+        }
+      }
+    },
+    "وصف المشكلة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describe the Problem"
+          }
+        }
+      }
+    },
+    "وصل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivered"
+          }
+        }
+      }
+    },
+    "يدخل حسابه عاديًا، لكن الميزات المحددة تُرفض من الخادم ويرى سبب الرفض.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They can sign in normally, but the selected features are rejected by the server and they see the reason."
+          }
+        }
+      }
+    },
+    "يرى المُبلِّغ هذه الحالة تحت بلاغه، ويصله سطر عند تغييرها.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The reporter sees this status under their report and gets a note when it changes."
+          }
+        }
+      }
+    },
+    "يصل لكل المستخدمين في «رسائل Project M». الإعلان نص عام غير مشفّر لأنه للجميع.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reaches all users in “Project M Messages”. Announcements are public, unencrypted text because they're for everyone."
+          }
+        }
+      }
+    },
+    "يعمل": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        }
+      }
+    },
+    "يُشفَّر الرد على جوالك بمفتاح الرد الذي أرسله المستخدم مع بلاغه، فلا يقرؤه الخادم.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The reply is encrypted on your phone with the reply key the user sent with their report, so the server can't read it."
+          }
+        }
+      }
+    },
+    "يُمنع الحساب من الدخول وتُقطع اتصالاته فورًا، ويرى رسالة «تم حظر هذا الحساب» مع السبب والمدة المتبقية. الحظر الدائم يمنع أيضًا إنشاء حساب جديد من نفس الجهاز، ويبقى المعرّف محجوزًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account is blocked from signing in and disconnected immediately, and sees “This account has been banned” with the reason and remaining time. A permanent ban also prevents creating a new account from the same device, and the username stays reserved."
+          }
+        }
+      }
+    },
+    "يُنشأ على هذا الجوال مفتاحان: مفتاح توقيع داخل Secure Enclave لا يخرج منه أبدًا، ومفتاح لفك تشفير البلاغات. يحفظ الخادم الجزء العام فقط، ولا يقبل أي أمر إدارة إلا موقّعًا من هذا الجوال بعد Face ID.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two keys are created on this phone: a signing key inside the Secure Enclave that never leaves it, and a key for decrypting reports. The server stores only the public part and accepts admin commands only when signed by this phone after Face ID."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

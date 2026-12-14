@@ -3,8 +3,12 @@
 // colour-matrix filters (swipe across the picture to change), text and emoji overlays (drag / pinch / rotate, drag to
 // the bin to delete), drawing with undo, crop presets and 90° rotation, caption.
 // Photos are flattened on the phone into a brand-new JPEG (no EXIF / location) before anything is encrypted.
-// Videos: caption only for now (burning filters/overlays into video frames needs a MediaCodec + GL pipeline).
+// 1.9: videos get the same filters, text, stickers and drawing, burned in with Media3 Transformer (VideoExport.kt);
+// crop and rotate stay photo-only.
 package io.github.za7ef.projectm.ui
+
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -17,7 +21,6 @@ import android.media.MediaMetadataRetriever
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -98,8 +101,8 @@ object EditorImage {
 // MARK: filters (iOS EditFilter, as colour matrices)
 
 enum class EditFilter(val title: String, val vig: Float = 0f) {
-    none("بدون"), vivid("حيوي"), warm("دافئ"), cool("بارد"), mono("أبيض وأسود"), fade("باهت"),
-    chrome("كروم"), dramatic("درامي", 0.55f), sepia("بني قديم"), vignette("إطار معتم", 0.8f);
+    none(L.s(R.string.s0462)), vivid(L.s(R.string.s0686)), warm(L.s(R.string.s0694)), cool(L.s(R.string.s0453)), mono(L.s(R.string.s0080)), fade(L.s(R.string.s0458)),
+    chrome(L.s(R.string.s0815)), dramatic(L.s(R.string.s0696), 0.55f), sepia(L.s(R.string.s0473)), vignette(L.s(R.string.s0141), 0.8f);
 
     fun matrix(): FloatArray {
         val m = AColorMatrix()
@@ -130,7 +133,7 @@ enum class EditFilter(val title: String, val vig: Float = 0f) {
 data class EditOverlay(val id: String = UUID.randomUUID().toString(), val emoji: Boolean, val text: String, val style: Int = 0, val color: Int = 0,
                        val highlight: Boolean = false, val cx: Float = 0.5f, val cy: Float = 0.45f, val scale: Float = 1f, val angle: Float = 0f) {
     companion object {
-        val styles = listOf("عادي", "عريض", "دائري", "كلاسيكي")
+        val styles = listOf(L.s(R.string.s0755), L.s(R.string.s0759), L.s(R.string.s0692), L.s(R.string.s0819))
         val colors = listOf(Color.White, Color.Black, Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFFFFCC00), Color(0xFF34C759),
             Color(0xFF32ADE6), Color(0xFF007AFF), Color(0xFFAF52DE), Color(0xFFFF2D55))
         fun weight(style: Int) = when (style) { 1 -> 900; 2 -> 700; else -> if (style == 3) 400 else 500 }
@@ -143,7 +146,7 @@ data class EditOverlay(val id: String = UUID.randomUUID().toString(), val emoji:
 
 class InkStroke(val color: Int, val points: List<Offset>)   // normalized 0…1
 
-enum class CropAspect(val title: String, val ratio: Float?) { original("الأصل", null), square("مربع", 1f), p45("4:5", 0.8f), story("9:16", 9f / 16f), wide("16:9", 16f / 9f) }
+enum class CropAspect(val title: String, val ratio: Float?) { original(L.s(R.string.s0239), null), square(L.s(R.string.s0926), 1f), p45("4:5", 0.8f), story("9:16", 9f / 16f), wide("16:9", 16f / 9f) }
 
 private val EMOJIS = listOf("😀","😂","🥹","😍","🥰","😎","🤩","🥳","😜","🤔","😴","😭","😡","🤯","🥶","😱","🤝","👍","👎","👏","🙌","🙏","💪","👀","🫶",
     "❤️","🧡","💛","💚","💙","💜","🖤","🤍","💔","🔥","✨","⭐️","🌙","☀️","🌈","⚡️","❄️","🎉","🎂","🎁","🎈","🏆","⚽️","🎮","🎧","📸","🚗","✈️","🏠",
@@ -183,6 +186,10 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
     var dragging by remember { mutableStateOf<String?>(null) }
     var overTrash by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableStateOf<Float?>(null) }   // 1.9: video export 0…1
+    var videoFailed by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(media) {
         when (media) {
@@ -218,7 +225,17 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
     fun finish() {
         if (exporting) return
         when (media) {
-            is CapturedMedia.Video -> onSend(media, caption.trim())
+            is CapturedMedia.Video -> {
+                val ov = overlays.toList(); val ink = strokes.toList(); val f = filter; val cw = canvasPx.width.toFloat()
+                if (!VideoExport.hasEdits(f, ov, ink)) { onSend(media, caption.trim()); return }
+                exporting = true; exportProgress = 0f
+                exportJob = scope.launch {
+                    val out = runCatching { VideoExport.export(ctx, media.file, f, ov, ink, cw) { exportProgress = it } }
+                    exporting = false; exportProgress = null; exportJob = null
+                    out.onSuccess { onSend(CapturedMedia.Video(it), caption.trim()) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) videoFailed = true }
+                }
+            }
             is CapturedMedia.Photo -> {
                 val s = source ?: return
                 exporting = true
@@ -242,8 +259,8 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
             val h = if (boxAr > ar) maxHeight else maxWidth / ar
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(Modifier.size(w, h).clipToBounds().onSizeChanged { canvasPx = it }
-                    .pointerInput(tool, isVideo) {
-                        if (tool != "none" || isVideo) return@pointerInput
+                    .pointerInput(tool) {
+                        if (tool != "none") return@pointerInput
                         var dx = 0f
                         detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
                             if (kotlin.math.abs(dx) > 50.dp.toPx()) {
@@ -253,12 +270,32 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
                         }) { _, d -> dx += d }
                     }) {
                     when (media) {
-                        is CapturedMedia.Video -> AndroidView({ c ->
-                            VideoView(c).apply {
-                                setVideoPath(media.file.absolutePath)
-                                setOnPreparedListener { mp -> mp.isLooping = true; start() }
+                        is CapturedMedia.Video -> {
+                            // 1.9: TextureView, so the filter preview can be drawn on it (RenderEffect, Android 12+)
+                            val player = remember { android.media.MediaPlayer() }
+                            DisposableEffect(Unit) { onDispose { runCatching { player.release() } } }
+                            val fx = if (android.os.Build.VERSION.SDK_INT >= 31 && filter != EditFilter.none && filter != EditFilter.vignette)
+                                android.graphics.RenderEffect.createColorFilterEffect(AColorFilter(filter.matrix())).asComposeRenderEffect() else null
+                            AndroidView({ c ->
+                                android.view.TextureView(c).apply {
+                                    surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                                            runCatching {
+                                                player.reset(); player.setDataSource(media.file.absolutePath); player.setSurface(android.view.Surface(st))
+                                                player.isLooping = true; player.setOnPreparedListener { it.start() }; player.prepareAsync()
+                                            }
+                                        }
+                                        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                                        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean { runCatching { player.stop() }; return true }
+                                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                                    }
+                                }
+                            }, Modifier.fillMaxSize().graphicsLayer { renderEffect = fx })
+                            if (filter.vig > 0) Canvas(Modifier.fillMaxSize()) {
+                                drawRect(Brush.radialGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = filter.vig),
+                                    center = center, radius = kotlin.math.hypot(size.width, size.height) / 2))
                             }
-                        }, Modifier.fillMaxSize(), onRelease = { it.stopPlayback() })
+                        }
                         is CapturedMedia.Photo -> source?.let { s ->
                             val img = remember(s) { s.asImageBitmap() }
                             Image(img, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize(),
@@ -339,18 +376,18 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (tool) {
-                        "draw" -> { GlassCircleButton(PMIcon.undo, "تراجع", tint = Color.White) { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }
-                            GlassCircleButton(PMIcon.check, "تم", tint = Color.White) { tool = "none" } }
-                        "crop" -> GlassCircleButton(PMIcon.check, "تم", tint = Color.White) { tool = "none" }
-                        else -> if (!isVideo) {
-                            GlassCircleButton(PMIcon.textFormat, "نص", tint = Color.White) { editingText = EditOverlay(emoji = false, text = "") }
-                            GlassCircleButton(PMIcon.smile, "ملصق", tint = Color.White) { showEmoji = true }
-                            GlassCircleButton(PMIcon.scribble, "رسم", tint = Color.White) { tool = "draw" }
-                            GlassCircleButton(PMIcon.cropRotate, "قص وتدوير", tint = Color.White) { tool = "crop" }
+                        "draw" -> { GlassCircleButton(PMIcon.undo, L.s(R.string.s0488), tint = Color.White) { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }
+                            GlassCircleButton(PMIcon.check, L.s(R.string.s0584), tint = Color.White) { tool = "none" } }
+                        "crop" -> GlassCircleButton(PMIcon.check, L.s(R.string.s0584), tint = Color.White) { tool = "none" }
+                        else -> {
+                            GlassCircleButton(PMIcon.textFormat, L.s(R.string.s1015), tint = Color.White) { editingText = EditOverlay(emoji = false, text = "") }
+                            GlassCircleButton(PMIcon.smile, L.s(R.string.s0989), tint = Color.White) { showEmoji = true }
+                            GlassCircleButton(PMIcon.scribble, L.s(R.string.s0713), tint = Color.White) { tool = "draw" }
+                            if (!isVideo) GlassCircleButton(PMIcon.cropRotate, L.s(R.string.s0800), tint = Color.White) { tool = "crop" }
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    GlassCircleButton(PMIcon.close, "رجوع", tint = Color.White) { onRetake() }
+                    GlassCircleButton(PMIcon.close, L.s(R.string.s0702), tint = Color.White) { onRetake() }
                 }
                 if (tool == "draw") ColorRow(brush) { brush = it }
                 Spacer(Modifier.weight(1f))
@@ -366,13 +403,13 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
                             }
                         }
                         Row(Modifier.glass(RoundedCornerShape(50)).clickable { turns = (turns + 1) % 4 }.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(PMIcon.refresh, Color.White, Modifier.size(16.dp)); Text("تدوير", color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                            Glyph(PMIcon.refresh, Color.White, Modifier.size(16.dp)); Text(L.s(R.string.s0487), color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
                         }
                     }
-                    else -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    else -> CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.weight(1f).glass(RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                if (caption.isEmpty()) Text("أضف تعليقًا…", color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp)
+                                if (caption.isEmpty()) Text(L.s(R.string.s0090), color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp)
                                 BasicTextField(caption, { caption = it }, maxLines = 4, cursorBrush = SolidColor(PM.accent),
                                     textStyle = TextStyle(color = Color.White, fontSize = 16.sp, textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                                     modifier = Modifier.fillMaxWidth())
@@ -388,9 +425,23 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
             }
         }
         editingText?.let { e -> TextEditLayer(e) { commitText(it) } }
-        if (exporting) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Color.White)
+        if (exporting) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+            val p = exportProgress
+            if (p == null) CircularProgressIndicator(color = Color.White)
+            else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 1.9: video export progress
+                CircularProgressIndicator(progress = { p.coerceIn(0f, 1f) }, color = Color.White, trackColor = Color.White.copy(alpha = 0.2f), modifier = Modifier.size(56.dp))
+                Text(L.s(R.string.s0641, (p * 100).roundToInt()), color = Color.White, fontSize = 15.sp)
+                Text(L.s(R.string.s0152), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.glass(RoundedCornerShape(50)).clickable { exportJob?.cancel(); exportJob = null; exporting = false; exportProgress = null }
+                        .padding(horizontal = 18.dp, vertical = 9.dp))
+            }
         }
+        if (videoFailed) GlassAlertDialog(onDismissRequest = { videoFailed = false },
+            title = { Text(L.s(R.string.s0546)) },
+            text = { Text(L.s(R.string.s0851)) },
+            confirmButton = { androidx.compose.material3.TextButton({ videoFailed = false; onSend(media, caption.trim()) }) { Text(L.s(R.string.s0117)) } },
+            dismissButton = { androidx.compose.material3.TextButton({ videoFailed = false }) { Text(L.s(R.string.s0152)) } })
     }
     if (showEmoji) Dialog({ showEmoji = false }) {
         Box(Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(24.dp)).background(GlassSheet.color)) {
@@ -436,7 +487,7 @@ private fun TextEditLayer(start: EditOverlay, done: (EditOverlay?) -> Unit) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("تم", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    Text(L.s(R.string.s0584), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.accent).clickable { done(o) }.padding(horizontal = 18.dp, vertical = 9.dp))
                     Spacer(Modifier.weight(1f))
                     Box(Modifier.size(44.dp).clip(CircleShape).background(if (o.highlight) Color.White else Color.White.copy(alpha = 0.15f)).clickable { o = o.copy(highlight = !o.highlight) },

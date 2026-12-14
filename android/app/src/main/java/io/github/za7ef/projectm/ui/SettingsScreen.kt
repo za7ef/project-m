@@ -3,6 +3,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -47,7 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-private enum class Page { main, profile, backup, about, terms, privacy, licenses, handle, appearance, privacySettings, chatsSettings, reportProblem, notices }
+private enum class Page { main, profile, backup, about, terms, privacy, licenses, handle, appearance, privacySettings, chatsSettings, reportProblem, notices, language }
 
 @Composable
 fun SettingsScreen(core: Core, update: UpdateInfo?) {
@@ -65,6 +68,7 @@ fun SettingsScreen(core: Core, update: UpdateInfo?) {
         Page.appearance -> AppearancePage(core) { page = Page.main }
         Page.privacySettings -> PrivacyPage(core) { page = Page.main }
         Page.chatsSettings -> ChatsPage(core) { page = Page.main }
+        Page.language -> LanguagePage { page = Page.main }
         Page.reportProblem -> ReportFormPage(core, "problem", null) { page = Page.main }
         Page.notices -> NoticesPage(core) { page = Page.main }
     }
@@ -104,12 +108,12 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                         profiles[user]?.status?.takeIf { it.isNotBlank() }?.let { Text(it, color = PM.secondary, fontSize = 13.sp, maxLines = 1) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Glyph(if (connected) PMIcon.check else PMIcon.close, if (connected) Color(0xFF30D158) else PM.secondary, Modifier.size(13.dp))
-                            Text(if (connected) " متصل" else " غير متصل", color = if (connected) Color(0xFF30D158) else PM.secondary, fontSize = 13.sp)
+                            Text(if (connected) L.s(R.string.s0012) else L.s(R.string.s0011), color = if (connected) Color(0xFF30D158) else PM.secondary, fontSize = 13.sp)
                         }
                     }
                     Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(14.dp))
                 }
-                IOSFooter("اضغط لتعديل الصورة واللقب والحالة.")
+                IOSFooter(L.s(R.string.s0224))
             }
             if (update != null) item { UpdateBanner(update) }
             if (core.suggestSeparateHandle && !handleDismissed) item {
@@ -118,45 +122,46 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                     .padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Glyph(PMIcon.idCard, PM.accent, Modifier.size(20.dp))
-                        Text("معرّفك العام هو نفسه اسم الدخول", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                        Text(L.s(R.string.s0952), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
                     }
-                    Text("أي شخص يعرف معرّفك يعرف نصف بيانات دخولك. يُفضَّل اختيار معرّف عام مختلف، ويبقى اسم الدخول كما هو.", color = PM.secondary, fontSize = 13.sp)
+                    Text(L.s(R.string.s0102), color = PM.secondary, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("اختيار معرّف جديد", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        Text(L.s(R.string.s0187), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.accent).clickable { go(Page.handle) }.padding(horizontal = 16.dp, vertical = 9.dp))
-                        Text("لاحقًا", color = PM.text, fontSize = 15.sp,
+                        Text(L.s(R.string.s0864), color = PM.text, fontSize = 15.sp,
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.surface2).clickable { core.dismissHandlePrompt(); handleDismissed = true }.padding(horizontal = 16.dp, vertical = 9.dp))
                     }
                 }
             }
             item {
-                IOSHeader("الهوية")
+                IOSHeader(L.s(R.string.s0437))
                 IOSCard(top = 0) {
-                    IOSRow("المعرّف العام", PMIcon.at, value = "@$user", chevron = true) { go(Page.handle) }
-                    IOSRow("اسم الدخول", PMIcon.idCard, value = core.loginName ?: "")
+                    IOSRow(L.s(R.string.s0388), PMIcon.at, value = "@$user", chevron = true) { go(Page.handle) }
+                    IOSRow(L.s(R.string.s0197), PMIcon.idCard, value = core.loginName ?: "")
                 }
-                IOSFooter("المعرّف يبحث به الآخرون لإضافتك. اسم الدخول لا يظهر إلا لك هنا، ويُستخدم مع كلمة المرور لتسجيل الدخول.")
+                IOSFooter(L.s(R.string.s0395))
             }
             item {
-                IOSHeader("الحساب")
+                IOSHeader(L.s(R.string.s0311))
                 IOSCard(top = 0) {
-                    IOSRow("النسخ الاحتياطي", PMIcon.drive, chevron = true, onClick = if (hasPw) ({ go(Page.backup) }) else null)
-                    IOSRow(if (hasPw) "تغيير كلمة المرور" else "تعيين كلمة مرور", PMIcon.key, color = PM.accent) { showPassword = true }
+                    IOSRow(L.s(R.string.s0428), PMIcon.drive, chevron = true, onClick = if (hasPw) ({ go(Page.backup) }) else null)
+                    IOSRow(if (hasPw) L.s(R.string.s0574) else L.s(R.string.s0565), PMIcon.key, color = PM.accent) { showPassword = true }
                 }
-                if (!hasPw) IOSFooter("هذا الحساب أُنشئ دون كلمة مرور. عيّن كلمة مرور لتتمكن من تسجيل الدخول لاحقًا واستعادة جهات الاتصال والمحادثات.")
+                if (!hasPw) IOSFooter(L.s(R.string.s1019))
             }
             item {
                 IOSCard(top = 30) {
-                    IOSRow("المظهر", PMIcon.palette, chevron = true) { go(Page.appearance) }
-                    IOSRow("الخصوصية", PMIcon.hand, chevron = true) { go(Page.privacySettings) }
-                    IOSRow("المحادثات", PMIcon.bubbles, chevron = true) { go(Page.chatsSettings) }
+                    IOSRow(L.s(R.string.s0386), PMIcon.palette, chevron = true) { go(Page.appearance) }
+                    IOSRow(L.s(R.string.s0318), PMIcon.hand, chevron = true) { go(Page.privacySettings) }
+                    IOSRow(L.s(R.string.s0372), PMIcon.bubbles, chevron = true) { go(Page.chatsSettings) }
+                    IOSRow(L.s(R.string.l_language), PMIcon.at, value = L.languages.first { it.first == L.current }.second.takeIf { L.chosen != null } ?: L.s(R.string.l_system), chevron = true) { go(Page.language) }
                 }
             }
             item {
-                IOSHeader("الأمان")
+                IOSHeader(L.s(R.string.s0245))
                 IOSCard(top = 0) {
-                    IOSInfoRow(PMIcon.lock, "تشفير من طرف لطرف: X3DH + Double Ratchet")
-                    IOSInfoRow(PMIcon.keyFill, "المفاتيح الخاصة محفوظة في مخزن المفاتيح على هذا الجهاز فقط")
+                    IOSInfoRow(PMIcon.lock, L.s(R.string.s0495))
+                    IOSInfoRow(PMIcon.keyFill, L.s(R.string.s0398))
                 }
             }
             item {
@@ -172,18 +177,18 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
             }
             item {
                 IOSCard(top = 30) {
-                    IOSRow("حول التطبيق", PMIcon.info, chevron = true) { go(Page.about) }
-                    IOSRow("سياسة الاستخدام", PMIcon.doc, chevron = true) { go(Page.terms) }
-                    IOSRow("سياسة الخصوصية", PMIcon.hand, chevron = true) { go(Page.privacy) }
+                    IOSRow(L.s(R.string.s0685), PMIcon.info, chevron = true) { go(Page.about) }
+                    IOSRow(L.s(R.string.s0732), PMIcon.doc, chevron = true) { go(Page.terms) }
+                    IOSRow(L.s(R.string.s0733), PMIcon.hand, chevron = true) { go(Page.privacy) }
                 }
             }
             item {
-                IOSCard(top = 30) { IOSRow("تسجيل الخروج", color = if (hasPw) PM.accent else PM.tertiary, onClick = if (hasPw) ({ confirm = "logout" }) else null) }
-                if (!hasPw) IOSFooter("عيّن كلمة مرور أولًا، وإلا لن يمكن الدخول إلى الحساب مرة أخرى.")
+                IOSCard(top = 30) { IOSRow(L.s(R.string.s0490), color = if (hasPw) PM.accent else PM.tertiary, onClick = if (hasPw) ({ confirm = "logout" }) else null) }
+                if (!hasPw) IOSFooter(L.s(R.string.s0769))
             }
             item {
-                IOSCard(top = 30) { IOSRow("حذف الحساب", color = PM.danger) { confirm = "delete" } }
-                IOSFooter("يحذف الحساب من الخادم وكل المحادثات والمفاتيح من هذا الجهاز نهائيًا.")
+                IOSCard(top = 30) { IOSRow(L.s(R.string.s0657), color = PM.danger) { confirm = "delete" } }
+                IOSFooter(L.s(R.string.s1050))
             }
         }
         SoftTopBar("")
@@ -191,20 +196,20 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
     if (showPassword) PasswordSheet(core, hasPw) { showPassword = false }
     confirm?.let { c ->
         GlassAlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(if (c == "logout") "تسجيل الخروج؟" else "حذف الحساب نهائيًا؟") },
+            title = { Text(if (c == "logout") L.s(R.string.s0492) else L.s(R.string.s0658)) },
             text = {
                 Text(when (c) {
-                    "logout" -> if (core.backupOn) "تُرفع نسخة احتياطية مشفّرة أخيرة، ثم تُمسح البيانات من هذا الجهاز. يعيدها تسجيل الدخول بكلمة المرور."
-                                else "النسخ الاحتياطي متوقف: ستُحذف المحادثات من هذا الجهاز ولن تعود. جهات الاتصال تعود عند تسجيل الدخول."
-                    else -> "يُحذف الحساب ومفاتيحه وجهات اتصاله ونسخته الاحتياطية من الخادم، وتُمسح كل البيانات من الجهاز. لا يمكن التراجع."
+                    "logout" -> if (core.backupOn) L.s(R.string.s0619)
+                                else L.s(R.string.s0430)
+                    else -> L.s(R.string.s1082)
                 })
             },
             confirmButton = {
                 TextButton({ if (c == "logout") core.logout() else core.deleteAccount(); confirm = null }) {
-                    Text(if (c == "logout") "تسجيل الخروج" else "حذف", color = PM.danger)
+                    Text(if (c == "logout") L.s(R.string.s0490) else L.s(R.string.s0653), color = PM.danger)
                 }
             },
-            dismissButton = { TextButton({ confirm = null }) { Text("إلغاء") } })
+            dismissButton = { TextButton({ confirm = null }) { Text(L.s(R.string.s0152)) } })
     }
 }
 
@@ -229,41 +234,58 @@ private fun PrivacyPage(core: Core, back: () -> Unit) {
     var hidden by remember { mutableStateOf(core.presenceHidden()) }
     var bioError by remember { mutableStateOf<String?>(null) }
     var presMenu by remember { mutableStateOf(false) }
-    ListPage("الخصوصية", back) {
+    ListPage(L.s(R.string.s0318), back) {
         item {
-            IOSCard { IOSToggleRow("إشعارات القراءة", core.readReceipts()) { core.setReadReceipts(it) } }
-            IOSFooter("عند إيقافها لا تُرسل إشعارات قراءتك، ولا ترى إشعارات قراءة الآخرين. لا تؤثّر على المجموعات للمرسل نفسه.")
+            IOSCard { IOSToggleRow(L.s(R.string.s0133), core.readReceipts()) { core.setReadReceipts(it) } }
+            IOSFooter(L.s(R.string.s0764))
         }
         item {
             IOSCard {
                 // iOS Picker: جهات الاتصال / لا أحد
                 Box {
-                    IOSRow("آخر ظهور والاتصال", value = if (hidden) "لا أحد" else "جهات الاتصال", chevron = true) { presMenu = true }
-                    GlassMenu(presMenu, { presMenu = false }, alignLeft = true, preferAbove = false, width = 200.dp, items = listOf(false to "جهات الاتصال", true to "لا أحد").map { (v, t) ->
+                    IOSRow(L.s(R.string.s0073), value = if (hidden) L.s(R.string.s0826) else L.s(R.string.s0646), chevron = true) { presMenu = true }
+                    GlassMenu(presMenu, { presMenu = false }, alignLeft = true, preferAbove = false, width = 200.dp, items = listOf(false to L.s(R.string.s0646), true to L.s(R.string.s0826)).map { (v, t) ->
                         GlassMenuItem(t, checked = hidden == v) { hidden = v; core.setPresenceHidden(v) }
                     })
                 }
             }
-            IOSFooter("إذا اخترت «لا أحد» فلن ترى آخر ظهور واتصال الآخرين أيضًا. «يكتب…» يتبع إعداد مؤشر الكتابة.")
+            IOSFooter(L.s(R.string.s0111))
         }
         item {
-            IOSCard { IOSToggleRow("مؤشر الكتابة", core.typingIndicator()) { core.setTypingIndicator(it) } }
-            IOSFooter("عند إيقافه لا يُرسل «يكتب…» ولا يظهر من الآخرين.")
+            IOSCard { IOSToggleRow(L.s(R.string.s0893), core.typingIndicator()) { core.setTypingIndicator(it) } }
+            IOSFooter(L.s(R.string.s0763))
         }
         item {
-            IOSHeader("القفل")
+            IOSHeader(L.s(R.string.s0355))
             IOSCard(top = 0) {
-                if (lock || io.github.za7ef.projectm.core.DeviceProfile.biometricNow(ctx)) IOSRow("قفل التطبيق بالبصمة", toggle = lock, onToggle = { v ->
+                if (lock || io.github.za7ef.projectm.core.DeviceProfile.biometricNow(ctx)) IOSRow(L.s(R.string.s0801), toggle = lock, onToggle = { v ->
                     // iOS: turning the lock on or off asks for the biometric first
                     bioError = null
-                    AppLock.authenticate(ctx, if (v) "تفعيل قفل التطبيق" else "إيقاف قفل التطبيق") { ok ->
-                        if (ok) { AppLockState.locked.value = false; lock = v; core.setAppLock(v) } else bioError = "لم يتم التحقق."
+                    AppLock.authenticate(ctx, if (v) L.s(R.string.s0579) else L.s(R.string.s0172)) { ok ->
+                        if (ok) { AppLockState.locked.value = false; lock = v; core.setAppLock(v) } else bioError = L.s(R.string.s0873)
                     }
                 })
-                IOSToggleRow("إخفاء المحتوى في مبدّل التطبيقات", core.hideInSwitcher()) { core.setHideInSwitcher(it) }
+                IOSToggleRow(L.s(R.string.s0110), core.hideInSwitcher()) { core.setHideInSwitcher(it) }
             }
             bioError?.let { Text(it, color = PM.danger, fontSize = 15.sp, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 8.dp)) }
-                ?: IOSFooter("يُطلب القفل عند فتح التطبيق. المكالمات الواردة تظهر عادي. إخفاء المحتوى يمنع أيضًا لقطات الشاشة داخل التطبيق.")
+                ?: IOSFooter(L.s(R.string.s1088))
+        }
+    }
+}
+
+/** 1.9: app language (Arabic base). Picking one restarts the screen in that language and direction. */
+@Composable
+private fun LanguagePage(back: () -> Unit) {
+    val act = LocalContext.current as? android.app.Activity
+    ListPage(L.s(R.string.l_language), back) {
+        item {
+            IOSCard {
+                IOSRow(L.s(R.string.l_system), value = if (L.chosen == null) "✓" else null) { act?.let { L.set(it, null) } }
+                L.languages.forEach { (tag, name) ->
+                    IOSRow(name, value = if (L.chosen == tag) "✓" else null) { act?.let { L.set(it, tag) } }
+                }
+            }
+            IOSFooter(L.s(R.string.l_footer))
         }
     }
 }
@@ -272,54 +294,54 @@ private fun PrivacyPage(core: Core, back: () -> Unit) {
 private fun ChatsPage(core: Core, back: () -> Unit) {
     val ctx = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
-    ListPage("المحادثات", back) {
+    ListPage(L.s(R.string.s0372), back) {
         item {
-            IOSCard { IOSToggleRow("الإرسال بزر الإدخال", core.sendOnEnter()) { core.setSendOnEnter(it) } }
-            IOSFooter("زر الإدخال في لوحة المفاتيح يرسل الرسالة بدل سطر جديد.")
+            IOSCard { IOSToggleRow(L.s(R.string.s0252), core.sendOnEnter()) { core.setSendOnEnter(it) } }
+            IOSFooter(L.s(R.string.s0727))
         }
         item {
             IOSCard {
-                IOSToggleRow("حفظ الوسائط الواردة في الصور", core.saveToPhotos()) { core.setSaveToPhotos(it) }
-                IOSToggleRow("أصوات الإرسال والاستلام", io.github.za7ef.projectm.core.Sounds.enabled(ctx)) { io.github.za7ef.projectm.core.Sounds.setEnabled(ctx, it) }
+                IOSToggleRow(L.s(R.string.s0683), core.saveToPhotos()) { core.setSaveToPhotos(it) }
+                IOSToggleRow(L.s(R.string.s0087), io.github.za7ef.projectm.core.Sounds.enabled(ctx)) { io.github.za7ef.projectm.core.Sounds.setEnabled(ctx, it) }
             }
-            IOSFooter("الإعداد الافتراضي لكل المحادثات، ويمكن تغييره لكل محادثة من معلومات جهة الاتصال. لا يُحفظ شيء من الدردشات المقيّدة.")
+            IOSFooter(L.s(R.string.s0260))
         }
         item {
             // 1.8.2: iOS «التنزيل التلقائي», enforced on arrival by the network type
-            IOSHeader("التنزيل التلقائي")
+            IOSHeader(L.s(R.string.s0298))
             IOSCard(top = 0) {
-                listOf("الصور" to "autoPhoto", "الرسائل الصوتية" to "autoVoice", "الفيديو" to "autoVideo", "الملفات" to "autoFile").forEach { (t, k) -> AutoDownloadRow(core, t, k) }
+                listOf(L.s(R.string.s0339) to "autoPhoto", L.s(R.string.s0329) to "autoVoice", L.s(R.string.s0353) to "autoVideo", L.s(R.string.s0420) to "autoFile").forEach { (t, k) -> AutoDownloadRow(core, t, k) }
             }
         }
         item {
             // Android only: background connection (no Google services); kept after the iOS groups
-            IOSHeader("الاتصال بالخلفية")
+            IOSHeader(L.s(R.string.s0266))
             IOSCard(top = 0) {
-                IOSRow("الإشعارات", PMIcon.bell, chevron = true) {
+                IOSRow(L.s(R.string.s0255), PMIcon.bell, chevron = true) {
                     ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
                 }
                 val pm = ctx.getSystemService(PowerManager::class.java)
                 val exempt = pm.isIgnoringBatteryOptimizations(ctx.packageName)
-                IOSRow(if (exempt) "استلام الرسائل بالخلفية" else "السماح بالعمل في الخلفية", PMIcon.download, value = if (exempt) "مفعّل" else null, chevron = !exempt) {
+                IOSRow(if (exempt) L.s(R.string.s0195) else L.s(R.string.s0337), PMIcon.download, value = if (exempt) L.s(R.string.s0968) else null, chevron = !exempt) {
                     if (!exempt) runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) }
                 }
             }
-            IOSFooter("يُبقي التطبيق اتصالًا مشفّرًا بالخادم لاستلام الرسائل بدون خدمات Google. استثناؤه من توفير البطارية يمنع النظام من قطع الاتصال.")
+            IOSFooter(L.s(R.string.s1081))
         }
         item {
             val bytes by produceState(-1L, confirmClear) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { core.mediaBytes() } }
             IOSCard(top = 30) {
-                IOSRow("مساحة الوسائط", value = if (bytes < 0) "…" else android.text.format.Formatter.formatShortFileSize(ctx, bytes))
-                IOSRow("مسح كل المحادثات", color = PM.danger) { confirmClear = true }
+                IOSRow(L.s(R.string.s0932), value = if (bytes < 0) "…" else android.text.format.Formatter.formatShortFileSize(ctx, bytes))
+                IOSRow(L.s(R.string.s0939), color = PM.danger) { confirmClear = true }
             }
-            IOSFooter("يحذف الرسائل والوسائط من هذا الجهاز فقط. جهات الاتصال والمجموعات تبقى.")
+            IOSFooter(L.s(R.string.s1051))
         }
     }
     if (confirmClear) GlassAlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("مسح كل المحادثات من هذا الجهاز؟") },
-        text = { Text("تُمسح الرسائل والوسائط من كل المحادثات على هذا الجهاز. تبقى جهات الاتصال والمجموعات.") },
-        confirmButton = { TextButton({ core.clearAllChats(); confirmClear = false }) { Text("مسح", color = PM.danger) } },
-        dismissButton = { TextButton({ confirmClear = false }) { Text("إلغاء") } })
+        title = { Text(L.s(R.string.s0940)) },
+        text = { Text(L.s(R.string.s0629)) },
+        confirmButton = { TextButton({ core.clearAllChats(); confirmClear = false }) { Text(L.s(R.string.s0936), color = PM.danger) } },
+        dismissButton = { TextButton({ confirmClear = false }) { Text(L.s(R.string.s0152)) } })
 }
 
 /** iOS HandleChangeView: new @handle with live availability, 14-day limit. */
@@ -335,7 +357,7 @@ internal fun HandleChangePage(core: Core, back: () -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { next = core.nextHandleChange() }
     LaunchedEffect(h) { avail = null; if (h.length >= 3) { kotlinx.coroutines.delay(400); avail = core.handleAvailable(h) } }
-    ListPage("المعرّف العام", back) {
+    ListPage(L.s(R.string.s0388), back) {
         item {
             IOSCard {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -346,17 +368,17 @@ internal fun HandleChangePage(core: Core, back: () -> Unit) {
                     when (avail) { true -> Glyph(PMIcon.check, Color(0xFF30D158), Modifier.size(18.dp)); false -> Glyph(PMIcon.close, PM.danger, Modifier.size(18.dp)); else -> {} }
                 }
             }
-            IOSFooter(next?.let { "يمكنك تغيير المعرّف مجددًا بعد " + java.text.SimpleDateFormat("d/M/yyyy", java.util.Locale("ar")).format(java.util.Date(it)) + "." }
-                ?: "من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _. يمكن تغييره مرة كل 14 يومًا، وتنتقل محادثاتك وجهات اتصالك معه تلقائيًا.")
+            IOSFooter(next?.let { L.s(R.string.s1079) + java.text.SimpleDateFormat("d/M/yyyy", io.github.za7ef.projectm.core.L.arLocale()).format(java.util.Date(it)) + "." }
+                ?: L.s(R.string.s1002))
             err?.let { Text(it, color = PM.danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 36.dp, vertical = 6.dp)) }
         }
         item {
             IOSCard(top = 24) {
-                IOSRow(if (busy) "جارٍ الحفظ…" else "حفظ", color = if (avail == true && next == null && !busy) PM.accent else PM.tertiary,
+                IOSRow(if (busy) L.s(R.string.s0639) else L.s(R.string.s0678), color = if (avail == true && next == null && !busy) PM.accent else PM.tertiary,
                     onClick = if (avail == true && next == null && !busy) ({
                         busy = true; err = null
                         scope.launch { val e = core.changeHandle(h); busy = false
-                            if (e == null) { Toast.makeText(ctx, "تم تغيير المعرّف.", Toast.LENGTH_SHORT).show(); back() } else err = e }
+                            if (e == null) { Toast.makeText(ctx, L.s(R.string.s0598), Toast.LENGTH_SHORT).show(); back() } else err = e }
                     }) else null)
             }
         }
@@ -377,22 +399,22 @@ private fun PasswordSheet(core: Core, hasPassword: Boolean, dismiss: () -> Unit)
     ModalBottomSheet(dismiss, containerColor = GlassSheet.color, shape = GlassSheet.shape) {
         Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Text("إلغاء", color = PM.accent, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterStart).clickable(onClick = dismiss))
-                Text(if (hasPassword) "تغيير كلمة المرور" else "تعيين كلمة مرور", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-                Text(if (busy) "…" else "حفظ", color = if (valid && !busy) PM.accent else PM.tertiary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                Text(L.s(R.string.s0152), color = PM.accent, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterStart).clickable(onClick = dismiss))
+                Text(if (hasPassword) L.s(R.string.s0574) else L.s(R.string.s0565), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+                Text(if (busy) "…" else L.s(R.string.s0678), color = if (valid && !busy) PM.accent else PM.tertiary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterEnd).clickable(enabled = valid && !busy) {
                         busy = true; err = null
                         scope.launch { val e = core.changePassword(if (hasPassword) old else null, new); busy = false
-                            if (e == null) { Toast.makeText(ctx, "تم حفظ كلمة المرور.", Toast.LENGTH_SHORT).show(); dismiss() } else err = e }
+                            if (e == null) { Toast.makeText(ctx, L.s(R.string.s0606), Toast.LENGTH_SHORT).show(); dismiss() } else err = e }
                     })
             }
-            if (hasPassword) IOSCard { PwField(old, "كلمة المرور الحالية") { old = it } }
+            if (hasPassword) IOSCard { PwField(old, L.s(R.string.s0823)) { old = it } }
             IOSCard {
-                PwField(new, "كلمة المرور الجديدة") { new = it }
+                PwField(new, L.s(R.string.s0822)) { new = it }
                 Box(Modifier.padding(start = 20.dp).fillMaxWidth().height(0.5.dp).background(PM.separator))
-                PwField(confirm, "تأكيد كلمة المرور") { confirm = it }
+                PwField(confirm, L.s(R.string.s0475)) { confirm = it }
             }
-            IOSFooter("8 أحرف على الأقل. لا يمكن استعادة كلمة المرور إذا نُسيت؛ نسيانها يعني فقدان الحساب والمحادثات نهائيًا. تُسجَّل الأجهزة الأخرى خارج الحساب بعد التغيير.")
+            IOSFooter(L.s(R.string.s0021))
             err?.let { Text(it, color = PM.danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 36.dp, vertical = 6.dp)) }
         }
     }
@@ -461,23 +483,23 @@ private fun ProfilePage(core: Core, back: () -> Unit) {
         if (uri != null) scope.launch { photo = withContext(Dispatchers.Default) { squareJpeg(ctx, uri) } ?: photo }
     }
     val bmp = remember(photo) { photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    TextPage("الملف الشخصي", back) {
+    TextPage(L.s(R.string.s0414), back) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.size(120.dp).clip(CircleShape).background(PM.accentSoft)
                 .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 contentAlignment = Alignment.Center) {
                 if (bmp != null) Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Text("إضافة صورة", color = PM.secondary, fontSize = 13.sp)
+                else Text(L.s(R.string.s0139), color = PM.secondary, fontSize = 13.sp)
             }
         }
-        if (photo != null) TextButton({ photo = null }, Modifier.align(Alignment.CenterHorizontally)) { Text("إزالة الصورة", color = PM.danger) }
-        OutlinedTextField(name, { name = it.take(Profile.MAX_NAME) }, label = { Text("اللقب") }, singleLine = true,
+        if (photo != null) TextButton({ photo = null }, Modifier.align(Alignment.CenterHorizontally)) { Text(L.s(R.string.s0128), color = PM.danger) }
+        OutlinedTextField(name, { name = it.take(Profile.MAX_NAME) }, label = { Text(L.s(R.string.s0366)) }, singleLine = true,
             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        OutlinedTextField(status, { status = it.take(Profile.MAX_STATUS) }, label = { Text("الحالة") },
+        OutlinedTextField(status, { status = it.take(Profile.MAX_STATUS) }, label = { Text(L.s(R.string.s0302)) },
             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         FlowRowPresets { status = it }
-        Text("المعرّف: @$me", color = PM.secondary, modifier = Modifier.padding(top = 16.dp))
-        Text("الصورة واللقب والحالة مشفّرة، ولا تراها إلا جهات الاتصال المقبولة.", color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(L.s(R.string.s0396, me), color = PM.secondary, modifier = Modifier.padding(top = 16.dp))
+        Text(L.s(R.string.s0347), color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         Button({
             saving = true
             core.saveProfile(Profile(name, status, photo)) { err ->
@@ -485,7 +507,7 @@ private fun ProfilePage(core: Core, back: () -> Unit) {
                 if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show() else back()
             }
         }, enabled = !saving, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 20.dp).height(50.dp)) {
-            Text(if (saving) "جارٍ الحفظ…" else "حفظ")
+            Text(if (saving) L.s(R.string.s0639) else L.s(R.string.s0678))
         }
     }
 }
@@ -527,20 +549,20 @@ private fun BackupPage(core: Core, back: () -> Unit) {
             val ok = data != null && withContext(Dispatchers.IO) {
                 runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(data) } != null }.getOrDefault(false)
             }
-            Toast.makeText(ctx, if (ok) "تم حفظ النسخة." else "تعذّر حفظ النسخة.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok) L.s(R.string.s0605) else L.s(R.string.s0553), Toast.LENGTH_SHORT).show()
         }
     }
-    TextPage("النسخة الاحتياطية", back) {
+    TextPage(L.s(R.string.s0431), back) {
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("النسخ الاحتياطي على الخادم", modifier = Modifier.weight(1f), fontSize = 16.sp)
+            Text(L.s(R.string.s0429), modifier = Modifier.weight(1f), fontSize = 16.sp)
             IOSSwitch(on) { on = it; core.setBackup(it) }
         }
-        Text("نسخة مشفّرة بمفتاح من كلمة المرور، لا يستطيع الخادم قراءتها. تُستعاد عند تسجيل الدخول على أي جهاز، أندرويد أو iPhone.",
+        Text(L.s(R.string.s1012),
             color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         status?.let { Text(it, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
-        if (on) OutlinedButton({ scope.launch { core.uploadBackupNow() } }, modifier = Modifier.padding(top = 14.dp)) { Text("رفع نسخة الآن") }
-        OutlinedButton({ saver.launch("ProjectM-$me.pmbackup") }, modifier = Modifier.padding(top = 10.dp)) { Text("حفظ النسخة كملف") }
-        Text("الملف مشفّر بنفس المفتاح، ويُستعاد من شاشة تسجيل الدخول.", color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        if (on) OutlinedButton({ scope.launch { core.uploadBackupNow() } }, modifier = Modifier.padding(top = 14.dp)) { Text(L.s(R.string.s0716)) }
+        OutlinedButton({ saver.launch("ProjectM-$me.pmbackup") }, modifier = Modifier.padding(top = 10.dp)) { Text(L.s(R.string.s0682)) }
+        Text(L.s(R.string.s0419), color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -549,9 +571,9 @@ private fun BackupPage(core: Core, back: () -> Unit) {
 @Composable
 private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit) {
     val uri = LocalUriHandler.current
-    TextPage("حول التطبيق", back) {
+    TextPage(L.s(R.string.s0685), back) {
         Text("Project M", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("الإصدار ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · أندرويد", color = PM.secondary,
+        Text(L.s(R.string.s0258, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = PM.secondary,
             style = TextStyle(textDirection = TextDirection.Content))
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -562,24 +584,24 @@ private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit)
         if (update != null) UpdateBanner(update)
         Spacer(Modifier.height(8.dp))
         Group {
-            SRow(if (checking) "جارٍ التحقق…" else "التحقق من التحديثات", PM.accent) {
+            SRow(if (checking) L.s(R.string.s0636) else L.s(R.string.s0284), PM.accent) {
                 if (!checking) { checking = true; result = null
                     scope.launch {
                         UpdateChecker.check(ctx)
-                            .onSuccess { u -> if (u == null) result = "التطبيق محدّث إلى أحدث إصدار." else found = u }
-                            .onFailure { e -> result = e.message ?: "تعذّر التحقق من التحديثات." }
+                            .onSuccess { u -> if (u == null) result = L.s(R.string.s0290) else found = u }
+                            .onFailure { e -> result = e.message ?: L.s(R.string.s0520) }
                         checking = false
                     }
                 }
             }
         }
         result?.let { Text(it, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, start = 20.dp)) }
-        Text("مراسلة خاصة مشفّرة من طرف لطرف، بدون رقم جوال أو بريد، وبدون إعلانات أو تتبّع.", modifier = Modifier.padding(top = 16.dp))
+        Text(L.s(R.string.s0924), modifier = Modifier.padding(top = 16.dp))
         Spacer(Modifier.height(12.dp))
         Group {
-            SRow("سياسة الاستخدام") { go(Page.terms) }
-            SRow("سياسة الخصوصية") { go(Page.privacy) }
-            SRow("الرخص") { go(Page.licenses) }
+            SRow(L.s(R.string.s0732)) { go(Page.terms) }
+            SRow(L.s(R.string.s0733)) { go(Page.privacy) }
+            SRow(L.s(R.string.s0325)) { go(Page.licenses) }
             SRow("github.com/za7ef", PM.accent) { uri.openUri(UpdateChecker.DEVELOPER_URL) }
         }
         Text("Copyright © 2026 za7ef", color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp),
@@ -588,8 +610,8 @@ private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit)
 }
 
 private val LIBRARIES = listOf(
-    "AndroidX Core و Activity و Lifecycle" to "Copyright The Android Open Source Project",
-    "Jetpack Compose (UI و Foundation و Material 3 و Material Icons)" to "Copyright The Android Open Source Project",
+    L.s(R.string.s0027) to "Copyright The Android Open Source Project",
+    L.s(R.string.s0029) to "Copyright The Android Open Source Project",
     "Kotlin Standard Library" to "Copyright JetBrains s.r.o. and Kotlin Programming Language contributors",
     "kotlinx.coroutines" to "Copyright JetBrains s.r.o. and contributors",
     "kotlinx.serialization" to "Copyright JetBrains s.r.o. and contributors",
@@ -599,8 +621,8 @@ private val LIBRARIES = listOf(
 private fun LicensesPage(back: () -> Unit) {
     val ctx = LocalContext.current
     val text = remember { runCatching { ctx.assets.open("licenses/APACHE-2.0.txt").bufferedReader().readText() }.getOrDefault("") }
-    TextPage("الرخص", back) {
-        Text("يستخدم التطبيق المكتبات التالية، وجميعها مرخّصة برخصة Apache 2.0:", color = PM.secondary)
+    TextPage(L.s(R.string.s0325), back) {
+        Text(L.s(R.string.s1059), color = PM.secondary)
         LIBRARIES.forEach { (n, c) ->
             Text(n, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
             Text(c, color = PM.secondary, fontSize = 13.sp, style = TextStyle(textDirection = TextDirection.Ltr))
@@ -624,7 +646,7 @@ private fun SToggle(icon: PMIcon, title: String, initial: Boolean, onChange: (Bo
 /** iOS inline Picker row: value in the accent with an up/down chevron, choices in a glass menu. */
 @Composable
 private fun AutoDownloadRow(core: Core, title: String, key: String) {
-    val opts = listOf("always" to "Wi‑Fi والبيانات", "wifi" to "Wi‑Fi فقط", "never" to "أبدًا")
+    val opts = listOf("always" to L.s(R.string.s0034), "wifi" to L.s(R.string.s0033), "never" to L.s(R.string.s0078))
     var v by remember { mutableStateOf(core.autoDownload(key)) }
     var menu by remember { mutableStateOf(false) }
     Box {

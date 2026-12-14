@@ -6,6 +6,8 @@
 // Every attachment gets a tiny JPEG preview that travels inside the encrypted message.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -119,7 +121,7 @@ object MediaPrep {
     fun file(ctx: Context, uri: Uri): Pair<ByteArray, Attachment>? {
         val data = readAll(ctx, uri) ?: return null
         val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
-        var a = Attachment(AttachmentKind.file, mime = mime, size = data.size, name = displayName(ctx, uri) ?: "ملف")
+        var a = Attachment(AttachmentKind.file, mime = mime, size = data.size, name = displayName(ctx, uri) ?: L.s(R.string.s0994))
         if (mime.startsWith("image/")) decode(data, 128)?.let { a = a.copy(thumb = thumbnail(it)) }
         return data to a
     }

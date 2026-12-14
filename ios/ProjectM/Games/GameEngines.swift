@@ -66,9 +66,9 @@ struct TicTacToe: GameRules {
         cells[i] = turn
         if let l = Self.lines.first(where: { $0.allSatisfy { cells[$0] == turn } }) {
             line = l
-            outcome = GameOutcome(winner: turn, reason: "ثلاثة في خط")
+            outcome = GameOutcome(winner: turn, reason: String(localized: "ثلاثة في خط"))
         } else if !cells.contains(-1) {
-            outcome = GameOutcome(winner: nil, reason: "تعادل")
+            outcome = GameOutcome(winner: nil, reason: String(localized: "تعادل"))
         }
         turn = 1 - turn
         return true
@@ -98,9 +98,9 @@ struct ConnectFour: GameRules {
                 var k = 1
                 while at(r + dr * k * s, c + dc * k * s) == turn { run.append((r + dr * k * s) * Self.cols + c + dc * k * s); k += 1 }
             }
-            if run.count >= 4 { winCells = run; outcome = GameOutcome(winner: turn, reason: "أربعة بصف"); break }
+            if run.count >= 4 { winCells = run; outcome = GameOutcome(winner: turn, reason: String(localized: "أربعة بصف")); break }
         }
-        if outcome == nil, !grid.contains(-1) { outcome = GameOutcome(winner: nil, reason: "تعادل: امتلأت اللوحة") }
+        if outcome == nil, !grid.contains(-1) { outcome = GameOutcome(winner: nil, reason: String(localized: "تعادل: امتلأت اللوحة")) }
         turn = 1 - turn
         return true
     }
@@ -305,13 +305,13 @@ struct Chess: GameRules {
     /// Checkmate, stalemate, and the automatic draws.
     mutating func settle() {
         if legal().isEmpty {
-            outcome = inCheck ? GameOutcome(winner: white ? 1 : 0, reason: "كش مات") : GameOutcome(winner: nil, reason: "تعادل: لا حركات (ستيل ميت)")
+            outcome = inCheck ? GameOutcome(winner: white ? 1 : 0, reason: String(localized: "كش مات")) : GameOutcome(winner: nil, reason: String(localized: "تعادل: لا حركات (ستيل ميت)"))
         } else if halfmove >= 100 {
-            outcome = GameOutcome(winner: nil, reason: "تعادل: قاعدة الخمسين نقلة")
+            outcome = GameOutcome(winner: nil, reason: String(localized: "تعادل: قاعدة الخمسين نقلة"))
         } else if (seen[key] ?? 0) >= 3 {
-            outcome = GameOutcome(winner: nil, reason: "تعادل: تكرار الوضع ثلاث مرات")
+            outcome = GameOutcome(winner: nil, reason: String(localized: "تعادل: تكرار الوضع ثلاث مرات"))
         } else if insufficient {
-            outcome = GameOutcome(winner: nil, reason: "تعادل: قطع لا تكفي للمات")
+            outcome = GameOutcome(winner: nil, reason: String(localized: "تعادل: قطع لا تكفي للمات"))
         }
     }
 

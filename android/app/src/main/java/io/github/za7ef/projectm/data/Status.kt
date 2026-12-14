@@ -4,6 +4,9 @@
 // Stored on this phone only (statuses.json), like iOS: never in the backup.
 package io.github.za7ef.projectm.data
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import io.github.za7ef.projectm.data.SwiftJson.bool
 import io.github.za7ef.projectm.data.SwiftJson.str
 import kotlinx.serialization.json.*
@@ -73,8 +76,8 @@ data class StatusItem(
         }
 
         fun label(s: StatusItem): String = when (s.kind) {
-            StatusKind.image -> "📷 " + (s.text?.take(60) ?: "صورة")
-            StatusKind.video -> "🎥 " + (s.text?.take(60) ?: "فيديو")
+            StatusKind.image -> "📷 " + (s.text?.take(60) ?: L.s(R.string.s0742))
+            StatusKind.video -> "🎥 " + (s.text?.take(60) ?: L.s(R.string.s0786))
             else -> (s.text ?: "").take(80)
         }
     }

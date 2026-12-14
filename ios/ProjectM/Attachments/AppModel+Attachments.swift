@@ -10,7 +10,7 @@ extension AppModel {
 
     /// Adds the message right away (from the local copy), then encrypts, uploads and sends the key inside PM1.
     func sendAttachment(_ plain: Data, _ meta: Attachment, caption: String = "", to peer: String) async {
-        guard plain.count <= Self.maxAttachmentBytes else { lastError = "الملف أكبر من 100 ميجابايت."; return }
+        guard plain.count <= Self.maxAttachmentBytes else { lastError = String(localized: "الملف أكبر من 100 ميجابايت."); return }
         let cid = UUID().uuidString
         var a = meta
         a.size = plain.count

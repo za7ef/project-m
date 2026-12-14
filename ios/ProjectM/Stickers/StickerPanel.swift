@@ -107,10 +107,10 @@ struct StickerPanel: View {
         switch tab {
         case .recent:
             let refs = model.stickerLib.recents
-            if refs.isEmpty { empty("ما أرسلت ملصقات بعد", "clock") }
+            if refs.isEmpty { empty(String(localized: "ما أرسلت ملصقات بعد"), "clock") }
             else { grid(refs, id: \.self) { ref in recentCell(ref) } }
         case .mine:
-            if model.stickerLib.mine.isEmpty { empty("أضف ملصقًا من صورة بزر «+»، أو اضغط مطولًا على ملصق وصلك", "face.smiling") }
+            if model.stickerLib.mine.isEmpty { empty(String(localized: "أضف ملصقًا من صورة بزر «+»، أو اضغط مطولًا على ملصق وصلك"), "face.smiling") }
             else {
                 grid(model.stickerLib.mine, id: \.id) { s in
                     stickerImage(MediaStore.url(s.file))
@@ -132,7 +132,7 @@ struct StickerPanel: View {
                     .glassEffect(.regular, in: .capsule)
                 let q = query.trimmingCharacters(in: .whitespaces).lowercased()
                 let gifs = model.stickerLib.gifs.filter { q.isEmpty || $0.tags.contains { $0.contains(q) } }
-                if gifs.isEmpty { empty(q.isEmpty ? "احفظ GIF من محادثة (ضغط مطوّل) أو أنشئ واحدًا من فيديو" : "لا نتائج", "square.stack") }
+                if gifs.isEmpty { empty(q.isEmpty ? String(localized: "احفظ GIF من محادثة (ضغط مطوّل) أو أنشئ واحدًا من فيديو") : String(localized: "لا نتائج"), "square.stack") }
                 else {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                         ForEach(gifs) { g in
@@ -212,18 +212,18 @@ enum BuiltInStickers {
     struct Word { let text: String; let colors: [Color]; let tilt: Double }
     static let pack = "words"
     static let words: [Word] = [
-        Word(text: "هلا", colors: [.orange, .pink], tilt: -6),
-        Word(text: "تم ✓", colors: [.green, .teal], tilt: 4),
-        Word(text: "شكرًا", colors: [.purple, .blue], tilt: -3),
-        Word(text: "ولا يهمك", colors: [.indigo, .purple], tilt: 5),
-        Word(text: "يا هلا والله", colors: [.yellow, .orange], tilt: -4),
-        Word(text: "أبشر", colors: [.teal, .blue], tilt: 3),
-        Word(text: "صباح الخير", colors: [.yellow, .pink], tilt: -5),
-        Word(text: "مساء النور", colors: [.blue, .indigo], tilt: 4),
-        Word(text: "ههههه", colors: [.pink, .red], tilt: -7),
-        Word(text: "لحظة…", colors: [.gray, .blue], tilt: 2),
-        Word(text: "تصبح على خير", colors: [.indigo, .black], tilt: -3),
-        Word(text: "مبروك", colors: [.red, .orange], tilt: 6),
+        Word(text: String(localized: "هلا"), colors: [.orange, .pink], tilt: -6),
+        Word(text: String(localized: "تم ✓"), colors: [.green, .teal], tilt: 4),
+        Word(text: String(localized: "شكرًا"), colors: [.purple, .blue], tilt: -3),
+        Word(text: String(localized: "ولا يهمك"), colors: [.indigo, .purple], tilt: 5),
+        Word(text: String(localized: "يا هلا والله"), colors: [.yellow, .orange], tilt: -4),
+        Word(text: String(localized: "أبشر"), colors: [.teal, .blue], tilt: 3),
+        Word(text: String(localized: "صباح الخير"), colors: [.yellow, .pink], tilt: -5),
+        Word(text: String(localized: "مساء النور"), colors: [.blue, .indigo], tilt: 4),
+        Word(text: String(localized: "ههههه"), colors: [.pink, .red], tilt: -7),
+        Word(text: String(localized: "لحظة…"), colors: [.gray, .blue], tilt: 2),
+        Word(text: String(localized: "تصبح على خير"), colors: [.indigo, .black], tilt: -3),
+        Word(text: String(localized: "مبروك"), colors: [.red, .orange], tilt: 6),
     ]
 
     static func ref(_ i: Int) -> String { "b:\(pack):\(i)" }
@@ -245,7 +245,7 @@ enum BuiltInStickers {
             .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
             .rotationEffect(.degrees(w.tilt))
             .padding(8)
-            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.layoutDirection, L10n.direction)
     }
 
     /// 512×512 transparent PNG of the sticker.
@@ -376,7 +376,7 @@ struct GifMakerSheet: View {
                 model.saveGif(data: d, tags: GifTools.parseTags(tags))
                 dismiss()
             } catch {
-                model.lastError = "تعذّر إنشاء GIF."
+                model.lastError = String(localized: "تعذّر إنشاء GIF.")
             }
         }
     }
@@ -417,7 +417,7 @@ struct GifTagsSheet: View {
                     Button("حفظ") { model.setGifTags(gif.id, GifTools.parseTags(text)); dismiss() }
                 }
             }
-            .onAppear { text = gif.tags.joined(separator: "، ") }
+            .onAppear { text = gif.tags.joined(separator: String(localized: "، ")) }
         }
         .presentationDetents([.medium])
     }
@@ -448,7 +448,7 @@ private struct PanelPickers: ViewModifier {
             guard let it else { return }
             Task {
                 if let d = try? await it.loadTransferable(type: Data.self), GifTools.isGif(d) { model.saveGif(data: d, tags: []) }
-                else { model.lastError = "الملف المختار ليس GIF." }
+                else { model.lastError = String(localized: "الملف المختار ليس GIF.") }
                 gifItem = nil
             }
         }

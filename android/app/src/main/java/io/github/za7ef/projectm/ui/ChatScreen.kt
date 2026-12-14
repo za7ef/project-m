@@ -6,6 +6,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -131,7 +134,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         scope.launch {
             val items = withContext(Dispatchers.IO) { runCatching { work() }.getOrDefault(emptyList()) }
             preparing = false
-            if (items.isEmpty()) { Toast.makeText(ctx, "تعذّر تجهيز الملف.", Toast.LENGTH_SHORT).show(); return@launch }
+            if (items.isEmpty()) { Toast.makeText(ctx, L.s(R.string.s0538), Toast.LENGTH_SHORT).show(); return@launch }
             for ((data, meta) in items) { core.sendAttachment(data, meta, caption, peer); caption = "" }   // caption on the first item only
         }
     }
@@ -185,7 +188,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                         Row(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Glyph(PMIcon.lock, PM.secondary, Modifier.size(12.dp))
-                            Text(" الرسائل مشفّرة من طرف لطرف", color = PM.secondary, fontSize = 13.sp)
+                            Text(L.s(R.string.s0008), color = PM.secondary, fontSize = 13.sp)
                         }
                     }
                 } else {
@@ -216,12 +219,12 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                             .padding(top = 3.dp, start = 8.dp, end = 8.dp, bottom = 2.dp),
                                         textAlign = TextAlign.End)
                                     // iOS ReadersList popover
-                                    if (showReaders) GlassAlertDialog(onDismissRequest = { showReaders = false }, title = { Text("قرأها") }, text = {
+                                    if (showReaders) GlassAlertDialog(onDismissRequest = { showReaders = false }, title = { Text(L.s(R.string.s0798)) }, text = {
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             r.readers.forEach { u -> Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Avatar(core, u, 26.dp); Text(core.displayName(u), fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp)) } }
                                         }
-                                    }, confirmButton = { TextButton({ showReaders = false }) { Text("تم") } })
+                                    }, confirmButton = { TextButton({ showReaders = false }) { Text(L.s(R.string.s0584)) } })
                                 }
                                 is Row_.Msg -> FlyIn(r.m.id !in seen && r.m.outgoing, reduceMotion, Modifier.animateItem(), onDone = { seen.add(r.m.id) }) { Bubble(core, peer, r.m, r.tail, r.gapAbove,
                                     onOpen = { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, r.m.attachment?.mime ?: "image/jpeg") },
@@ -237,14 +240,14 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
             if (conv?.keyChanged == true) KeyChangedBanner { core.acceptNewKey(peer) }
             editing?.let { e ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("تعديل الرسالة", color = PM.outBubble, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("إلغاء", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.clickable { editing = null; draft = "" })
+                    Text(L.s(R.string.s0507), color = PM.outBubble, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(L.s(R.string.s0152), color = PM.secondary, fontSize = 13.sp, modifier = Modifier.clickable { editing = null; draft = "" })
                 }
                 if (!core.canEdit(e)) LaunchedEffect(e.id) { editing = null }
             }
             if (!canSend) {
                 val g = ChatID.gid(peer)?.let { groups[it] }
-                Text(if (g == null || g.left) "لم تعد عضوًا في هذه المجموعة." else "الإرسال في هذه المجموعة للمشرفين فقط.",
+                Text(if (g == null || g.left) L.s(R.string.s0871) else L.s(R.string.s0253),
                     color = PM.secondary, fontSize = 14.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp))
             } else Column {
@@ -265,7 +268,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 onVoice = { data, meta -> core.sendAttachment(data, meta, "", peer) },
                 onSend = {
                     val e = editing
-                    if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, "انتهت مدة التعديل (30 ثانية).", Toast.LENGTH_SHORT).show(); editing = null }
+                    if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, L.s(R.string.s0448), Toast.LENGTH_SHORT).show(); editing = null }
                     else core.send(draft, peer)
                     draft = ""
                 })
@@ -275,7 +278,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
             }
         }
     }, overlay = {
-        if (searching) ChatSearchBar(query, { query = it; hit = 0 }, if (query.isBlank()) "" else if (matches.isEmpty()) "لا نتائج" else "${hit + 1} من ${matches.size}",
+        if (searching) ChatSearchBar(query, { query = it; hit = 0 }, if (query.isBlank()) "" else if (matches.isEmpty()) L.s(R.string.s0848) else L.s(R.string.s0058, hit + 1, matches.size),
             up = { if (matches.isNotEmpty()) hit = (hit + 1) % matches.size }, down = { if (matches.isNotEmpty()) hit = (hit - 1 + matches.size) % matches.size },
             close = { searching = false; query = "" })
         else ChatHeader(core, peer, connected, groups.hashCode() + lists.hashCode(), back, onInfo = { if (direct) showContact = true else showInfo = true },
@@ -290,17 +293,17 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         onEncryption = { showContact = false; showSafety = true }, onReset = { showContact = false; confirmResetGlobal.value = true },
         onCleared = { showContact = false })
     if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })
-    if (showCamera) CameraCapture("إرسال", onDismiss = { showCamera = false }) { m, cap ->
+    if (showCamera) CameraCapture(L.s(R.string.s0112), onDismiss = { showCamera = false }) { m, cap ->
         val original = sendOriginal
         when (m) {
             is CapturedMedia.Photo -> scope.launch {
                 val item = withContext(Dispatchers.IO) { MediaPrep.image(m.data, original) }
-                if (item == null) Toast.makeText(ctx, "تعذّر تجهيز الملف.", Toast.LENGTH_SHORT).show() else core.sendAttachment(item.first, item.second, cap, peer)
+                if (item == null) Toast.makeText(ctx, L.s(R.string.s0538), Toast.LENGTH_SHORT).show() else core.sendAttachment(item.first, item.second, cap, peer)
             }
             is CapturedMedia.Video -> scope.launch {
                 val item = withContext(Dispatchers.IO) { MediaPrep.video(ctx, contentUri(ctx, m.file)) }
                 m.file.delete()
-                if (item == null) Toast.makeText(ctx, "تعذّر تجهيز الملف.", Toast.LENGTH_SHORT).show() else core.sendAttachment(item.first, item.second.copy(mime = "video/mp4"), cap, peer)
+                if (item == null) Toast.makeText(ctx, L.s(R.string.s0538), Toast.LENGTH_SHORT).show() else core.sendAttachment(item.first, item.second.copy(mime = "video/mp4"), cap, peer)
             }
         }
     }
@@ -313,31 +316,31 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var confirmReset by confirmResetGlobal
     var confirmDeleteChat by remember { mutableStateOf(false) }
     if (confirmReset) GlassAlertDialog(onDismissRequest = { confirmReset = false },
-        title = { Text("إعادة ضبط التشفير؟") },
-        text = { Text("يبدأ جلسة تشفير جديدة مع ${core.displayName(peer)} بمفتاحه الحالي من الخادم. استخدمه إذا تعذّر فك الرسائل أو اختلف رقم الأمان بين الجهازين.", color = PM.secondary) },
-        confirmButton = { TextButton({ confirmReset = false; core.resetEncryption(peer) }) { Text("إعادة الضبط") } },
-        dismissButton = { TextButton({ confirmReset = false }) { Text("إلغاء") } })
+        title = { Text(L.s(R.string.s0147)) },
+        text = { Text(L.s(R.string.s1046, core.displayName(peer)), color = PM.secondary) },
+        confirmButton = { TextButton({ confirmReset = false; core.resetEncryption(peer) }) { Text(L.s(R.string.s0144)) } },
+        dismissButton = { TextButton({ confirmReset = false }) { Text(L.s(R.string.s0152)) } })
     if (confirmDeleteChat) GlassAlertDialog(onDismissRequest = { confirmDeleteChat = false },
-        title = { Text("حذف المحادثة؟") },
-        text = { Text("تُحذف الرسائل والوسائط من هذا الجهاز، وتبدأ جلسة تشفير جديدة مع الرسالة التالية.", color = PM.secondary) },
-        confirmButton = { TextButton({ confirmDeleteChat = false; core.deleteChat(peer); back() }) { Text("حذف", color = PM.danger) } },
-        dismissButton = { TextButton({ confirmDeleteChat = false }) { Text("إلغاء") } })
+        title = { Text(L.s(R.string.s0663)) },
+        text = { Text(L.s(R.string.s0612), color = PM.secondary) },
+        confirmButton = { TextButton({ confirmDeleteChat = false; core.deleteChat(peer); back() }) { Text(L.s(R.string.s0653), color = PM.danger) } },
+        dismissButton = { TextButton({ confirmDeleteChat = false }) { Text(L.s(R.string.s0152)) } })
     if (showSafety) {
         val n = core.safetyNumber(peer)
-        GlassAlertDialog(onDismissRequest = { showSafety = false }, confirmButton = { TextButton({ showSafety = false }) { Text("تم") } },
+        GlassAlertDialog(onDismissRequest = { showSafety = false }, confirmButton = { TextButton({ showSafety = false }) { Text(L.s(R.string.s0584)) } },
             dismissButton = {
                 // 1.7: contact actions (iOS contact info): reset encryption, delete chat
                 Row {
-                    TextButton({ showSafety = false; confirmReset = true }) { Text("إعادة ضبط التشفير") }
-                    TextButton({ showSafety = false; confirmDeleteChat = true }) { Text("حذف المحادثة", color = PM.danger) }
+                    TextButton({ showSafety = false; confirmReset = true }) { Text(L.s(R.string.s0146)) }
+                    TextButton({ showSafety = false; confirmDeleteChat = true }) { Text(L.s(R.string.s0662), color = PM.danger) }
                 }
             },
-            title = { Text("رقم الأمان") },
+            title = { Text(L.s(R.string.s0717)) },
             text = {
                 Column {
-                    Text(n?.chunked(5)?.chunked(4)?.joinToString("\n") { it.joinToString("  ") } ?: "يظهر بعد أول رسالة متبادلة.",
+                    Text(n?.chunked(5)?.chunked(4)?.joinToString("\n") { it.joinToString("  ") } ?: L.s(R.string.s1062),
                         fontSize = 18.sp, style = TextStyle(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth())
-                    Text("قارن هذا الرقم مع جهاز @$peer وجهًا لوجه. إذا تطابق فالمحادثة آمنة من أي وسيط.", color = PM.secondary,
+                    Text(L.s(R.string.s0791, peer), color = PM.secondary,
                         fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
                 }
             })
@@ -351,7 +354,7 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("
         0f to PM.chatTop, 0.55f to PM.chatTop.copy(alpha = 0.8f), 1f to PM.chatTop.copy(alpha = 0f)))) {
         // 1.8: iOS nav bar: every item 44 high (back circle, name capsule, call capsule), 8 apart, never touching
         Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassCircleButton(PMIcon.chevronBack, "رجوع", onClick = back)
+            GlassCircleButton(PMIcon.chevronBack, L.s(R.string.s0702), onClick = back)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Row(Modifier.height(44.dp).glass(RoundedCornerShape(50))
@@ -363,7 +366,7 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("
                         val typing by core.typing.collectAsStateWithLifecycle()
                         val presence by core.presence.collectAsStateWithLifecycle()
                         // 1.8 (iOS 2.8): «يكتب…» first, then last seen / online; groups keep the member count
-                        val sub = if (!connected) "جارٍ الاتصال…" else core.typingText(peer, typing).ifEmpty {
+                        val sub = if (!connected) L.s(R.string.s0634) else core.typingText(peer, typing).ifEmpty {
                             if (ChatID.isDirect(peer)) core.presenceText(peer).also { presence.size } else core.chatSubtitle(peer) }
                         if (sub.isNotEmpty()) Text(sub, fontSize = 11.sp, color = PM.secondary, maxLines = 1,
                             style = TextStyle(textDirection = TextDirection.Content))
@@ -372,7 +375,7 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("
             }
             Spacer(Modifier.width(8.dp))
             if (ChatID.isDirect(peer) && core.isContact(peer)) {
-                GlassCapsule(Triple<PMIcon, String, () -> Unit>(PMIcon.video, "مكالمة فيديو") { onCall(true) }, Triple<PMIcon, String, () -> Unit>(PMIcon.phone, "اتصال صوتي") { onCall(false) })
+                GlassCapsule(Triple<PMIcon, String, () -> Unit>(PMIcon.video, L.s(R.string.s0979)) { onCall(true) }, Triple<PMIcon, String, () -> Unit>(PMIcon.phone, L.s(R.string.s0178)) { onCall(false) })
             } else Spacer(Modifier.width(44.dp))   // keeps the name centred
         }
     }
@@ -425,11 +428,11 @@ private fun dayKey(ms: Long): Int { val c = Calendar.getInstance().apply { timeI
 private fun dayLabel(ms: Long): String {
     val today = dayKey(System.currentTimeMillis())
     val yesterday = dayKey(System.currentTimeMillis() - 86_400_000L)
-    val time = SimpleDateFormat("h:mm a", Locale("ar")).format(Date(ms))
+    val time = SimpleDateFormat("h:mm a", io.github.za7ef.projectm.core.L.arLocale()).format(Date(ms))
     return when (dayKey(ms)) {
-        today -> "اليوم $time"
-        yesterday -> "أمس $time"
-        else -> SimpleDateFormat("EEEE d MMMM", Locale("ar")).format(Date(ms)) + " " + time
+        today -> L.s(R.string.s0441, time)
+        yesterday -> L.s(R.string.s0098, time)
+        else -> SimpleDateFormat("EEEE d MMMM", io.github.za7ef.projectm.core.L.arLocale()).format(Date(ms)) + " " + time
     }
 }
 
@@ -452,15 +455,15 @@ private fun buildRows(messages: List<ChatMessage>, isList: Boolean = false): Lis
 }
 
 private fun receipt(m: ChatMessage, isList: Boolean): Row_.Receipt? = when (m.status) {
-    ChatStatus.sending, ChatStatus.queued -> Row_.Receipt("🕓 جارٍ الإرسال…", false)
+    ChatStatus.sending, ChatStatus.queued -> Row_.Receipt(L.s(R.string.s1108), false)
     // groups and lists: who read it (pairwise receipts); lists also say how many it reached
     ChatStatus.sent -> when {
-        m.readBy.isNotEmpty() -> Row_.Receipt("قرأها ${m.readBy.size}", false, m.readBy.toList())
-        isList && m.sentTo != null -> Row_.Receipt("أُرسلت إلى ${m.sentTo}", false)
-        else -> Row_.Receipt("تم الإرسال", false)
+        m.readBy.isNotEmpty() -> Row_.Receipt(L.s(R.string.s0799, m.readBy.size), false, m.readBy.toList())
+        isList && m.sentTo != null -> Row_.Receipt(L.s(R.string.s0103, m.sentTo), false)
+        else -> Row_.Receipt(L.s(R.string.s0588), false)
     }
-    ChatStatus.read -> Row_.Receipt("تمت القراءة", false)
-    ChatStatus.failed -> Row_.Receipt("لم يتم الإرسال — اضغط مطولًا لإعادة المحاولة", true)
+    ChatStatus.read -> Row_.Receipt(L.s(R.string.s0609), false)
+    ChatStatus.failed -> Row_.Receipt(L.s(R.string.s0872), true)
     ChatStatus.received -> null
 }
 
@@ -501,8 +504,8 @@ private class BubbleShape(val tail: Boolean, val tailOnRight: Boolean) : Shape {
 private fun KeyChangedBanner(accept: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2414)), modifier = Modifier.fillMaxWidth().padding(10.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text("⚠︎ تغيّر مفتاح الأمان لهذه الجهة. قد يكون ذلك بسبب جهاز جديد. تحقّق من رقم الأمان قبل المتابعة.", fontSize = 13.sp)
-            TextButton(accept) { Text("قبول المفتاح الجديد") }
+            Text(L.s(R.string.s1095), fontSize = 13.sp)
+            TextButton(accept) { Text(L.s(R.string.s0795)) }
         }
     }
 }
@@ -558,32 +561,32 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         .background(ink.copy(alpha = 0.12f)).height(IntrinsicSize.Min).padding(6.dp)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.8f)))
                         Column(Modifier.padding(start = 6.dp)) {
-                            Text("رد على تحديث", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ink)
+                            Text(L.s(R.string.s0705), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ink)
                             Text(m.statusRef, fontSize = 12.sp, color = ink, maxLines = 2)
                         }
                     }
                     val body = when {
-                        m.deleted == true -> "🚫 تم حذف هذه الرسالة"
-                        m.hasGame -> "🎮 لعبة (تُفتح في إصدار قادم)"
+                        m.deleted == true -> L.s(R.string.s1109)
+                        m.hasGame -> L.s(R.string.s1104)
                         else -> m.text
                     }
                     Text(body, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = if (m.deleted == true) PM.secondary else ink,
                         style = TextStyle(textDirection = TextDirection.Content))
-                    if (m.edited == true || core.isStarred(m)) Text((if (core.isStarred(m)) "★ " else "") + (if (m.edited == true) "مُعدّلة" else ""),
+                    if (m.edited == true || core.isStarred(m)) Text((if (core.isStarred(m)) "★ " else "") + (if (m.edited == true) L.s(R.string.s1006) else ""),
                         fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
                 }
             }
             val file = core.localFile(m)
             GlassMenu(menu, { menu = false }, alignLeft = m.outgoing, preferAbove = false, items = buildList {
-                add(GlassMenuItem(if (core.isStarred(m)) "إلغاء التمييز" else "تمييز بنجمة", PMIcon.star) { core.toggleStar(peer, m.id) })
-                if (m.text.isNotEmpty()) add(GlassMenuItem("نسخ", PMIcon.doc) { onCopy() })
+                add(GlassMenuItem(if (core.isStarred(m)) L.s(R.string.s0155) else L.s(R.string.s0610), PMIcon.star) { core.toggleStar(peer, m.id) })
+                if (m.text.isNotEmpty()) add(GlassMenuItem(L.s(R.string.s1009), PMIcon.doc) { onCopy() })
                 val export = core.canExport(peer)   // 1.8: restricted chat: no share / save on either side
-                if (file != null && export) add(GlassMenuItem("مشاركة", PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
-                if (file != null && export && m.attachment?.kind == AttachmentKind.sticker) add(GlassMenuItem("إضافة إلى ملصقاتي", PMIcon.sticker) { core.stickers.addMine(file.readBytes()) })
-                if (file != null && export && m.attachment?.kind == AttachmentKind.gif) add(GlassMenuItem("حفظ GIF", PMIcon.download) { core.stickers.saveGif(file.readBytes(), m.attachment!!) })
-                if (core.canEdit(m)) add(GlassMenuItem("تعديل", PMIcon.compose) { onEdit() })
-                if (m.outgoing && m.status == ChatStatus.failed) add(GlassMenuItem("إعادة الإرسال", PMIcon.send) { core.retry(m.id, peer) })
-                add(GlassMenuItem("حذف", PMIcon.trash, danger = true) { confirmDelete = true })
+                if (file != null && export) add(GlassMenuItem(L.s(R.string.s0942), PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
+                if (file != null && export && m.attachment?.kind == AttachmentKind.sticker) add(GlassMenuItem(L.s(R.string.s0137), PMIcon.sticker) { core.stickers.addMine(file.readBytes()) })
+                if (file != null && export && m.attachment?.kind == AttachmentKind.gif) add(GlassMenuItem(L.s(R.string.s0679), PMIcon.download) { core.stickers.saveGif(file.readBytes(), m.attachment!!) })
+                if (core.canEdit(m)) add(GlassMenuItem(L.s(R.string.s0506), PMIcon.compose) { onEdit() })
+                if (m.outgoing && m.status == ChatStatus.failed) add(GlassMenuItem(L.s(R.string.s0142), PMIcon.send) { core.retry(m.id, peer) })
+                add(GlassMenuItem(L.s(R.string.s0653), PMIcon.trash, danger = true) { confirmDelete = true })
             }, header = {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -593,7 +596,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                                 .combinedClickable(onClick = { core.react(if (m.reaction == e) null else e, m.id, peer); menu = false }).padding(6.dp))
                         }
                     }
-                    Text(SimpleDateFormat("h:mm a · d/M/yyyy", Locale("ar")).format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
+                    Text(SimpleDateFormat("h:mm a · d/M/yyyy", io.github.za7ef.projectm.core.L.arLocale()).format(Date(m.date)), color = PM.secondary, fontSize = 12.sp,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 }
             })
@@ -605,13 +608,13 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     }
     if (confirmDelete) {
         GlassAlertDialog(onDismissRequest = { confirmDelete = false },
-            title = { Text("حذف الرسالة؟") },
-            text = if (m.outgoing && !core.canDeleteForEveryone(m, peer) && m.deleted != true) ({ Text("الحذف لدى الجميع متاح خلال 48 ساعة من الإرسال.") }) else null,
+            title = { Text(L.s(R.string.s0659)) },
+            text = if (m.outgoing && !core.canDeleteForEveryone(m, peer) && m.deleted != true) ({ Text(L.s(R.string.s0310)) }) else null,
             confirmButton = {
                 Column {
-                    if (core.canDeleteForEveryone(m, peer)) TextButton({ core.deleteForEveryone(m.id, peer); confirmDelete = false }) { Text("حذف لدى الجميع", color = PM.danger) }
-                    TextButton({ core.deleteForMe(m.id, peer); confirmDelete = false }) { Text("حذف لدي", color = PM.danger) }
-                    TextButton({ confirmDelete = false }) { Text("إلغاء") }
+                    if (core.canDeleteForEveryone(m, peer)) TextButton({ core.deleteForEveryone(m.id, peer); confirmDelete = false }) { Text(L.s(R.string.s0666), color = PM.danger) }
+                    TextButton({ core.deleteForMe(m.id, peer); confirmDelete = false }) { Text(L.s(R.string.s0667), color = PM.danger) }
+                    TextButton({ confirmDelete = false }) { Text(L.s(R.string.s0152)) }
                 }
             })
     }
@@ -649,12 +652,12 @@ private fun ChatSearchBar(q: String, set: (String) -> Unit, count: String, up: (
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(q, set, singleLine = true, textStyle = TextStyle(color = PM.text, fontSize = 17.sp, textDirection = TextDirection.Content),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.accent), modifier = Modifier.weight(1f).focusRequester(focus),
-                    decorationBox = { inner -> Box { if (q.isEmpty()) Text("بحث", color = PM.tertiary, fontSize = 17.sp); inner() } })
+                    decorationBox = { inner -> Box { if (q.isEmpty()) Text(L.s(R.string.s0459), color = PM.tertiary, fontSize = 17.sp); inner() } })
                 if (count.isNotEmpty()) Text(count, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
                 Glyph(PMIcon.chevronUp, PM.accent, Modifier.size(28.dp).clip(CircleShape).clickable(onClick = up).padding(5.dp))
                 Glyph(PMIcon.chevronDown, PM.accent, Modifier.size(28.dp).clip(CircleShape).clickable(onClick = down).padding(5.dp))
             }
-            Text("إلغاء", color = PM.accent, fontSize = 17.sp, modifier = Modifier.padding(start = 12.dp).clickable(onClick = close))
+            Text(L.s(R.string.s0152), color = PM.accent, fontSize = 17.sp, modifier = Modifier.padding(start = 12.dp).clickable(onClick = close))
         }
     }
 }

@@ -65,7 +65,9 @@ fun Glyph(icon: PMIcon, color: Color, modifier: Modifier = Modifier) {
     val pathCache = remember(icon) { icon }
     Canvas(modifier) {
         val k = size.minDimension / 24f
-        scale(k, k, pivot = Offset.Zero) { drawGlyph(pathCache, color) }
+        // 1.9: the chevrons are drawn for right-to-left; mirror them in left-to-right languages
+        val flip = !io.github.za7ef.projectm.core.L.rtl && (icon == PMIcon.chevronBack || icon == PMIcon.chevronSmall)
+        scale(if (flip) -1f else 1f, 1f) { scale(k, k, pivot = Offset.Zero) { drawGlyph(pathCache, color) } }
     }
 }
 

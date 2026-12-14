@@ -21,6 +21,7 @@ object AppLockState {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(io.github.za7ef.projectm.core.L.wrap(base))
     override fun onStop() { super.onStop(); AppLockState.leftAt = System.currentTimeMillis() }
     override fun onStart() {
         super.onStart()

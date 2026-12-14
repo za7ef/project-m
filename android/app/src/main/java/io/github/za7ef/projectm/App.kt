@@ -13,6 +13,7 @@ class App : Application() {
         super.onCreate()
         io.github.za7ef.projectm.core.DeviceProfile.warmUp(this)   // 1.8: silent background capability check
         instance = this
+        io.github.za7ef.projectm.core.L.load(this)   // 1.9: app language before any text
         io.github.za7ef.projectm.ui.Appearance.load(this)   // 1.8.2: «المظهر» before the first frame
         core = Core(this)
         MessagingService.createChannels(this)

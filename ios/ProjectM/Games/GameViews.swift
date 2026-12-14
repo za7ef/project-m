@@ -37,8 +37,8 @@ struct GamePickerSheet: View {
                     }
                 } footer: {
                     Text(ChatID.gid(chat) == nil
-                         ? "تُرسَل دعوة في المحادثة، وتبدأ اللعبة عند قبولها. كل حركة مشفّرة من طرف لطرف."
-                         : "تُرسَل دعوة للمجموعة، وأول عضو يقبلها يلعب معك، ويتابع الباقون. كل حركة مشفّرة من طرف لطرف.")
+                         ? String(localized: "تُرسَل دعوة في المحادثة، وتبدأ اللعبة عند قبولها. كل حركة مشفّرة من طرف لطرف.")
+                         : String(localized: "تُرسَل دعوة للمجموعة، وأول عضو يقبلها يلعب معك، ويتابع الباقون. كل حركة مشفّرة من طرف لطرف."))
                 }
             }
             .navigationTitle("ألعاب")
@@ -73,7 +73,7 @@ struct GameCard: View {
         let s = session
         switch s.phase {
         case .invited:
-            if s.inviter == me { return s.invitee.map { "بانتظار \(name($0))…" } ?? "بانتظار من يقبل…" }
+            if s.inviter == me { return s.invitee.map { "بانتظار \(name($0))…" } ?? String(localized: "بانتظار من يقبل…") }
             return s.invitee == nil || s.invitee == me ? "\(name(s.inviter)) يدعوك للعب" : "دعوة لـ \(name(s.invitee!))"
         case .starting: return "جارٍ البدء…"
         case .declined: return s.inviter == me ? "رُفضت الدعوة" : "رفضت الدعوة"
@@ -82,9 +82,9 @@ struct GameCard: View {
             guard let g = Rules.replay(s.kind, s.moves), g.turn < s.players.count else { return "" }
             let p = s.players[g.turn]
             if s.index(of: me) == nil { return "\(name(s.players[0])) ضد \(name(s.players[1]))" }
-            return p == me ? "دورك" : "دور \(name(p))"
+            return p == me ? String(localized: "دورك") : "دور \(name(p))"
         case .finished:
-            return s.resultText(me: me, name: name) ?? "انتهت"
+            return s.resultText(me: me, name: name) ?? String(localized: "انتهت")
         }
     }
 
@@ -120,7 +120,7 @@ struct GameCard: View {
             Button("إلغاء الدعوة") { model.cancelGame(s.id, in: chat) }
                 .buttonStyle(.glass).font(Theme.plex("Medium", 14))
         } else if s.phase == .active || s.phase == .finished {
-            Button(s.phase == .active ? (s.index(of: me) != nil ? "افتح اللعبة" : "تابع") : "عرض") {
+            Button(s.phase == .active ? (s.index(of: me) != nil ? String(localized: "افتح اللعبة") : String(localized: "تابع")) : String(localized: "عرض")) {
                 model.openGame = GameRef(id: s.id, chat: chat)
             }
             .buttonStyle(.glassProminent).font(Theme.plex("Medium", 14))
@@ -189,7 +189,7 @@ struct GameScreen: View {
     @ViewBuilder func footer(_ s: GameSession) -> some View {
         if s.phase == .finished {
             VStack(spacing: 12) {
-                Text(s.resultText(me: model.me, name: { model.displayName($0) }) ?? "انتهت")
+                Text(s.resultText(me: model.me, name: { model.displayName($0) }) ?? String(localized: "انتهت"))
                     .font(Theme.plex("SemiBold", 18))
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .glassEffect(.regular, in: .capsule)
@@ -224,7 +224,7 @@ struct PlayersBar: View {
     func chip(index: Int, user: String, active: Bool) -> some View {
         HStack(spacing: 8) {
             GameMark(kind: session.kind, player: index).frame(width: 22, height: 22)
-            Text(user == model.me ? "أنت" : model.displayName(user))
+            Text(user == model.me ? String(localized: "أنت") : model.displayName(user))
                 .font(Theme.plex(active ? "SemiBold" : "Regular", 15)).lineLimit(1)
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -351,7 +351,7 @@ struct ChessBoardView: View {
             if g.outcome == nil && g.inCheck {
                 Text("كش").font(Theme.plex("SemiBold", 15)).padding(.horizontal, 14).padding(.vertical, 6)
                     .glassEffect(.regular.tint(.red.opacity(0.5)), in: .capsule)
-                    .environment(\.layoutDirection, .rightToLeft)
+                    .environment(\.layoutDirection, L10n.direction)
                     .offset(y: 40)
             }
         }

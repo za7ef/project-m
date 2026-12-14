@@ -4,12 +4,14 @@
 // Wire and storage shapes match iOS exactly (PROTOCOL.md §Games), so Android ↔ iOS games work both ways.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import kotlinx.serialization.json.*
 
 enum class GameKind(val title: String, val subtitle: String) {
-    ttt("إكس أو", "ثلاثة في خط على لوحة ٣×٣"),
-    connect4("أربعة بصف", "أسقط القطع وصفّ أربعًا"),
-    chess("شطرنج", "القواعد كاملة: التبييت والأخذ بالتجاوز والترقية");
+    ttt(L.s(R.string.s0151), L.s(R.string.s0632)),
+    connect4(L.s(R.string.s0083), L.s(R.string.s0086)),
+    chess(L.s(R.string.s0738), L.s(R.string.s0356));
     companion object { fun of(s: String?) = entries.firstOrNull { it.name == s } }
 }
 
@@ -29,12 +31,12 @@ data class GameSession(
     fun index(u: String?): Int? = players.indexOf(u).takeIf { it >= 0 }
 
     fun resultText(me: String, name: (String) -> String): String? {
-        resigned?.let { return if (it == me) "انسحبت" else "${name(it)} انسحب" }
+        resigned?.let { return if (it == me) L.s(R.string.s0450) else L.s(R.string.s0047, name(it)) }
         if (phase != GamePhase.finished && phase != GamePhase.active) return null
         val o = Rules.replay(kind, moves)?.outcome ?: return null
         val w = o.winner
         if (w == null || w >= players.size) return o.reason
-        return (if (players[w] == me) "فزت" else "${name(players[w])} فاز") + " · " + o.reason
+        return (if (players[w] == me) L.s(R.string.s0782) else L.s(R.string.s0053, name(players[w]))) + " · " + o.reason
     }
 
     /** Swift Codable shape (enum raw values, optionals omitted). */
@@ -90,8 +92,8 @@ class TicTacToe : GameRules {
         if (outcome != null || i !in 0..8 || cells[i] != -1) return false
         cells[i] = turn
         val l = lines.firstOrNull { ln -> ln.all { cells[it] == turn } }
-        if (l != null) { line = l; outcome = GameOutcome(turn, "ثلاثة في خط") }
-        else if (-1 !in cells) outcome = GameOutcome(null, "تعادل")
+        if (l != null) { line = l; outcome = GameOutcome(turn, L.s(R.string.s0631)) }
+        else if (-1 !in cells) outcome = GameOutcome(null, L.s(R.string.s0499))
         turn = 1 - turn
         return true
     }
@@ -121,9 +123,9 @@ class ConnectFour : GameRules {
                 var k = 1
                 while (at(r + dr * k * s, c + dc * k * s) == turn) { run.add((r + dr * k * s) * COLS + c + dc * k * s); k++ }
             }
-            if (run.size >= 4) { winCells = run; outcome = GameOutcome(turn, "أربعة بصف"); break }
+            if (run.size >= 4) { winCells = run; outcome = GameOutcome(turn, L.s(R.string.s0083)); break }
         }
-        if (outcome == null && -1 !in grid) outcome = GameOutcome(null, "تعادل: امتلأت اللوحة")
+        if (outcome == null && -1 !in grid) outcome = GameOutcome(null, L.s(R.string.s0500))
         turn = 1 - turn
         return true
     }
@@ -270,10 +272,10 @@ class Chess private constructor(
 
     private fun settle() {
         outcome = when {
-            legal().isEmpty() -> if (inCheck) GameOutcome(if (white) 1 else 0, "كش مات") else GameOutcome(null, "تعادل: لا حركات (ستيل ميت)")
-            halfmove >= 100 -> GameOutcome(null, "تعادل: قاعدة الخمسين نقلة")
-            (seen[key] ?: 0) >= 3 -> GameOutcome(null, "تعادل: تكرار الوضع ثلاث مرات")
-            insufficient -> GameOutcome(null, "تعادل: قطع لا تكفي للمات")
+            legal().isEmpty() -> if (inCheck) GameOutcome(if (white) 1 else 0, L.s(R.string.s0817)) else GameOutcome(null, L.s(R.string.s0504))
+            halfmove >= 100 -> GameOutcome(null, L.s(R.string.s0502))
+            (seen[key] ?: 0) >= 3 -> GameOutcome(null, L.s(R.string.s0501))
+            insufficient -> GameOutcome(null, L.s(R.string.s0503))
             else -> null
         }
     }

@@ -68,10 +68,10 @@ struct TypingBubble: View {
             }
             Spacer(minLength: 60)
         }
-        .environment(\.layoutDirection, .rightToLeft)   // received side, like the bubbles
+        .environment(\.layoutDirection, L10n.direction)   // received side, like the bubbles
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(group ? model.typingNames(chat) : "يكتب")
+        .accessibilityLabel(group ? model.typingNames(chat) : String(localized: "يكتب"))
     }
 }
 
@@ -264,7 +264,7 @@ struct MemberPicker: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "بحث")
+        .searchable(text: $search, prompt: String(localized: "بحث"))
         .overlay {
             if model.contacts.contacts.isEmpty {
                 ContentUnavailableView("لا توجد جهات اتصال", systemImage: "person.2",
@@ -299,7 +299,7 @@ struct NewGroupView: View {
                     Form {
                         // avatar alone in a clear section, so the name cell gets its own fully rounded card
                         Section {
-                            HStack { Spacer(); PhotoField(photo: $photo, name: name.isEmpty ? "م" : name); Spacer() }
+                            HStack { Spacer(); PhotoField(photo: $photo, name: name.isEmpty ? String(localized: "م") : name); Spacer() }
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
@@ -313,11 +313,11 @@ struct NewGroupView: View {
                     }
                 }
             }
-            .navigationTitle(step == 0 ? "مجموعة جديدة" : "تفاصيل المجموعة")
+            .navigationTitle(step == 0 ? String(localized: "مجموعة جديدة") : String(localized: "تفاصيل المجموعة"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(step == 0 ? "إلغاء" : "رجوع") { if step == 0 { dismiss() } else { step = 0 } }
+                    Button(step == 0 ? String(localized: "إلغاء") : String(localized: "رجوع")) { if step == 0 { dismiss() } else { step = 0 } }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if step == 0 {
@@ -362,12 +362,12 @@ struct NewListView: View {
                     .padding(.horizontal).padding(.vertical, 6)
                 MemberPicker(selected: $selected, limit: BroadcastList.maxMembers)
             }
-            .navigationTitle(editing == nil ? "رسالة جماعية جديدة" : "تعديل القائمة")
+            .navigationTitle(editing == nil ? String(localized: "رسالة جماعية جديدة") : String(localized: "تعديل القائمة"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(editing == nil ? "إنشاء" : "حفظ") { save() }
+                    Button(editing == nil ? String(localized: "إنشاء") : String(localized: "حفظ")) { save() }
                         .disabled(selected.isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -458,7 +458,7 @@ struct GroupInfoView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("تم") { dismiss() } }
                 if amAdmin && !(group?.left ?? true) {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(editing ? "حفظ" : "تعديل") { editing ? save() : startEdit() }
+                        Button(editing ? String(localized: "حفظ") : String(localized: "تعديل")) { editing ? save() : startEdit() }
                     }
                 }
             }
@@ -517,7 +517,7 @@ struct GroupInfoView: View {
         HStack(spacing: 12) {
             PeerAvatar(peer: m.username, size: 38)
             VStack(alignment: .leading, spacing: 1) {
-                Text(m.username == model.me ? "أنت" : model.displayName(m.username)).font(Theme.plex("SemiBold", 15))
+                Text(m.username == model.me ? String(localized: "أنت") : model.displayName(m.username)).font(Theme.plex("SemiBold", 15))
                 Text("@" + m.username).font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
             }
             Spacer()
@@ -528,7 +528,7 @@ struct GroupInfoView: View {
         }
         .contextMenu {
             if amAdmin && m.username != model.me && !(group?.left ?? true) {
-                Button(m.admin ? "إلغاء الإشراف" : "تعيين مشرفًا", systemImage: "star") { Task { await model.setAdmin(gid, m.username, !m.admin) } }
+                Button(m.admin ? String(localized: "إلغاء الإشراف") : String(localized: "تعيين مشرفًا"), systemImage: "star") { Task { await model.setAdmin(gid, m.username, !m.admin) } }
                 Button("إزالة من المجموعة", systemImage: "person.badge.minus", role: .destructive) { Task { await model.removeMember(gid, m.username) } }
             }
         }

@@ -2,6 +2,9 @@
 // 1.8: app lock with fingerprint/face or the device PIN (platform BiometricPrompt, no extra library). Same as iOS Face ID lock.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -39,14 +42,14 @@ object AppLock {
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
     val ctx = LocalContext.current
-    fun ask() = AppLock.authenticate(ctx, "فتح Project M") { if (it) onUnlock() }
+    fun ask() = AppLock.authenticate(ctx, L.s(R.string.s0778)) { if (it) onUnlock() }
     LaunchedEffect(Unit) { ask() }
     Box(Modifier.fillMaxSize().background(PM.bg).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Glyph(PMIcon.lock, PM.accent, Modifier.size(54.dp))
-            Text("Project M مقفل", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp))
-            Text("افتح القفل للمتابعة", color = PM.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-            Text("فتح", color = androidx.compose.ui.graphics.Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            Text(L.s(R.string.s0032), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp))
+            Text(L.s(R.string.s0233), color = PM.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+            Text(L.s(R.string.s0777), color = androidx.compose.ui.graphics.Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 28.dp).clip(RoundedCornerShape(50)).background(PM.accent).clickable { ask() }.padding(horizontal = 44.dp, vertical = 13.dp))
         }
     }

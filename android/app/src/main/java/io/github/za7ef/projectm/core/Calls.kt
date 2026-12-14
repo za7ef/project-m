@@ -3,6 +3,8 @@
 // session, so the server only sees encrypted messages. Media goes through the UDP relay, sealed with a per-call key.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.Ringtone
@@ -21,7 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.*
 
 enum class CallOutcome(val label: String) {
-    completed("مكالمة"), missed("فائتة"), declined("مرفوضة"), busy("مشغول"), noAnswer("لم يُرَد"), cancelled("ملغاة"), failed("تعذّر الاتصال")
+    completed(L.s(R.string.s0972)), missed(L.s(R.string.s0775)), declined(L.s(R.string.s0929)), busy(L.s(R.string.s0947)), noAnswer(L.s(R.string.s0879)), cancelled(L.s(R.string.s0993)), failed(L.s(R.string.s0516))
 }
 
 /** iOS CallRecord (Swift Codable: every non-optional key is written). */
@@ -106,8 +108,8 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     // MARK: outgoing
 
     fun start(peer: String, video: Boolean = false): String? {
-        if (cur != null) return "هناك مكالمة جارية."
-        if (!isContact(peer)) return "المكالمات لجهات الاتصال فقط."
+        if (cur != null) return L.s(R.string.s1029)
+        if (!isContact(peer)) return L.s(R.string.s0405)
         val c = Active(Prim.random(16), peer, true, Prim.random(32))
         cur = c
         // video calls start on the loudspeaker, like FaceTime
@@ -119,10 +121,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 signal(c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", if (video) "video" else "audio") })
                 if (video) startCamera()      // our preview shows while it rings; frames flow once media connects
             } catch (e: Exception) {
-                finish(CallOutcome.failed, (e as? ApiException)?.arabic ?: "تعذّر بدء المكالمة"); return@launch
+                finish(CallOutcome.failed, (e as? ApiException)?.arabic ?: L.s(R.string.s0531)); return@launch
             }
             arm(RING_TIMEOUT_MS) {
-                if (cur === c && state.value?.phase == CallPhase.calling) { signal(c, "cancel"); finish(CallOutcome.noAnswer, "لم يُرَد") }
+                if (cur === c && state.value?.phase == CallPhase.calling) { signal(c, "cancel"); finish(CallOutcome.noAnswer, L.s(R.string.s0879)) }
             }
         }
         return null
@@ -146,7 +148,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             onState = { on -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(sharing = on) } } }
             onCamera = { on -> scope.launch(Dispatchers.Main) { if (cur === c) { update { it.copy(cameraOn = on) }; serviceControl?.invoke(true) } } }
             // 1.8: show the real reason instead of a silent stop
-            onCameraFailed = { why -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(error = "تعذّر تشغيل الكاميرا ($why).") } } }
+            onCameraFailed = { why -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(error = L.s(R.string.s0543, why)) } } }
         }
         rx = receiver; tx = sender
         r.onPacket = onPacket@{ kind, _, data ->
@@ -205,7 +207,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 ring(true)
                 ringNotifier?.invoke(peer)
                 scope.launch { signal(a, "ringing") }
-                arm(RING_TIMEOUT_MS) { if (cur === a && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, "مكالمة فائتة") }
+                arm(RING_TIMEOUT_MS) { if (cur === a && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, L.s(R.string.s0978)) }
             }
             "ringing" -> if (c != null) update { it.copy(peerRinging = true) }
             "accept" -> {
@@ -213,12 +215,12 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 update { it.copy(phase = CallPhase.connecting) }
                 startMedia()
                 if (mediaConnected) { mediaArrived(c); return }   // packets raced ahead of the accept message
-                arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, "تعذّر الاتصال") } }
+                arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, L.s(R.string.s0516)) } }
             }
             "decline", "busy" -> if (c != null && c.outgoing)
-                finish(if (op == "busy") CallOutcome.busy else CallOutcome.declined, if (op == "busy") "الطرف الآخر في مكالمة" else "رُفضت المكالمة")
+                finish(if (op == "busy") CallOutcome.busy else CallOutcome.declined, if (op == "busy") L.s(R.string.s0348) else L.s(R.string.s0726))
             "cancel" -> {
-                if (c != null && !c.outgoing && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, "مكالمة فائتة")
+                if (c != null && !c.outgoing && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, L.s(R.string.s0978))
                 else if (c == null && log.value.none { it.id == idHex }) logCall(CallRecord(idHex, peer, false, date = ts, outcome = CallOutcome.missed))
             }
             "end" -> if (c != null) remoteEnded(c)
@@ -243,9 +245,9 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 signal(c, "accept")
                 startMedia()
             } catch (e: Exception) {
-                signal(c, "end"); finish(CallOutcome.failed, "تعذّر الاتصال"); return@launch
+                signal(c, "end"); finish(CallOutcome.failed, L.s(R.string.s0516)); return@launch
             }
-            arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, "تعذّر الاتصال") } }
+            arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, L.s(R.string.s0516)) } }
         }
     }
 
@@ -254,9 +256,9 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val st = state.value
         val (op, outcome, reason) = when (st?.phase) {
             CallPhase.ended -> { state.value = null; return }
-            CallPhase.calling -> Triple("cancel", CallOutcome.cancelled, "أُلغيت المكالمة")
-            CallPhase.incoming -> Triple("decline", CallOutcome.declined, "رُفضت المكالمة")
-            else -> Triple("end", if (st?.connectedAt == null) CallOutcome.cancelled else CallOutcome.completed, "انتهت المكالمة")
+            CallPhase.calling -> Triple("cancel", CallOutcome.cancelled, L.s(R.string.s0109))
+            CallPhase.incoming -> Triple("decline", CallOutcome.declined, L.s(R.string.s0726))
+            else -> Triple("end", if (st?.connectedAt == null) CallOutcome.cancelled else CallOutcome.completed, L.s(R.string.s0446))
         }
         sendBye(c, op) { finish(outcome, reason) }
     }
@@ -286,8 +288,8 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     private fun remoteEnded(c: Active) {
         when (state.value?.phase) {
             null, CallPhase.ended -> {}
-            CallPhase.incoming -> finish(CallOutcome.missed, "مكالمة فائتة")
-            else -> finish(if (state.value?.connectedAt == null) CallOutcome.failed else CallOutcome.completed, "انتهت المكالمة")
+            CallPhase.incoming -> finish(CallOutcome.missed, L.s(R.string.s0978))
+            else -> finish(if (state.value?.connectedAt == null) CallOutcome.failed else CallOutcome.completed, L.s(R.string.s0446))
         }
     }
 
@@ -301,7 +303,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 if (cur !== c || state.value?.phase != CallPhase.active) return@launch
                 if (System.currentTimeMillis() - lastPacketAt > 10_000) {
                     withContext(Dispatchers.Main) {
-                        if (cur === c && state.value?.phase == CallPhase.active) sendBye(c, "end", "timeout") { finish(CallOutcome.completed, "انقطع الاتصال") }
+                        if (cur === c && state.value?.phase == CallPhase.active) sendBye(c, "end", "timeout") { finish(CallOutcome.completed, L.s(R.string.s0451)) }
                     }
                     return@launch
                 }
@@ -329,7 +331,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         } catch (e: Exception) {
             runCatching { a.stop() }
             cur?.let { c -> scope.launch { signal(c, "end") } }
-            finish(CallOutcome.failed, e.message ?: "تعذّر تشغيل الصوت")
+            finish(CallOutcome.failed, e.message ?: L.s(R.string.s0541))
         }
     }
 
@@ -390,10 +392,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val st = state.value ?: return
         val t = tx ?: return
         if (st.phase == CallPhase.ended) return
-        if (!hasCamera()) { update { it.copy(error = "اسمح للتطبيق باستخدام الكاميرا لمكالمات الفيديو.") }; return }
+        if (!hasCamera()) { update { it.copy(error = L.s(R.string.s0215)) }; return }
         if (!st.speaker) { CallAudio.setSpeaker(ctx, true); update { it.copy(speaker = true) } }
         serviceControl?.invoke(true)      // camera foreground-service type before opening the camera
-        if (!t.startCamera(st.frontCamera, st.phase == CallPhase.active)) update { it.copy(error = "تعذّر تشغيل الكاميرا" + (t.lastError?.let { e -> " ($e)." } ?: ".")) }
+        if (!t.startCamera(st.frontCamera, st.phase == CallPhase.active)) update { it.copy(error = L.s(R.string.s0542) + (t.lastError?.let { e -> " ($e)." } ?: ".")) }
     }
     fun stopCamera() { tx?.stopCamera() }
     fun toggleCamera() { if (state.value?.cameraOn == true) stopCamera() else startCamera() }

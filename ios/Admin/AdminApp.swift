@@ -15,8 +15,8 @@ struct ProjectMAdminApp: App {
                 else { AdminRoot() }
             }
             .environment(model)
-            .environment(\.layoutDirection, .rightToLeft)
-            .environment(\.locale, Locale(identifier: "ar"))
+            .environment(\.layoutDirection, L10n.direction)
+            .environment(\.locale, L10n.locale)
             .tint(.indigo)
             .task { model.update = await AdminUpdate.check() }
             .onChange(of: phase) { _, p in if p == .background { model.lock() } }
@@ -76,8 +76,8 @@ struct AdminRoot: View {
         TabView {
             Tab("الإحصائيات", systemImage: "chart.bar.xaxis") { StatsView() }
             Tab("الحسابات", systemImage: "person.2") { UsersView() }
-            Tab("البلاغات", systemImage: "flag") { ReportsView(kind: "user", title: "البلاغات") }.badge(userReports)
-            Tab("الأخطاء", systemImage: "ladybug") { ReportsView(kind: "problem", title: "الأخطاء") }.badge(problems)
+            Tab("البلاغات", systemImage: "flag") { ReportsView(kind: "user", title: String(localized: "البلاغات")) }.badge(userReports)
+            Tab("الأخطاء", systemImage: "ladybug") { ReportsView(kind: "problem", title: String(localized: "الأخطاء")) }.badge(problems)
             Tab("المزيد", systemImage: "ellipsis.circle") { MoreView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

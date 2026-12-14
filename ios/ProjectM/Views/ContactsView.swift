@@ -97,7 +97,7 @@ struct ContactsView: View {
                 }
             }
             .animation(.smooth, value: c)
-            .searchable(text: $search, prompt: "@اسم_المستخدم")
+            .searchable(text: $search, prompt: String(localized: "@اسم_المستخدم"))
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onChange(of: search) { _, v in

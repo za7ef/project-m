@@ -5,6 +5,8 @@
 // Android sends with MediaProjection + the system H.264 encoder and shows the other side with the system decoder.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -353,14 +355,14 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
         var mode: DeviceProfile.VideoMode? = null
         for (m in prof.callModes()) {
             w = m.w; h = m.h; bitrate = m.bitrate
-            opened = runCatching { openEncoder(m.fps, null) }.onFailure { lastError = "المرمّز: ${it.javaClass.simpleName} ${it.message ?: ""}".trim() }.getOrNull()
+            opened = runCatching { openEncoder(m.fps, null) }.onFailure { lastError = L.s(R.string.s0378, it.javaClass.simpleName, it.message ?: "").trim() }.getOrNull()
             if (opened != null) { mode = m; break }
         }
         if (opened == null || mode == null) { android.util.Log.w("PM.video", "encoder failed: $lastError · ${prof.summary()}"); return false }
         return try {
             val (c, s) = opened
             codec = c; inputSurface = s
-            val cam = CameraSource(ctx, s, w, h, mode.fps) { why -> main.post { lastError = "الكاميرا: $why"; android.util.Log.w("PM.video", "camera failed: $why · ${prof.summary()}"); stopCamera(); onCameraFailed?.invoke(why) } }
+            val cam = CameraSource(ctx, s, w, h, mode.fps) { why -> main.post { lastError = L.s(R.string.s0359, why); android.util.Log.w("PM.video", "camera failed: $why · ${prof.summary()}"); stopCamera(); onCameraFailed?.invoke(why) } }
             camera = cam
             preview?.let { (ps, pw, ph) -> cam.setPreview(ps, pw, ph) }
             cam.start(front)
@@ -369,7 +371,7 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
             onCamera?.invoke(true)
             if (live) goLive()
             true
-        } catch (e: Exception) { lastError = "الكاميرا: ${e.javaClass.simpleName} ${e.message ?: ""}".trim(); stopCamera(); false }
+        } catch (e: Exception) { lastError = L.s(R.string.s0360, e.javaClass.simpleName, e.message ?: "").trim(); stopCamera(); false }
     }
 
     /** The call connected: start sending the camera (or it was turned on mid-call). */

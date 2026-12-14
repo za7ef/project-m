@@ -137,7 +137,7 @@ struct Conversation: Codable, Identifiable, Equatable {
 /// 2.8 «حفظ في الصور» per chat.
 enum SaveMedia: String, Codable, CaseIterable {
     case always, never
-    var title: String { self == .always ? "دائمًا" : "أبدًا" }
+    var title: String { self == .always ? String(localized: "دائمًا") : String(localized: "أبدًا") }
 }
 
 enum Keychain {

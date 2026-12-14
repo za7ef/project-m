@@ -183,7 +183,7 @@ struct MoveAdminView: View {
         busy = true; defer { busy = false }
         model.error = nil
         do {
-            try await AdminKeys.confirm("نقل إدارة Project M لجوال جديد")
+            try await AdminKeys.confirm(String(localized: "نقل إدارة Project M لجوال جديد"))
             guard let raw = Data(base64Encoded: o.boxPub), let pub = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: raw) else {
                 throw AdminError(code: "bad_keys")
             }
@@ -201,11 +201,11 @@ struct MoveAdminView: View {
                     moved += 1
                 } catch { skipped += 1 }
             }
-            progress = "تسليم المفتاح…"
+            progress = String(localized: "تسليم المفتاح…")
             let r = try await AdminAPI.call("POST", "/rekey", ["signPub": o.signPub, "boxPub": o.boxPub, "proof": o.proof])
             let ok = r["resealed"] as? Int ?? moved
             AdminKeys.shared.forget()
-            progress = "صار الجوال الجديد هو جوال الإدارة. انتقل \(ok) بلاغ" + (skipped > 0 ? "، وبقي \(skipped) مختومًا بمفتاح قديم لا يُقرأ." : ".") + " مُسحت مفاتيح هذا الجوال."
+            progress = "صار الجوال الجديد هو جوال الإدارة. انتقل \(ok) بلاغ" + (skipped > 0 ? "، وبقي \(skipped) مختومًا بمفتاح قديم لا يُقرأ." : ".") + String(localized: " مُسحت مفاتيح هذا الجوال.")
             done = true
         } catch { model.error = error.localizedDescription }
     }

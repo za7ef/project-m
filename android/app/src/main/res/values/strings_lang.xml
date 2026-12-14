@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">اللغة</string>
+    <string name="l_system">لغة الجهاز</string>
+    <string name="l_footer">تُعرض الواجهة بهذه اللغة. الرسائل نفسها لا تُترجم.</string>
+</resources>

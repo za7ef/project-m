@@ -44,7 +44,7 @@ final class CallAudio: @unchecked Sendable {
     /// Starts capture and playback. The audio session must already be active (CallKit activates it).
     func start() throws {
         guard let enc = AVAudioConverter(from: pcm, to: opus), let dec = AVAudioConverter(from: opus, to: pcm) else {
-            throw NSError(domain: "pm.audio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Opus غير متاح على هذا الجهاز."])
+            throw NSError(domain: "pm.audio", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "Opus غير متاح على هذا الجهاز.")])
         }
         enc.bitRate = 32_000
         encoder = enc; decoder = dec

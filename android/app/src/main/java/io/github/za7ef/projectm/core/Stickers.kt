@@ -4,6 +4,8 @@
 // «ملصقاتي», saved GIFs and recents live on this phone (stickers.json, same shape as iOS).
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.content.Context
 import android.graphics.*
 import io.github.za7ef.projectm.data.Attachment
@@ -190,10 +192,10 @@ object BuiltInStickers {
     private const val INDIGO = 0xFF5856D6.toInt(); private const val YELLOW = 0xFFFFCC00.toInt(); private const val RED = 0xFFFF3B30.toInt()
     private const val GRAY = 0xFF8E8E93.toInt(); private const val BLACK = 0xFF000000.toInt()
     val words = listOf(
-        Word("هلا", ORANGE, PINK, -6f), Word("تم ✓", GREEN, TEAL, 4f), Word("شكرًا", PURPLE, BLUE, -3f),
-        Word("ولا يهمك", INDIGO, PURPLE, 5f), Word("يا هلا والله", YELLOW, ORANGE, -4f), Word("أبشر", TEAL, BLUE, 3f),
-        Word("صباح الخير", YELLOW, PINK, -5f), Word("مساء النور", BLUE, INDIGO, 4f), Word("ههههه", PINK, RED, -7f),
-        Word("لحظة…", GRAY, BLUE, 2f), Word("تصبح على خير", INDIGO, BLACK, -3f), Word("مبروك", RED, ORANGE, 6f),
+        Word(L.s(R.string.s1027), ORANGE, PINK, -6f), Word(L.s(R.string.s0607), GREEN, TEAL, 4f), Word(L.s(R.string.s0739), PURPLE, BLUE, -3f),
+        Word(L.s(R.string.s1044), INDIGO, PURPLE, 5f), Word(L.s(R.string.s1045), YELLOW, ORANGE, -4f), Word(L.s(R.string.s0079), TEAL, BLUE, 3f),
+        Word(L.s(R.string.s0740), YELLOW, PINK, -5f), Word(L.s(R.string.s0931), BLUE, INDIGO, 4f), Word(L.s(R.string.s1030), PINK, RED, -7f),
+        Word(L.s(R.string.s0865), GRAY, BLUE, 2f), Word(L.s(R.string.s0496), INDIGO, BLACK, -3f), Word(L.s(R.string.s0902), RED, ORANGE, 6f),
     )
 
     fun ref(i: Int) = "b:$PACK:$i"

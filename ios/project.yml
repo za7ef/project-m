@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.9.2"
-    CURRENT_PROJECT_VERSION: "22"
+    MARKETING_VERSION: "2.10.0"
+    CURRENT_PROJECT_VERSION: "23"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"
@@ -25,6 +25,9 @@ targets:
       path: ProjectM/Info.plist
       properties:
         UIBackgroundModes: [audio, voip]
+        # 2.10: languages shown in Settings → Project M → Language (Arabic is the source)
+        CFBundleLocalizations: [ar, en, ur, bn, hi, id, fil, tr, fr]
+        CFBundleAllowMixedLocalizations: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm
@@ -101,8 +104,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.admin
         PRODUCT_NAME: ProjectMAdmin
-        MARKETING_VERSION: "1.2"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.3"
+        CURRENT_PROJECT_VERSION: "7"
         GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: "PM Admin"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"

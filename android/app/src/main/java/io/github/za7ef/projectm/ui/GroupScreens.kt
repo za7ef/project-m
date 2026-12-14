@@ -4,6 +4,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -90,15 +93,15 @@ fun MemberPicker(core: Core, title: String, confirm: String, askName: Boolean, i
     FullScreen(onDismiss) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             if (askName) item {
-                GlassField(name, if (title.contains("مجموعة")) "اسم المجموعة" else "اسم القائمة") { if (it.length <= GroupInfo.MAX_NAME) name = it }
+                GlassField(name, if (title.contains(L.s(R.string.s0911))) L.s(R.string.s0204) else L.s(R.string.s0203)) { if (it.length <= GroupInfo.MAX_NAME) name = it }
             }
             note?.let { n -> item { Text(n, fontSize = 12.sp, color = PM.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) } }
-            item { GlassField(query, "بحث", search = true) { query = it } }
+            item { GlassField(query, L.s(R.string.s0459), search = true) { query = it } }
             if (contacts.contacts.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Glyph(PMIcon.contacts, PM.secondary, Modifier.size(44.dp))
-                    Text("لا توجد جهات اتصال", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                    Text("يمكن إضافة جهات الاتصال المقبولة فقط.", color = PM.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(L.s(R.string.s0832), fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                    Text(L.s(R.string.s1072), color = PM.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             if (people.isNotEmpty()) item {
@@ -151,13 +154,13 @@ private fun PhotoField(photo: ByteArray?, name: String, onPick: (ByteArray) -> U
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) scope.launch {
             val jpg = withContext(Dispatchers.IO) { squareJpeg(ctx, u) }
-            if (jpg == null) Toast.makeText(ctx, "تعذّر قراءة الصورة.", Toast.LENGTH_SHORT).show() else onPick(jpg)
+            if (jpg == null) Toast.makeText(ctx, L.s(R.string.s0560), Toast.LENGTH_SHORT).show() else onPick(jpg)
         }
     }
     val img = remember(photo) { photo?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
     Box(Modifier.size(96.dp).clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
         Box(Modifier.fillMaxSize().clip(CircleShape).background(Brush.verticalGradient(PM.avatarGradients[2])), contentAlignment = Alignment.Center) {
-            if (img != null) Image(img, "صورة المجموعة", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (img != null) Image(img, L.s(R.string.s0743), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Text(name.take(1), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
         }
         Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(CircleShape).background(PM.accent), contentAlignment = Alignment.Center) {
@@ -176,31 +179,31 @@ fun NewGroupFlow(core: Core, onDismiss: () -> Unit, onCreated: (String) -> Unit)
     var photo by remember { mutableStateOf<ByteArray?>(null) }
     var busy by remember { mutableStateOf(false) }
     if (step == 0) {
-        MemberPicker(core, "مجموعة جديدة", "التالي", askName = false, initial = selected, onDismiss = onDismiss,
+        MemberPicker(core, L.s(R.string.s0913), L.s(R.string.s0279), askName = false, initial = selected, onDismiss = onDismiss,
             onDone = { _, m -> selected = m.toSet(); step = 1 })
         return
     }
     FullScreen({ step = 0 }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
-            item { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { PhotoField(photo, name.ifEmpty { "م" }) { photo = it } } }
+            item { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { PhotoField(photo, name.ifEmpty { L.s(R.string.s0892) }) { photo = it } } }
             item {
-                GlassField(name, "اسم المجموعة") { if (it.length <= GroupInfo.MAX_NAME) name = it }
-                IOSFooter("الاسم والصورة مشفّران، ولا يراهما إلا الأعضاء.")
+                GlassField(name, L.s(R.string.s0204)) { if (it.length <= GroupInfo.MAX_NAME) name = it }
+                IOSFooter(L.s(R.string.s0269))
             }
             item {
-                IOSHeader("الأعضاء (${selected.size})")
+                IOSHeader(L.s(R.string.s0242, selected.size))
                 IOSCard(top = 0) { selected.sorted().forEach { u -> IOSRow(core.displayName(u)) } }
             }
         }
-        SoftTopBar("تفاصيل المجموعة", back = { step = 0 }, actions = {
+        SoftTopBar(L.s(R.string.s0577), back = { step = 0 }, actions = {
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             else TextButton({
                 busy = true
                 core.createGroup(name.trim(), photo, selected.sorted()) { chat ->
                     busy = false
-                    if (chat != null) onCreated(chat) else Toast.makeText(ctx, core.lastError.value ?: "تعذّر إنشاء المجموعة.", Toast.LENGTH_SHORT).show()
+                    if (chat != null) onCreated(chat) else Toast.makeText(ctx, core.lastError.value ?: L.s(R.string.s0513), Toast.LENGTH_SHORT).show()
                 }
-            }, enabled = name.isNotBlank()) { Text("إنشاء", color = if (name.isNotBlank()) PM.accent else PM.tertiary, fontWeight = FontWeight.SemiBold) }
+            }, enabled = name.isNotBlank()) { Text(L.s(R.string.s0162), color = if (name.isNotBlank()) PM.accent else PM.tertiary, fontWeight = FontWeight.SemiBold) }
         })
     }
     androidx.activity.compose.BackHandler { step = 0 }
@@ -209,9 +212,9 @@ fun NewGroupFlow(core: Core, onDismiss: () -> Unit, onCreated: (String) -> Unit)
 /** iOS NewListView. */
 @Composable
 fun NewListFlow(core: Core, editing: BroadcastList? = null, onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    MemberPicker(core, if (editing == null) "رسالة جماعية جديدة" else "تعديل القائمة", if (editing == null) "إنشاء" else "حفظ", askName = true,
+    MemberPicker(core, if (editing == null) L.s(R.string.s0711) else L.s(R.string.s0509), if (editing == null) L.s(R.string.s0162) else L.s(R.string.s0678), askName = true,
         initialName = editing?.name ?: "", initial = editing?.members?.toSet() ?: emptySet(), max = BroadcastList.MAX_MEMBERS,
-        note = "تصل الرسالة لكل شخص في محادثته الخاصة معك، ولا يرى المستلمون بعضهم. تصل فقط لمن أضافك في جهات اتصاله.",
+        note = L.s(R.string.s0497),
         onDismiss = onDismiss, onDone = { n, m ->
             if (editing != null) { core.updateList(editing.id, n, m.sorted()); onDone(ChatID.list(editing.id)) }
             else onDone(core.createList(n, m.sorted()))
@@ -245,7 +248,7 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
     fun save() {
         val n = name.trim(); if (n.isEmpty()) return
         val a = about.trim()
-        core.updateGroup(gid, n, photo, a.ifEmpty { null }) { ok -> if (ok) editing = false else Toast.makeText(ctx, "تعذّر الحفظ.", Toast.LENGTH_SHORT).show() }
+        core.updateGroup(gid, n, photo, a.ifEmpty { null }) { ok -> if (ok) editing = false else Toast.makeText(ctx, L.s(R.string.s0524), Toast.LENGTH_SHORT).show() }
     }
     FullScreen(onDismiss) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
@@ -253,28 +256,28 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
                 Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatAvatar(core, ChatID.group(gid), 110.dp)
                     Text(g.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Text(if (g.left) "لم تعد عضوًا" else "مجموعة · ${g.members.size} أعضاء", color = PM.secondary, fontSize = 14.sp)
+                    Text(if (g.left) L.s(R.string.s0870) else L.s(R.string.p_group_line, L.p(R.plurals.p_members, g.members.size)), color = PM.secondary, fontSize = 14.sp)
                     g.about?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp)) }
                 }
             }
             if (editing) {
                 item { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { PhotoField(photo, name) { photo = it } } }
                 item {
-                    IOSHeader("تعديل")
-                    GlassField(name, "اسم المجموعة") { if (it.length <= GroupInfo.MAX_NAME) name = it }
-                    GlassField(about, "الوصف (اختياري)") { if (it.length <= 300) about = it }
+                    IOSHeader(L.s(R.string.s0506))
+                    GlassField(name, L.s(R.string.s0204)) { if (it.length <= GroupInfo.MAX_NAME) name = it }
+                    GlassField(about, L.s(R.string.s0439)) { if (it.length <= 300) about = it }
                 }
             }
             if (admin) item {
-                IOSHeader("المشرف")
+                IOSHeader(L.s(R.string.s0384))
                 IOSCard(top = 0) {
-                    IOSRow("الإرسال للمشرفين فقط", toggle = g.adminsOnly, onToggle = { core.setAdminsOnly(gid, it) })
-                    if (g.members.size < GroupInfo.MAX_MEMBERS) IOSRow("إضافة أعضاء", PMIcon.plus, color = PM.accent) { adding = true }
+                    IOSRow(L.s(R.string.s0254), toggle = g.adminsOnly, onToggle = { core.setAdminsOnly(gid, it) })
+                    if (g.members.size < GroupInfo.MAX_MEMBERS) IOSRow(L.s(R.string.s0136), PMIcon.plus, color = PM.accent) { adding = true }
                 }
-                IOSFooter("يمكن إضافة جهات الاتصال المقبولة فقط.")
+                IOSFooter(L.s(R.string.s1072))
             }
             item {
-                IOSHeader("الأعضاء")
+                IOSHeader(L.s(R.string.s0241))
                 IOSCard(top = 0) {
                     g.members.forEach { m ->
                         Box {
@@ -282,44 +285,44 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
                                 .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Avatar(core, m.username, 38.dp)
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                    Text(if (m.username == me) "أنت" else core.displayName(m.username), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(if (m.username == me) L.s(R.string.s0099) else core.displayName(m.username), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     Text("@${m.username}", color = PM.secondary, fontSize = 12.sp, maxLines = 1)
                                 }
-                                if (m.admin) Text("مشرف", color = PM.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                if (m.admin) Text(L.s(R.string.s0946), color = PM.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.accent.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 3.dp))
                             }
                             GlassMenu(memberMenu == m.username, { memberMenu = null }, alignLeft = false, preferAbove = false, items = listOf(
-                                GlassMenuItem(if (m.admin) "إلغاء الإشراف" else "تعيين مشرفًا", PMIcon.star) { core.setAdmin(gid, m.username, !m.admin) },
-                                GlassMenuItem("إزالة من المجموعة", PMIcon.personMinus, danger = true) { core.removeMember(gid, m.username) }))
+                                GlassMenuItem(if (m.admin) L.s(R.string.s0153) else L.s(R.string.s0566), PMIcon.star) { core.setAdmin(gid, m.username, !m.admin) },
+                                GlassMenuItem(L.s(R.string.s0129), PMIcon.personMinus, danger = true) { core.removeMember(gid, m.username) }))
                         }
                     }
                 }
             }
-            item { IOSCard { IOSRow("خلفية المحادثة", PMIcon.photo, chevron = true) { wallpaper = true } } }
+            item { IOSCard { IOSRow(L.s(R.string.s0689), PMIcon.photo, chevron = true) { wallpaper = true } } }
             item {
                 IOSCard {
-                    if (!g.left) IOSRow("مغادرة المجموعة", PMIcon.arrowOut, color = PM.danger, iconColor = PM.danger) { confirmLeave = true }
-                    else IOSRow("حذف المحادثة", PMIcon.trash, color = PM.danger, iconColor = PM.danger) { core.deleteChat(ChatID.group(gid)); onDeleted() }
+                    if (!g.left) IOSRow(L.s(R.string.s0961), PMIcon.arrowOut, color = PM.danger, iconColor = PM.danger) { confirmLeave = true }
+                    else IOSRow(L.s(R.string.s0662), PMIcon.trash, color = PM.danger, iconColor = PM.danger) { core.deleteChat(ChatID.group(gid)); onDeleted() }
                 }
-                if (!g.left) IOSFooter("كل الرسائل وأسماء المجموعة وصورها مشفّرة من طرف لطرف. الخادم يعرف قائمة الأعضاء فقط لتوصيل الرسائل.")
+                if (!g.left) IOSFooter(L.s(R.string.s0818))
             }
         }
-        SoftTopBar("معلومات المجموعة", back = onDismiss, actions = {
+        SoftTopBar(L.s(R.string.s0957), back = onDismiss, actions = {
             if (admin) TextButton({
                 if (editing) save() else { name = g.name; about = g.about ?: ""; photo = g.photo; editing = true }
-            }) { Text(if (editing) "حفظ" else "تعديل", color = PM.accent, fontWeight = FontWeight.SemiBold) }
+            }) { Text(if (editing) L.s(R.string.s0678) else L.s(R.string.s0506), color = PM.accent, fontWeight = FontWeight.SemiBold) }
         })
         if (wallpaper) Box(Modifier.fillMaxSize().background(PM.bg)) {
             androidx.activity.compose.BackHandler { wallpaper = false }
             WallpaperPage(core, ChatID.group(gid)) { wallpaper = false }
         }
     }
-    if (adding) MemberPicker(core, "إضافة أعضاء", "إضافة", askName = false, exclude = g.members.map { it.username }.toSet(),
+    if (adding) MemberPicker(core, L.s(R.string.s0136), L.s(R.string.s0135), askName = false, exclude = g.members.map { it.username }.toSet(),
         max = GroupInfo.MAX_MEMBERS - g.members.size, onDone = { _, users -> core.addMembers(gid, users.sorted()); adding = false }, onDismiss = { adding = false })
     if (confirmLeave) GlassAlertDialog(onDismissRequest = { confirmLeave = false },
-        title = { Text("مغادرة المجموعة؟") },
-        confirmButton = { TextButton({ core.leaveGroup(gid); confirmLeave = false; onDismiss() }) { Text("مغادرة", color = PM.danger) } },
-        dismissButton = { TextButton({ confirmLeave = false }) { Text("إلغاء") } })
+        title = { Text(L.s(R.string.s0963)) },
+        confirmButton = { TextButton({ core.leaveGroup(gid); confirmLeave = false; onDismiss() }) { Text(L.s(R.string.s0960), color = PM.danger) } },
+        dismissButton = { TextButton({ confirmLeave = false }) { Text(L.s(R.string.s0152)) } })
 }
 
 /** iOS ListInfoView. */
@@ -335,33 +338,33 @@ private fun ListInfoScreen(core: Core, id: String, onDismiss: () -> Unit, onDele
                 Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatAvatar(core, ChatID.list(id), 90.dp)
                     Text(l.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("رسالة جماعية · ${l.members.size} مستلمين", color = PM.secondary, fontSize = 14.sp)
+                    Text(L.s(R.string.s0710, l.members.size), color = PM.secondary, fontSize = 14.sp)
                 }
             }
             item {
-                IOSHeader("المستلمون")
+                IOSHeader(L.s(R.string.s0382))
                 IOSCard(top = 0) {
                     l.members.forEach { u ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Avatar(core, u, 34.dp)
                             Text(core.displayName(u), fontSize = 16.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                            if (!core.isContact(u)) Text("لم يعد جهة اتصال", color = PM.secondary, fontSize = 11.sp)
+                            if (!core.isContact(u)) Text(L.s(R.string.s0876), color = PM.secondary, fontSize = 11.sp)
                         }
                     }
                 }
             }
             item {
-                IOSCard { IOSRow("حذف القائمة", PMIcon.trash, color = PM.danger, iconColor = PM.danger) { confirmDelete = true } }
-                IOSFooter("تُرسل كل رسالة كرسالة خاصة مشفّرة لكل مستلم.")
+                IOSCard { IOSRow(L.s(R.string.s0660), PMIcon.trash, color = PM.danger, iconColor = PM.danger) { confirmDelete = true } }
+                IOSFooter(L.s(R.string.s0615))
             }
         }
-        SoftTopBar("معلومات القائمة", back = onDismiss, actions = {
-            TextButton({ editing = true }) { Text("تعديل", color = PM.accent, fontWeight = FontWeight.SemiBold) }
+        SoftTopBar(L.s(R.string.s0956), back = onDismiss, actions = {
+            TextButton({ editing = true }) { Text(L.s(R.string.s0506), color = PM.accent, fontWeight = FontWeight.SemiBold) }
         })
     }
     if (editing) NewListFlow(core, l, onDismiss = { editing = false }) { editing = false }
     if (confirmDelete) GlassAlertDialog(onDismissRequest = { confirmDelete = false },
-        title = { Text("حذف القائمة ومحادثتها؟") },
-        confirmButton = { TextButton({ core.deleteChat(ChatID.list(id)); confirmDelete = false; onDeleted() }) { Text("حذف", color = PM.danger) } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("إلغاء") } })
+        title = { Text(L.s(R.string.s0661)) },
+        confirmButton = { TextButton({ core.deleteChat(ChatID.list(id)); confirmDelete = false; onDeleted() }) { Text(L.s(R.string.s0653), color = PM.danger) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text(L.s(R.string.s0152)) } })
 }

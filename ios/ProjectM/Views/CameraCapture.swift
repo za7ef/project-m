@@ -220,7 +220,7 @@ struct CameraCaptureView: View {
             }
             VStack {
                 HStack {
-                    circleButton(engine.flash ? "bolt.fill" : "bolt.slash", label: "الفلاش") { engine.flash.toggle() }
+                    circleButton(engine.flash ? "bolt.fill" : "bolt.slash", label: String(localized: "الفلاش")) { engine.flash.toggle() }
                     Spacer()
                     if engine.recording, let start = engine.recordStart {
                         TimelineView(.periodic(from: start, by: 1)) { ctx in
@@ -231,7 +231,7 @@ struct CameraCaptureView: View {
                         }
                     }
                     Spacer()
-                    circleButton("xmark", label: "إغلاق") { dismiss() }
+                    circleButton("xmark", label: String(localized: "إغلاق")) { dismiss() }
                 }
                 .environment(\.layoutDirection, .leftToRight)
                 .padding(.horizontal, 16).padding(.top, inset.top + 8)
@@ -254,7 +254,7 @@ struct CameraCaptureView: View {
                     Spacer()
                     shutter
                     Spacer()
-                    circleButton("arrow.triangle.2.circlepath.camera", label: "تبديل الكاميرا") { engine.flip() }
+                    circleButton("arrow.triangle.2.circlepath.camera", label: String(localized: "تبديل الكاميرا")) { engine.flip() }
                         .opacity(engine.recording ? 0 : 1)
                 }
                 .padding(.horizontal, 28).padding(.bottom, max(inset.bottom, 12) + 16)

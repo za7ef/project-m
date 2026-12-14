@@ -4,6 +4,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,9 +67,9 @@ private fun bgColor(i: Int?): Color {
 private fun ago(ms: Long): String {
     val m = ((System.currentTimeMillis() - ms) / 60_000L).coerceAtLeast(0)
     return when {
-        m < 1 -> "الآن"
-        m < 60 -> "قبل $m د"
-        else -> "قبل ${m / 60} س"
+        m < 1 -> L.s(R.string.s0237)
+        m < 60 -> L.s(R.string.s0792, m)
+        else -> L.s(R.string.s0793, m / 60)
     }
 }
 
@@ -125,7 +128,7 @@ fun UpdatesScreen(core: Core) {
     // iOS StatusTabView: insetGrouped List; sections = my row, «آخر التحديثات», muted (collapsed), footer label
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
-            item { LargeTitle("التحديثات") }
+            item { LargeTitle(L.s(R.string.s0282)) }
             item {
                 ListCard(Modifier.padding(top = 4.dp)) {
                     Row(Modifier.fillMaxWidth().clickable { if (mine.isNotEmpty()) viewing = me else writing = true }
@@ -140,8 +143,8 @@ fun UpdatesScreen(core: Core) {
                             }
                         }
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text("تحديثي", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (posting) "جارٍ النشر…" else if (mine.isEmpty()) "اضغط لإضافة تحديث" else "${mine.size} · ${ago(mine.last().created)}",
+                            Text(L.s(R.string.s0483), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (posting) L.s(R.string.s0640) else if (mine.isEmpty()) L.s(R.string.s0223) else "${mine.size} · ${ago(mine.last().created)}",
                                 color = PM.secondary, fontSize = 15.sp)
                         }
                     }
@@ -149,7 +152,7 @@ fun UpdatesScreen(core: Core) {
             }
             val recentAll = recent + seen
             if (recentAll.isNotEmpty()) {
-                item { SectionTitle("آخر التحديثات") }
+                item { SectionTitle(L.s(R.string.s0066)) }
                 item {
                     ListCard {
                         recentAll.forEachIndexed { i, u ->
@@ -163,7 +166,7 @@ fun UpdatesScreen(core: Core) {
                 ListCard(Modifier.padding(top = 20.dp)) {
                     Row(Modifier.fillMaxWidth().clickable { showMuted = !showMuted }.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("مكتومة (${muted.size})", fontSize = 17.sp, modifier = Modifier.weight(1f))
+                        Text(L.s(R.string.s0986, muted.size), fontSize = 17.sp, modifier = Modifier.weight(1f))
                         Glyph(if (showMuted) PMIcon.chevronDown else PMIcon.chevronSmall, PM.accent, Modifier.size(16.dp))
                     }
                     if (showMuted) muted.forEach { u -> RowHairline(16.dp); OwnerRow(core, u, dim = true) { viewing = u } }
@@ -172,16 +175,16 @@ fun UpdatesScreen(core: Core) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 36.dp, end = 36.dp, top = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(PMIcon.lock, PM.secondary, Modifier.size(15.dp))
-                    Text("التحديثات مشفّرة من طرف لطرف وتختفي بعد 24 ساعة.", color = PM.secondary, fontSize = 13.sp,
+                    Text(L.s(R.string.s0283), color = PM.secondary, fontSize = 13.sp,
                         modifier = Modifier.padding(start = 10.dp))
                 }
             }
         }
         // iOS toolbar: eye.slash alone on the leading (right) side; pencil + camera.fill in one capsule on the trailing (left) side
-        SoftTopBar("", leading = { GlassCircleButton(PMIcon.eyeSlash, "خصوصية التحديثات", tint = PM.accent) { privacy = true } }) {
+        SoftTopBar("", leading = { GlassCircleButton(PMIcon.eyeSlash, L.s(R.string.s0687), tint = PM.accent) { privacy = true } }) {
             GlassCapsule(
-                Triple<PMIcon, String, () -> Unit>(PMIcon.pencil, "تحديث نصي") { writing = true },
-                Triple<PMIcon, String, () -> Unit>(PMIcon.cameraFill, "الكاميرا") { camera = true })
+                Triple<PMIcon, String, () -> Unit>(PMIcon.pencil, L.s(R.string.s0482)) { writing = true },
+                Triple<PMIcon, String, () -> Unit>(PMIcon.cameraFill, L.s(R.string.s0357)) { camera = true })
         }
     }
 
@@ -198,7 +201,7 @@ fun UpdatesScreen(core: Core) {
         }
     }
     if (privacy) StatusPrivacyPage(core) { privacy = false }
-    if (camera) CameraCapture("إرسال كتحديث", onDismiss = { camera = false }) { m, cap ->
+    if (camera) CameraCapture(L.s(R.string.s0119), onDismiss = { camera = false }) { m, cap ->
         posting = true
         when (m) {
             is CapturedMedia.Photo -> {
@@ -217,9 +220,9 @@ private fun StatusPrivacyPage(core: Core, close: () -> Unit) {
     var except by remember { mutableStateOf(core.statusExcept()) }
     androidx.activity.compose.BackHandler { close() }
     Box(Modifier.fillMaxSize().background(PM.bg)) {
-        ListPage("خصوصية التحديثات", close) {
+        ListPage(L.s(R.string.s0687), close) {
             item {
-                IOSHeader("من يشاهد تحديثاتي")
+                IOSHeader(L.s(R.string.s1003))
                 IOSCard(top = 0) {
                     contacts.contacts.forEach { c ->
                         val hidden = c in except
@@ -233,7 +236,7 @@ private fun StatusPrivacyPage(core: Core, close: () -> Unit) {
                         }
                     }
                 }
-                IOSFooter("جهات الاتصال المخفية لن ترى تحديثاتك الجديدة. التغيير لا يشمل ما نُشر سابقًا.")
+                IOSFooter(L.s(R.string.s0647))
             }
         }
     }
@@ -255,8 +258,8 @@ private fun OwnerRow(core: Core, user: String, dim: Boolean = false, onClick: ()
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true }).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         // iOS contextMenu: mute / unmute this person's statuses (anchored to this row)
         GlassMenu(menu, { menu = false }, alignLeft = false, preferAbove = false, items = listOf(
-            if (user in core.statusMuted()) GlassMenuItem("إلغاء الكتم", PMIcon.calls) { core.toggleStatusMute(user) }
-            else GlassMenuItem("كتم التحديثات", PMIcon.close) { core.toggleStatusMute(user) }))
+            if (user in core.statusMuted()) GlassMenuItem(L.s(R.string.s0159), PMIcon.calls) { core.toggleStatusMute(user) }
+            else GlassMenuItem(L.s(R.string.s0812), PMIcon.close) { core.toggleStatusMute(user) }))
         RingAvatar(core, user, items, 50.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(core.displayName(user), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (dim) PM.secondary else PM.text, maxLines = 1)
@@ -273,20 +276,20 @@ private fun TextStatusComposer(onDismiss: () -> Unit, post: (String, Int) -> Uni
         PMTheme {
             Box(Modifier.fillMaxSize().background(bgColor(bg)).systemBarsPadding().imePadding()) {
                 TextField(text, { if (it.length <= StatusItem.MAX_TEXT) text = it },
-                    placeholder = { Text("اكتب تحديثًا", fontSize = 28.sp, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                    placeholder = { Text(L.s(R.string.s0236), fontSize = 28.sp, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                     textStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center, textDirection = TextDirection.Content),
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = Color.White),
                     modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(24.dp))
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassCircleButton(PMIcon.close, "إغلاق", tint = Color.White, onClick = onDismiss)
+                    GlassCircleButton(PMIcon.close, L.s(R.string.s0150), tint = Color.White, onClick = onDismiss)
                     Spacer(Modifier.weight(1f))
                     // tap to cycle the six backgrounds shared with the iPhone
                     Box(Modifier.size(36.dp).clip(CircleShape).background(bgColor((bg + 1) % StatusItem.BACKGROUNDS.size))
                         .clickable { bg = (bg + 1) % StatusItem.BACKGROUNDS.size })
                 }
                 Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                    GlassCircleButton(PMIcon.send, "نشر", tint = if (text.isBlank()) Color.White.copy(alpha = 0.4f) else Color.White, size = 54.dp) {
+                    GlassCircleButton(PMIcon.send, L.s(R.string.s1013), tint = if (text.isBlank()) Color.White.copy(alpha = 0.4f) else Color.White, size = 54.dp) {
                         if (text.isNotBlank()) post(text, bg)
                     }
                 }
@@ -315,12 +318,12 @@ private fun MediaStatusComposer(uri: android.net.Uri, video: Boolean, onDismiss:
                 if (video) Box(Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
                     Glyph(PMIcon.play, Color.White, Modifier.size(28.dp))
                 }
-                GlassCircleButton(PMIcon.close, "إغلاق", tint = Color.White, onClick = onDismiss)
+                GlassCircleButton(PMIcon.close, L.s(R.string.s0150), tint = Color.White, onClick = onDismiss)
                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(caption, { if (it.length <= StatusItem.MAX_TEXT) caption = it }, placeholder = { Text("أضف تعليقًا") },
+                    OutlinedTextField(caption, { if (it.length <= StatusItem.MAX_TEXT) caption = it }, placeholder = { Text(L.s(R.string.s0089)) },
                         maxLines = 3, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    GlassCircleButton(PMIcon.send, "نشر", tint = PM.accent, size = 50.dp) { post(caption) }
+                    GlassCircleButton(PMIcon.send, L.s(R.string.s1013), tint = PM.accent, size = 50.dp) { post(caption) }
                 }
             }
         }
@@ -403,7 +406,7 @@ private fun StatusViewer(core: Core, owners: List<String>, startOwner: Int, onCl
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(core, owner, 36.dp)
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                            Text(if (mine) "تحديثي" else core.displayName(owner), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(if (mine) L.s(R.string.s0483) else core.displayName(owner), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Text(ago(item.created), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
                         }
                         if (mine) Box(Modifier.size(40.dp).clickable { confirmDelete = true }, contentAlignment = Alignment.Center) {
@@ -429,7 +432,7 @@ private fun StatusViewer(core: Core, owners: List<String>, startOwner: Int, onCl
                     } else Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f).heightIn(min = 44.dp).glass(RoundedCornerShape(22.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart) {
-                            if (reply.isEmpty()) Text("رد…", color = Color.White.copy(alpha = 0.7f), fontSize = 17.sp)
+                            if (reply.isEmpty()) Text(L.s(R.string.s0706), color = Color.White.copy(alpha = 0.7f), fontSize = 17.sp)
                             androidx.compose.foundation.text.BasicTextField(reply, { reply = it }, maxLines = 4,
                                 textStyle = TextStyle(color = Color.White, fontSize = 17.sp, textDirection = TextDirection.Content),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), modifier = Modifier.fillMaxWidth())
@@ -438,7 +441,7 @@ private fun StatusViewer(core: Core, owners: List<String>, startOwner: Int, onCl
                             Spacer(Modifier.width(8.dp))
                             Box(Modifier.size(44.dp).clip(CircleShape).background(PM.accent).clickable {
                                 core.replyToStatus(item, reply); reply = ""
-                                Toast.makeText(ctx, "تم إرسال الرد.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, L.s(R.string.s0586), Toast.LENGTH_SHORT).show()
                             }, contentAlignment = Alignment.Center) { Glyph(PMIcon.send, Color.White, Modifier.size(20.dp)) }
                         }
                     }
@@ -446,8 +449,8 @@ private fun StatusViewer(core: Core, owners: List<String>, startOwner: Int, onCl
             }
             if (showViewers) ModalBottomSheet({ showViewers = false }, containerColor = GlassSheet.color, shape = GlassSheet.shape) {
                 val v = item.viewers.orEmpty().entries.sortedByDescending { it.value }
-                Text("شاهده ${v.size}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                if (v.isEmpty()) Text("لا أحد بعد. من أوقف إيصالات القراءة لا يظهر هنا.", color = PM.secondary, modifier = Modifier.padding(20.dp))
+                Text(L.s(R.string.s0737, v.size), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                if (v.isEmpty()) Text(L.s(R.string.s0827), color = PM.secondary, modifier = Modifier.padding(20.dp))
                 v.forEach { (u, t) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(core, u, 36.dp)
@@ -458,10 +461,10 @@ private fun StatusViewer(core: Core, owners: List<String>, startOwner: Int, onCl
                 Spacer(Modifier.height(32.dp))
             }
             if (confirmDelete) GlassAlertDialog(onDismissRequest = { confirmDelete = false },
-                title = { Text("حذف هذا التحديث؟") },
-                text = { Text("يُحذف من عندك وعند كل من يراه.") },
-                confirmButton = { TextButton({ core.deleteStatus(item.id); confirmDelete = false }) { Text("حذف", color = PM.danger) } },
-                dismissButton = { TextButton({ confirmDelete = false }) { Text("إلغاء") } })
+                title = { Text(L.s(R.string.s0668)) },
+                text = { Text(L.s(R.string.s1083)) },
+                confirmButton = { TextButton({ core.deleteStatus(item.id); confirmDelete = false }) { Text(L.s(R.string.s0653), color = PM.danger) } },
+                dismissButton = { TextButton({ confirmDelete = false }) { Text(L.s(R.string.s0152)) } })
         }
     }
 }
@@ -471,8 +474,8 @@ private fun StatusContent(core: Core, item: StatusItem) {
     when {
         !item.ready -> {
             if (item.failed == true) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("تعذّر تحميل التحديث", color = Color.White)
-                TextButton({ core.openStatus(item.id) }) { Text("إعادة المحاولة", color = Color.White) }
+                Text(L.s(R.string.s0540), color = Color.White)
+                TextButton({ core.openStatus(item.id) }) { Text(L.s(R.string.s0145), color = Color.White) }
             } else CircularProgressIndicator(color = Color.White)
         }
         item.kind == StatusKind.text -> Text(item.text ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
@@ -487,6 +490,6 @@ private fun StatusContent(core: Core, item: StatusItem) {
         else -> core.statusFile(item)?.let { f ->
             AndroidView({ c -> VideoView(c).apply { setVideoPath(f.absolutePath); setOnPreparedListener { it.isLooping = false; start() } } },
                 Modifier.fillMaxWidth(), onRelease = { it.stopPlayback() })
-        } ?: Text("تعذّر فتح المقطع.", color = Color.White)
+        } ?: Text(L.s(R.string.s0556), color = Color.White)
     }
 }

@@ -4,6 +4,8 @@
 // All state changes run on one serial dispatcher (`serial`), like the iOS @MainActor model; the UI reads StateFlows.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.content.Context
 import io.github.za7ef.projectm.crypto.*
 import io.github.za7ef.projectm.data.*
@@ -173,7 +175,7 @@ class Core(private val context: Context) {
 
     private suspend fun reachable(): Api? {
         val a = Api(DEFAULT_SERVER, null)
-        if (!a.health()) { lastError.value = "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."; return null }
+        if (!a.health()) { lastError.value = L.s(R.string.s0528); return null }
         return a
     }
 
@@ -216,7 +218,7 @@ class Core(private val context: Context) {
         } catch (e: ApiException) {
             lastError.value = e.arabic
         } catch (e: Exception) {
-            lastError.value = "حدث خطأ غير متوقع."
+            lastError.value = L.s(R.string.s0650)
         } finally { busy.value = false }
     }
 
@@ -237,17 +239,17 @@ class Core(private val context: Context) {
             val token = lj["token"]!!.jsonPrimitive.content
             val user = lj["username"]!!.jsonPrimitive.content
             val identity = try { PM1Vault.openIdentity(Prim.unb64(lj["keyBlob"]!!.jsonPrimitive.content), keys.vault, user) }
-                catch (e: PM1Exception) { lastError.value = "تعذّر فك مفاتيح الحساب."; return@launch }
+                catch (e: PM1Exception) { lastError.value = L.s(R.string.s0559); return@launch }
             client.token = token
             val s = Secrets(DEFAULT_SERVER, user, token, identity)
             s.vaultKey = keys.vault; s.loginName = loginName; s.uid = lj["uid"]?.jsonPrimitive?.contentOrNull
 
             var backup: BackupPayload? = null
             if (restoreFile != null) {
-                val (fileUser, sealed) = BackupCodec.unwrapFile(restoreFile) ?: run { lastError.value = "الملف ليس نسخة احتياطية من Project M."; return@launch }
+                val (fileUser, sealed) = BackupCodec.unwrapFile(restoreFile) ?: run { lastError.value = L.s(R.string.s0417); return@launch }
                 backup = runCatching { BackupCodec.open(sealed, keys.vault, user) }.getOrNull()
                     ?: runCatching { BackupCodec.open(sealed, keys.vault, fileUser) }.getOrNull()
-                if (backup == null) { lastError.value = "تعذّر فك النسخة. ربما هي لحساب آخر أو أُنشئت قبل تغيير كلمة المرور."; return@launch }
+                if (backup == null) { lastError.value = L.s(R.string.s0557); return@launch }
             } else if (lj["hasBackup"]?.jsonPrimitive?.booleanOrNull == true) {
                 backup = runCatching {
                     val blob = Prim.unb64(client.request("GET", "v1/backup")["blob"]!!.jsonPrimitive.content)
@@ -290,9 +292,9 @@ class Core(private val context: Context) {
             refreshContacts()
             for (peer in contacts.value.contacts) if (s.sessions[peer] == null) resync(peer)
         } catch (e: ApiException) {
-            lastError.value = if (e.code == "bad_credentials") "اسم الدخول أو كلمة المرور غير صحيحة." else e.arabic
+            lastError.value = if (e.code == "bad_credentials") L.s(R.string.s0200) else e.arabic
         } catch (e: Exception) {
-            lastError.value = "حدث خطأ غير متوقع."
+            lastError.value = L.s(R.string.s0650)
         } finally { busy.value = false }
     }
 
@@ -374,9 +376,9 @@ class Core(private val context: Context) {
         try {
             val sealed = withContext(serial) { sealedBackup() } ?: return
             a.request("PUT", "v1/backup", buildJsonObject { put("blob", Prim.b64(sealed)) })
-            backupStatus.value = "آخر نسخة: " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+            backupStatus.value = L.s(R.string.s0076) + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
         } catch (e: Exception) {
-            backupStatus.value = "تعذّر رفع النسخة الاحتياطية."
+            backupStatus.value = L.s(R.string.s0554)
         }
     }
 
@@ -421,7 +423,7 @@ class Core(private val context: Context) {
     enum class ContactAction { request, accept, reject, cancel, remove, block, unblock }
 
     fun contact(action: ContactAction, username: String, result: (String?) -> Unit = {}) = scope.launch {
-        val a = api ?: run { onMain { result("غير متصل.") }; return@launch }
+        val a = api ?: run { onMain { result(L.s(R.string.s0773)) }; return@launch }
         val user = username.lowercase().trim().removePrefix("@")
         try {
             a.request("POST", "v1/contacts/${action.name}", buildJsonObject { put("username", user) })
@@ -470,8 +472,8 @@ class Core(private val context: Context) {
     private suspend fun onMain(f: () -> Unit) = withContext(Dispatchers.Main) { f() }
 
     private suspend fun saveProfileNow(p: Profile): String? {
-        val s = secrets ?: return "غير متصل."
-        val a = api ?: return "غير متصل."
+        val s = secrets ?: return L.s(R.string.s0773)
+        val a = api ?: return L.s(R.string.s0773)
         val clean = Profile(p.name.trim().take(32), p.status.trim().take(140), p.photo)
         if (s.profileKey == null) { s.profileKey = Prim.random(32); s.profileKeySentTo.clear(); persist(false) }
         try {
@@ -568,7 +570,7 @@ class Core(private val context: Context) {
         if (err?.message == "replaced" || err?.message == "unauthorized") {
             stopped = true
             resetLocal(); signedInElsewhere.value = true
-            lastError.value = "تم تسجيل الدخول من جهاز آخر. سجّل الدخول من جديد لاستخدام الحساب هنا، وسيخرج الجهاز الآخر."; return
+            lastError.value = L.s(R.string.s0597); return
         }
         // 1.8: suspended or banned: stop retrying (the session is kept) and ask the server why
         if (err?.message == "blocked") { stopped = true; support.checkAccount(); return }
@@ -611,7 +613,7 @@ class Core(private val context: Context) {
             }
             persist()
         } catch (e: ApiException) {
-            if (e.code == "unauthorized") { resetLocal(); lastError.value = "انتهت الجلسة. سجّل الدخول من جديد." }
+            if (e.code == "unauthorized") { resetLocal(); lastError.value = L.s(R.string.s0445) }
         }
     }
 
@@ -635,7 +637,7 @@ class Core(private val context: Context) {
                 val parts = o["ref"]?.jsonPrimitive?.contentOrNull?.split("|", limit = 3)
                 if (parts != null && parts.size == 3 && parts[0] == "m") {
                     updateMessage(parts[1], parts[2]) { if (it.status == ChatStatus.read) it else it.copy(status = ChatStatus.failed) }
-                    if (o["error"]?.jsonPrimitive?.contentOrNull == "not_contact") appendSystem(parts[1], "يمكن المراسلة بعد قبول طلب الإضافة فقط.", System.currentTimeMillis())
+                    if (o["error"]?.jsonPrimitive?.contentOrNull == "not_contact") appendSystem(parts[1], L.s(R.string.s1074), System.currentTimeMillis())
                     if (o["error"]?.jsonPrimitive?.contentOrNull == "restricted")
                         appendSystem(parts[1], SupportText.restricted(o["action"]?.jsonPrimitive?.contentOrNull ?: "", null), System.currentTimeMillis())
                     persist(false)
@@ -647,7 +649,7 @@ class Core(private val context: Context) {
                 val new = o["username"]?.jsonPrimitive?.contentOrNull
                 if (ev == "renamed" && old != null && new != null) migratePeer(old, new)
                 refreshContacts()
-                if (ev == "request" && new != null) notifier?.invoke("contacts", "طلب إضافة", "@$new يريد إضافتك.")
+                if (ev == "request" && new != null) notifier?.invoke("contacts", L.s(R.string.s0750), L.s(R.string.s0024, new))
             }
             "relay" -> handleRelay(o)          // 1.8: typing
             "presence" -> handlePresence(o)    // 1.8: last seen / online
@@ -700,7 +702,7 @@ class Core(private val context: Context) {
             scope.launch { runCatching { encryptAndSend(sender, buildJsonObject { put("kind", "sync"); put("v", 1) }) } }
         } catch (e: Exception) {
             // type 2: stale session; type 3: PreKey refers to a key that is gone. Either way start fresh.
-            appendSystem(sender, "تعذّر فك تشفير رسالة.", ts)
+            appendSystem(sender, L.s(R.string.s0558), ts)
             s.sessions.remove(sender); scope.launch { resync(sender) }
         }
         persist()
@@ -796,9 +798,9 @@ class Core(private val context: Context) {
     }
 
     fun attachmentLabel(k: AttachmentKind) = when (k) {
-        AttachmentKind.image -> "📷 صورة"; AttachmentKind.video -> "🎥 فيديو"; AttachmentKind.voice -> "🎙️ رسالة صوتية"
-        AttachmentKind.location -> "📍 موقع"; AttachmentKind.file -> "📄 ملف"
-        AttachmentKind.sticker -> "ملصق"; AttachmentKind.gif -> "GIF"
+        AttachmentKind.image -> L.s(R.string.s1107); AttachmentKind.video -> L.s(R.string.s1102); AttachmentKind.voice -> L.s(R.string.s1101)
+        AttachmentKind.location -> L.s(R.string.s1106); AttachmentKind.file -> L.s(R.string.s1105)
+        AttachmentKind.sticker -> L.s(R.string.s0989); AttachmentKind.gif -> "GIF"
     }
 
     /** A1 kept incoming attachments as the raw PM1 payload ("attachmentPayload"); turn them into real attachments. */
@@ -977,7 +979,7 @@ class Core(private val context: Context) {
 
     /** Adds the message right away (from the local copy), then encrypts, uploads and sends the key inside PM1. */
     fun sendAttachment(plain: ByteArray, meta: Attachment, caption: String = "", chat: String) = scope.launch {
-        if (plain.size > MAX_ATTACHMENT_BYTES) { lastError.value = "الملف أكبر من 100 ميجابايت."; return@launch }
+        if (plain.size > MAX_ATTACHMENT_BYTES) { lastError.value = L.s(R.string.s0411); return@launch }
         val cid = UUID.randomUUID().toString().uppercase()
         val local = withContext(Dispatchers.IO) { runCatching { MediaFiles.save(context, plain, cid, Attachment.ext(meta.mime, meta.name)) }.getOrNull() }
         val a = meta.copy(size = plain.size, localFile = local)
@@ -1029,7 +1031,7 @@ class Core(private val context: Context) {
             if (!connected.value) { setStatus(chat, cid, ChatStatus.queued); return }
             setStatus(chat, cid, ChatStatus.failed)
             val ae = e as? ApiException
-            if (ae != null) lastError.value = if (ae.code == "no_file") "تعذّر العثور على الملف لإعادة إرساله." else ae.arabic
+            if (ae != null) lastError.value = if (ae.code == "no_file") L.s(R.string.s0525) else ae.arabic
         }
     }
 
@@ -1108,7 +1110,7 @@ class Core(private val context: Context) {
     /** 1.7: «تغيّر رمز الأمان» line (tap opens the safety number); the new key has to be verified again. */
     private fun noteKeyChanged(peer: String) {
         updateChat(peer) { it.copy(keyChanged = false, messages = it.messages + ChatMessage(UUID.randomUUID().toString(),
-            "تغيّر رمز الأمان مع ${displayName(peer)}. اضغط للعرض.", false, System.currentTimeMillis(), ChatStatus.read,
+            L.s(R.string.s0575, displayName(peer)), false, System.currentTimeMillis(), ChatStatus.read,
             system = true, extra = buildJsonObject { put("keyNote", true) })) }
     }
 
@@ -1118,7 +1120,7 @@ class Core(private val context: Context) {
         updateChat(peer) { it.copy(keyChanged = false) }
         persist()
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
-        updateChat(peer) { it.copy(messages = it.messages + ChatMessage(UUID.randomUUID().toString(), "أُعيد ضبط التشفير", false,
+        updateChat(peer) { it.copy(messages = it.messages + ChatMessage(UUID.randomUUID().toString(), L.s(R.string.s0106), false,
             System.currentTimeMillis(), ChatStatus.read, system = true)) }
         persist()
     }
@@ -1204,7 +1206,7 @@ class Core(private val context: Context) {
             val blob = a.getRaw("v1/groups/$gid/state", 30_000)
             val st = Json.parseToJsonElement(String(GroupCrypto.openState(blob, key, gid))).jsonObject
             val photo = SwiftJson.data(st["photo"])?.takeIf { it.size <= 1_100_000 }
-            setGroup(gid) { it.copy(name = (st["name"]?.jsonPrimitive?.contentOrNull ?: "مجموعة").take(GroupInfo.MAX_NAME),
+            setGroup(gid) { it.copy(name = (st["name"]?.jsonPrimitive?.contentOrNull ?: L.s(R.string.s0911)).take(GroupInfo.MAX_NAME),
                 photo = photo, about = st["about"]?.jsonPrimitive?.contentOrNull?.take(300)) }
             persist(false)
             true
@@ -1232,30 +1234,30 @@ class Core(private val context: Context) {
             val gs = groupSecrets(gid)
             gs.groupKey = Prim.random(32); gs.mine = SenderKey.generate(); gs.sentTo.clear()
             val mine = me.value ?: ""
-            groups.value = groups.value + (gid to GroupInfo(gid, name.trim().take(GroupInfo.MAX_NAME).ifEmpty { "مجموعة" }, photo,
+            groups.value = groups.value + (gid to GroupInfo(gid, name.trim().take(GroupInfo.MAX_NAME).ifEmpty { L.s(R.string.s0911) }, photo,
                 members = listOf(GroupMember(mine, true)) + members.map { GroupMember(it, false) }))
             val chat = ChatID.group(gid)
-            appendEvent(chat, "أنشأت المجموعة «${groups.value[gid]!!.name}»")
+            appendEvent(chat, L.s(R.string.s0101, groups.value[gid]!!.name))
             persist()
             putGroupState(gid)
             distributeKeys(gid, members)
             onMain { result(chat) }
         } catch (e: Exception) {
-            lastError.value = (e as? ApiException)?.arabic ?: "تعذّر إنشاء المجموعة."
+            lastError.value = (e as? ApiException)?.arabic ?: L.s(R.string.s0513)
             onMain { result(null) }
         }
     }
 
     fun updateGroup(gid: String, name: String, photo: ByteArray?, about: String?, result: (Boolean) -> Unit = {}) = scope.launch {
         val old = groups.value[gid] ?: return@launch
-        setGroup(gid) { it.copy(name = name.trim().take(GroupInfo.MAX_NAME).ifEmpty { "مجموعة" }, photo = photo, about = about?.trim()?.take(300)?.ifEmpty { null }) }
+        setGroup(gid) { it.copy(name = name.trim().take(GroupInfo.MAX_NAME).ifEmpty { L.s(R.string.s0911) }, photo = photo, about = about?.trim()?.take(300)?.ifEmpty { null }) }
         try { putGroupState(gid); persist(); onMain { result(true) } }
         catch (e: Exception) { groups.value = groups.value + (gid to old); lastError.value = (e as? ApiException)?.arabic; onMain { result(false) } }
     }
 
     private suspend fun groupPost(path: String, body: JsonObject? = null): Boolean = try {
         api?.request("POST", path, body); true
-    } catch (e: Exception) { lastError.value = (e as? ApiException)?.arabic ?: "تعذّر تنفيذ الطلب."; false }
+    } catch (e: Exception) { lastError.value = (e as? ApiException)?.arabic ?: L.s(R.string.s0549); false }
 
     fun addMembers(gid: String, users: List<String>) = scope.launch {
         if (groupPost("v1/groups/$gid/members", buildJsonObject { put("add", JsonArray(users.map { JsonPrimitive(it) })) })) refreshGroups()
@@ -1275,7 +1277,7 @@ class Core(private val context: Context) {
         if (!groupPost("v1/groups/$gid/leave")) return@launch
         setGroup(gid) { it.copy(left = true) }
         secrets?.groupKeys?.remove(gid)
-        appendEvent(ChatID.group(gid), "غادرت المجموعة")
+        appendEvent(ChatID.group(gid), L.s(R.string.s0770))
         persist()
     }
 
@@ -1293,29 +1295,29 @@ class Core(private val context: Context) {
         val users = (o["users"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
         val chat = ChatID.group(gid)
         val mine = me.value ?: ""
-        fun who(u: String) = if (u == mine) "أنت" else displayName(u)
+        fun who(u: String) = if (u == mine) L.s(R.string.s0099) else displayName(u)
         refreshGroups()
         when (event) {
             "created" -> if (by != mine) {
-                appendEvent(chat, "${who(by)} أضافك إلى المجموعة")
-                notifier?.invoke(chat, chatTitle(chat), "${who(by)} أضافك إلى المجموعة")
+                appendEvent(chat, L.s(R.string.s0042, who(by)))
+                notifier?.invoke(chat, chatTitle(chat), L.s(R.string.s0042, who(by)))
             }
             "added" -> {
-                appendEvent(chat, "${who(by)} أضاف " + users.joinToString("، ") { who(it) })
+                appendEvent(chat, L.s(R.string.s0041, who(by)) + users.joinToString(L.s(R.string.s0064)) { who(it) })
                 // new members get our current sender key (and the group key) right away
                 if (mine !in users) distributeKeys(gid, users)
             }
             "removed", "left" -> if (mine in users) {
                 setGroup(gid) { it.copy(left = true) }
                 secrets?.groupKeys?.remove(gid)
-                appendEvent(chat, if (event == "left") "غادرت المجموعة" else "${who(by)} أزالك من المجموعة")
+                appendEvent(chat, if (event == "left") L.s(R.string.s0770) else L.s(R.string.s0039, who(by)))
             } else {
-                appendEvent(chat, if (event == "left") "${who(users.firstOrNull() ?: "")} غادر المجموعة" else "${who(by)} أزال " + users.joinToString("، ") { who(it) })
+                appendEvent(chat, if (event == "left") L.s(R.string.s0051, who(users.firstOrNull() ?: "")) else L.s(R.string.s0038, who(by)) + users.joinToString(L.s(R.string.s0064)) { who(it) })
                 rotateAfterRemoval(gid, users)
             }
-            "promoted" -> appendEvent(chat, "${who(users.firstOrNull() ?: "")} أصبح مشرفًا")
-            "demoted" -> appendEvent(chat, "${who(users.firstOrNull() ?: "")} لم يعد مشرفًا")
-            "settings" -> appendEvent(chat, if (o["adminsOnly"]?.jsonPrimitive?.booleanOrNull == true) "الإرسال للمشرفين فقط" else "يمكن لجميع الأعضاء الإرسال")
+            "promoted" -> appendEvent(chat, L.s(R.string.s0040, who(users.firstOrNull() ?: "")))
+            "demoted" -> appendEvent(chat, L.s(R.string.s0056, who(users.firstOrNull() ?: "")))
+            "settings" -> appendEvent(chat, if (o["adminsOnly"]?.jsonPrimitive?.booleanOrNull == true) L.s(R.string.s0254) else L.s(R.string.s1078))
             "state" -> fetchGroupState(gid)
         }
         persist()
@@ -1417,7 +1419,7 @@ class Core(private val context: Context) {
             val plain = withContext(Dispatchers.Default) { GroupCrypto.open(wire, key) }
             apply(plain, sender, date, gid)
         } catch (e: Exception) {
-            appendEvent(ChatID.group(gid), "⚠︎ تعذّر فك تشفير رسالة من ${displayName(sender)}.")
+            appendEvent(ChatID.group(gid), L.s(R.string.s1094, displayName(sender)))
         }
     }
 
@@ -1435,7 +1437,7 @@ class Core(private val context: Context) {
         val id = UUID.randomUUID().toString().lowercase()
         val chat = ChatID.list(id)
         scope.launch {
-            lists.value = lists.value + (id to BroadcastList(id, name.trim().take(GroupInfo.MAX_NAME).ifEmpty { "رسالة جماعية" }, members.take(BroadcastList.MAX_MEMBERS)))
+            lists.value = lists.value + (id to BroadcastList(id, name.trim().take(GroupInfo.MAX_NAME).ifEmpty { L.s(R.string.s0709) }, members.take(BroadcastList.MAX_MEMBERS)))
             updateChat(chat) { it }
             persist()
         }
@@ -1451,14 +1453,14 @@ class Core(private val context: Context) {
     // MARK: names for any chat
 
     fun chatTitle(chat: String): String {
-        ChatID.gid(chat)?.let { return groups.value[it]?.name ?: "مجموعة" }
-        ChatID.listId(chat)?.let { return lists.value[it]?.name ?: "رسالة جماعية" }
+        ChatID.gid(chat)?.let { return groups.value[it]?.name ?: L.s(R.string.s0911) }
+        ChatID.listId(chat)?.let { return lists.value[it]?.name ?: L.s(R.string.s0709) }
         return displayName(chat)
     }
 
     fun chatSubtitle(chat: String): String {
-        ChatID.gid(chat)?.let { g -> val info = groups.value[g] ?: return "مجموعة"; return if (info.left) "لم تعد عضوًا" else "${info.members.size} أعضاء" }
-        ChatID.listId(chat)?.let { return "${lists.value[it]?.members?.size ?: 0} مستلمين" }
+        ChatID.gid(chat)?.let { g -> val info = groups.value[g] ?: return L.s(R.string.s0911); return if (info.left) L.s(R.string.s0870) else L.p(R.plurals.p_members, info.members.size) }
+        ChatID.listId(chat)?.let { return L.s(R.string.s0057, lists.value[it]?.members?.size ?: 0) }
         return "@$chat"
     }
 
@@ -1508,7 +1510,7 @@ class Core(private val context: Context) {
 
     fun postImageStatus(uri: android.net.Uri, caption: String, result: (String?) -> Unit) = scope.launch {
         val jpeg = withContext(Dispatchers.IO) { MediaPrep.readAll(context, uri)?.let { MediaPrep.image(it, false)?.first } }
-        val e = if (jpeg == null) "تعذّر تجهيز الصورة." else postStatus(StatusKind.image, caption.trim(), null, null, jpeg, "jpg")
+        val e = if (jpeg == null) L.s(R.string.s0535) else postStatus(StatusKind.image, caption.trim(), null, null, jpeg, "jpg")
         onMain { result(e) }
     }
 
@@ -1521,23 +1523,23 @@ class Core(private val context: Context) {
                 finally { r.release() }
             }.getOrNull()?.let { it / 1000.0 }
         }
-        val e = if (dur != null && dur > StatusItem.MAX_VIDEO_SECONDS + 0.5) "المقطع أطول من 30 ثانية. قصّه ثم أعد المحاولة."
+        val e = if (dur != null && dur > StatusItem.MAX_VIDEO_SECONDS + 0.5) L.s(R.string.s0401)
         else {
             val data = withContext(Dispatchers.IO) { MediaPrep.readAll(context, uri, StatusItem.MAX_BYTES.toLong()) }
-            if (data == null) "تعذّر تجهيز المقطع أو حجمه أكبر من 16 ميجابايت." else postStatus(StatusKind.video, caption.trim(), null, dur, data, "mp4")
+            if (data == null) L.s(R.string.s0536) else postStatus(StatusKind.video, caption.trim(), null, dur, data, "mp4")
         }
         onMain { result(e) }
     }
 
     private suspend fun postStatus(kind: StatusKind, text: String, bg: Int?, duration: Double?, media: ByteArray?, ext: String?): String? {
-        val ap = api ?: return "غير متصل."
-        if (!connected.value) return "غير متصل."
+        val ap = api ?: return L.s(R.string.s0773)
+        if (!connected.value) return L.s(R.string.s0773)
         val except = statusExcept()
         val audience = contacts.value.contacts.filter { it !in except }
-        if (audience.isEmpty()) return "لا توجد جهات اتصال يظهر لها التحديث."
+        if (audience.isEmpty()) return L.s(R.string.s0833)
         return try {
             val plain = StatusCodec.pack(kind, text, bg, duration, media)
-            if (plain.size > StatusItem.MAX_BYTES) return "التحديث أكبر من 16 ميجابايت."
+            if (plain.size > StatusItem.MAX_BYTES) return L.s(R.string.s0280)
             val key = Prim.random(32)
             val blob = withContext(Dispatchers.Default) { AttachmentSeal.seal(key, plain) }
             val sha = Prim.sha256(blob).toHex()
@@ -1557,9 +1559,9 @@ class Core(private val context: Context) {
             for (u in audience) runCatching { encryptAndSend(u, p) }
             null
         } catch (e: ApiException) {
-            if (e.code == "too_large") "التحديث أكبر من 16 ميجابايت." else e.arabic
+            if (e.code == "too_large") L.s(R.string.s0280) else e.arabic
         } catch (e: Exception) {
-            "تعذّر نشر التحديث."
+            L.s(R.string.s0563)
         }
     }
 
@@ -1719,16 +1721,16 @@ class Core(private val context: Context) {
         if (presenceHidden()) return ""
         val p = presence.value[peer] ?: return ""
         if (p.hidden) return ""
-        if (p.online) return "متصل الآن"
+        if (p.online) return L.s(R.string.s0906)
         val d = p.lastSeen ?: return ""
-        val loc = java.util.Locale.forLanguageTag("ar-u-nu-latn")
+        val loc = io.github.za7ef.projectm.core.L.fmtLocale()
         val time = java.text.SimpleDateFormat("h:mm a", loc).format(java.util.Date(d))
         fun day(t: Long) = java.util.Calendar.getInstance().apply { timeInMillis = t }.let { it.get(java.util.Calendar.YEAR) * 400 + it.get(java.util.Calendar.DAY_OF_YEAR) }
         val today = day(System.currentTimeMillis()); val that = day(d)
         return when {
-            that == today -> "آخر ظهور اليوم $time"
-            that == day(System.currentTimeMillis() - 86_400_000L) -> "آخر ظهور أمس $time"
-            else -> "آخر ظهور " + java.text.SimpleDateFormat("d/M/yyyy", loc).format(java.util.Date(d))
+            that == today -> L.s(R.string.s0072, time)
+            that == day(System.currentTimeMillis() - 86_400_000L) -> L.s(R.string.s0071, time)
+            else -> L.s(R.string.s0069) + java.text.SimpleDateFormat("d/M/yyyy", loc).format(java.util.Date(d))
         }
     }
 
@@ -1783,22 +1785,22 @@ class Core(private val context: Context) {
         val now = System.currentTimeMillis()
         val who = (t[chat] ?: emptyMap()).filter { it.value > now }.keys.sorted()
         if (who.isEmpty()) return ""
-        if (ChatID.gid(chat) == null) return "يكتب…"
-        return who.take(2).joinToString("، ") { displayName(it) } + (if (who.size > 2) " وآخرون" else "") + " يكتب…"
+        if (ChatID.gid(chat) == null) return L.s(R.string.s1071)
+        return who.take(2).joinToString(L.s(R.string.s0064)) { displayName(it) } + (if (who.size > 2) L.s(R.string.s0015) else "") + L.s(R.string.s0016)
     }
 
     val hasPassword: Boolean get() = secrets?.vaultKey != null
 
     /** Change the password, or set one (same server call as iOS). Returns an Arabic error or null. */
     suspend fun changePassword(old: String?, new: String): String? {
-        val s = secrets ?: return "غير متصل."
-        val a = api ?: return "غير متصل."
+        val s = secrets ?: return L.s(R.string.s0773)
+        val a = api ?: return L.s(R.string.s0773)
         return try {
             var oldAuth: String? = null
             if (old != null && s.vaultKey != null) {
                 val pj = a.request("POST", "v1/login/params", buildJsonObject { put("login", s.loginName ?: s.username) })
-                val salt = pj["salt"]?.jsonPrimitive?.contentOrNull?.let(Prim::unb64) ?: return "تعذّر الاتصال بالخادم."
-                val iter = pj["iterations"]?.jsonPrimitive?.intOrNull ?: return "تعذّر الاتصال بالخادم."
+                val salt = pj["salt"]?.jsonPrimitive?.contentOrNull?.let(Prim::unb64) ?: return L.s(R.string.s0518)
+                val iter = pj["iterations"]?.jsonPrimitive?.intOrNull ?: return L.s(R.string.s0518)
                 oldAuth = Prim.b64(derive(old, salt, iter).auth)
             }
             val salt = Prim.random(16)
@@ -1813,7 +1815,7 @@ class Core(private val context: Context) {
             uploadBackupNow()
             null
         } catch (e: ApiException) {
-            if (e.code == "bad_credentials") "كلمة المرور الحالية غير صحيحة." else e.arabic
+            if (e.code == "bad_credentials") L.s(R.string.s0824) else e.arabic
         }
     }
 
@@ -1835,12 +1837,12 @@ class Core(private val context: Context) {
 
     /** Returns an Arabic error, or null on success (same as iOS changeHandle). */
     suspend fun changeHandle(newHandle: String): String? {
-        val s = secrets ?: return "غير متصل."
-        val a = api ?: return "غير متصل."
+        val s = secrets ?: return L.s(R.string.s0773)
+        val a = api ?: return L.s(R.string.s0773)
         val h = newHandle.lowercase()
-        if (!HANDLE_RE.matches(h)) return "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _."
+        if (!HANDLE_RE.matches(h)) return L.s(R.string.s0393)
         if (h == s.username) return null
-        val vault = s.vaultKey ?: return "عيّن كلمة مرور أولًا."
+        val vault = s.vaultKey ?: return L.s(R.string.s0768)
         return try {
             a.request("PUT", "v1/account/handle", buildJsonObject { put("handle", h); put("keyBlob", Prim.b64(PM1Vault.sealIdentity(s.identity, vault, h))) })
             val old = s.username
@@ -1855,7 +1857,7 @@ class Core(private val context: Context) {
             support.mustRename.value = false
             null
         } catch (e: ApiException) {
-            when (e.code) { "too_soon" -> "يمكن تغيير المعرّف مرة كل 14 يومًا."; "username_taken" -> "هذا المعرّف محجوز أو مستخدم."; else -> e.arabic }
+            when (e.code) { "too_soon" -> L.s(R.string.s1076); "username_taken" -> L.s(R.string.s1022); else -> e.arabic }
         }
     }
 
@@ -1942,7 +1944,7 @@ class Core(private val context: Context) {
 
     object DisappearTimer {
         val options = listOf(0, 86_400, 604_800, 7_776_000)
-        fun title(s: Int?): String = when (s ?: 0) { 86_400 -> "24 ساعة"; 604_800 -> "7 أيام"; 7_776_000 -> "90 يومًا"; 0 -> "متوقفة"; else -> "${maxOf(1, (s ?: 0) / 3600)} ساعة" }
+        fun title(s: Int?): String = when (s ?: 0) { 86_400 -> L.s(R.string.s0019); 604_800 -> L.s(R.string.s0020); 7_776_000 -> L.s(R.string.s0022); 0 -> L.s(R.string.s0908); else -> L.s(R.string.s0049, maxOf(1, (s ?: 0) / 3600)) }
     }
     private fun convInt(chat: String, k: String) = (chats.value[chat]?.extra?.get(k) as? JsonPrimitive)?.intOrNull
     private fun convBool(chat: String, k: String) = (chats.value[chat]?.extra?.get(k) as? JsonPrimitive)?.booleanOrNull == true
@@ -1970,7 +1972,7 @@ class Core(private val context: Context) {
     private fun handleChatControl(p: JsonObject, peer: String, date: Long) {
         (p["disappear"] as? JsonPrimitive)?.intOrNull?.let { applyDisappear(it, peer, false, date) }
         (p["restrict"] as? JsonPrimitive)?.booleanOrNull?.let { applyRestricted(it, peer, false, date) }
-        if ((p["shot"] as? JsonPrimitive)?.booleanOrNull == true) addNote(peer, "${displayName(peer)} التقط لقطة شاشة", date)
+        if ((p["shot"] as? JsonPrimitive)?.booleanOrNull == true) addNote(peer, L.s(R.string.s0046, displayName(peer)), date)
         persist()
     }
     private fun applyDisappear(seconds: Int, chat: String, byMe: Boolean, date: Long) {
@@ -1978,15 +1980,15 @@ class Core(private val context: Context) {
         if (disappear(chat) == s) return
         updateChat(chat) { it.copy(extra = it.extra.with("disappear", if (s == 0) null else JsonPrimitive(s))
             .with("disappearSince", if (s == 0) null else SwiftJson.date(date))) }
-        val who = if (byMe) "أنت" else displayName(chat)
-        addNote(chat, if (s == 0) "$who أوقف الرسائل ذاتية الاختفاء" else "$who فعّل الرسائل ذاتية الاختفاء: ${DisappearTimer.title(s)}", date)
+        val who = if (byMe) L.s(R.string.s0099) else displayName(chat)
+        addNote(chat, if (s == 0) L.s(R.string.s0045, who) else L.s(R.string.s0055, who, DisappearTimer.title(s)), date)
         persist()
     }
     private fun applyRestricted(on: Boolean, chat: String, byMe: Boolean, date: Long) {
         if (isRestricted(chat) == on) return
         updateChat(chat) { it.copy(extra = it.extra.with("restricted", if (on) JsonPrimitive(true) else null)) }
-        val who = if (byMe) "أنت" else displayName(chat)
-        addNote(chat, if (on) "$who فعّل الدردشة المقيّدة" else "$who أوقف الدردشة المقيّدة", date)
+        val who = if (byMe) L.s(R.string.s0099) else displayName(chat)
+        addNote(chat, if (on) L.s(R.string.s0054, who) else L.s(R.string.s0044, who), date)
         persist()
     }
     /** A centred system capsule in the chat. */

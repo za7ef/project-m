@@ -3,6 +3,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import io.github.za7ef.projectm.data.attachment
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
@@ -51,7 +54,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-enum class Tab(val title: String) { chats("الدردشات"), contacts("جهات الاتصال"), calls("المكالمات"), updates("التحديثات"), settings("الإعدادات") }
+enum class Tab(val title: String) { chats(L.s(R.string.s0321)), contacts(L.s(R.string.s0646)), calls(L.s(R.string.s0402)), updates(L.s(R.string.s0282)), settings(L.s(R.string.s0261)) }
 
 @Composable
 fun MainScreen(core: Core, pendingChat: MutableState<String?>) {
@@ -200,22 +203,22 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = tabListPadding()) {
             item { LargeTitle(Tab.chats.title) }
-            item { GlassSearchField(search, { search = it }, "بحث", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) }
+            item { GlassSearchField(search, { search = it }, L.s(R.string.s0459), Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) }
             if (update != null) item { UpdateBanner(update) }
             if (lockedChats.isNotEmpty() && search.isEmpty()) item {
                 Row(Modifier.fillMaxWidth().clickable {
-                    AppLock.authenticate(ctx, "الدردشات المقفلة") { ok -> if (ok) lockedOpen = true }
+                    AppLock.authenticate(ctx, L.s(R.string.s0322)) { ok -> if (ok) lockedOpen = true }
                 }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(PMIcon.lock, PM.accent, Modifier.size(20.dp))
-                    Text("الدردشات المقفلة", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+                    Text(L.s(R.string.s0322), fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
                 }
             }
             // iOS ContentUnavailableView
             if (list.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 120.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Glyph(PMIcon.chats, PM.secondary, Modifier.size(44.dp))
-                    Text("لا توجد محادثات", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-                    Text("أضف جهة اتصال، ثم ابدأ المحادثة من زر الكتابة.", color = PM.secondary, fontSize = 15.sp,
+                    Text(L.s(R.string.s0838), fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Text(L.s(R.string.s0091), color = PM.secondary, fontSize = 15.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -232,11 +235,11 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
             if (!connected) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Glyph(PMIcon.wifiOff, PM.secondary, Modifier.size(22.dp)) }
         }, actions = {
             Box {
-                GlassCircleButton(PMIcon.compose, "محادثة جديدة", tint = PM.accent) { menu = true }
+                GlassCircleButton(PMIcon.compose, L.s(R.string.s0914), tint = PM.accent) { menu = true }
                 GlassMenu(menu, { menu = false }, alignLeft = true, preferAbove = false, items = listOf(
-                    GlassMenuItem("محادثة جديدة", PMIcon.chats) { compose() },
-                    GlassMenuItem("مجموعة جديدة", PMIcon.contacts) { newGroup = true },
-                    GlassMenuItem("رسالة جماعية", PMIcon.megaphone) { newList = true }))
+                    GlassMenuItem(L.s(R.string.s0914), PMIcon.chats) { compose() },
+                    GlassMenuItem(L.s(R.string.s0913), PMIcon.contacts) { newGroup = true },
+                    GlassMenuItem(L.s(R.string.s0709), PMIcon.megaphone) { newList = true }))
             }
         })
     }
@@ -246,17 +249,17 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
                 ChatRow(core, c, profiles.hashCode(), separator = i > 0) { lockedOpen = false; open(c.peer) }
             }
             if (lockedChats.isEmpty()) item {
-                Text("لا توجد دردشات مقفلة", color = PM.secondary, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                Text(L.s(R.string.s0834), color = PM.secondary, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 120.dp))
             }
         }
-        SoftTopBar("الدردشات المقفلة", back = { lockedOpen = false })
+        SoftTopBar(L.s(R.string.s0322), back = { lockedOpen = false })
     }
     deleteAsk?.let { p ->
         GlassAlertDialog(onDismissRequest = { deleteAsk = null },
-            title = { Text("مغادرة المجموعة وحذف المحادثة؟") },
-            confirmButton = { TextButton({ io.github.za7ef.projectm.data.ChatID.gid(p)?.let { core.leaveGroup(it) }; core.deleteChat(p); deleteAsk = null }) { Text("مغادرة وحذف", color = PM.danger) } },
-            dismissButton = { TextButton({ deleteAsk = null }) { Text("إلغاء") } })
+            title = { Text(L.s(R.string.s0962)) },
+            confirmButton = { TextButton({ io.github.za7ef.projectm.data.ChatID.gid(p)?.let { core.leaveGroup(it) }; core.deleteChat(p); deleteAsk = null }) { Text(L.s(R.string.s0964), color = PM.danger) } },
+            dismissButton = { TextButton({ deleteAsk = null }) { Text(L.s(R.string.s0152)) } })
     }
     if (newGroup) NewGroupFlow(core, onDismiss = { newGroup = false }) { chat -> newGroup = false; open(chat) }
     if (newList) NewListFlow(core, onDismiss = { newList = false }) { chat -> newList = false; open(chat) }
@@ -320,28 +323,28 @@ fun BellSlash(color: Color, modifier: Modifier) {
 }
 
 fun preview(m: io.github.za7ef.projectm.data.ChatMessage): String = when {
-    m.deleted == true -> "تم حذف هذه الرسالة"
-    m.hasGame -> m.text.ifEmpty { "🎮 لعبة" }
-    m.attachment != null -> (if (m.outgoing) "أنت: " else "") + when (m.attachment!!.kind) {
-        io.github.za7ef.projectm.data.AttachmentKind.image -> "📷 صورة"
-        io.github.za7ef.projectm.data.AttachmentKind.video -> "🎥 فيديو"
-        io.github.za7ef.projectm.data.AttachmentKind.file -> "📄 " + (m.attachment!!.name ?: "ملف")
-        io.github.za7ef.projectm.data.AttachmentKind.voice -> "🎙️ رسالة صوتية"
-        io.github.za7ef.projectm.data.AttachmentKind.location -> "📍 موقع"
-        io.github.za7ef.projectm.data.AttachmentKind.sticker -> "ملصق"
+    m.deleted == true -> L.s(R.string.s0599)
+    m.hasGame -> m.text.ifEmpty { L.s(R.string.s1103) }
+    m.attachment != null -> (if (m.outgoing) L.s(R.string.s0100) else "") + when (m.attachment!!.kind) {
+        io.github.za7ef.projectm.data.AttachmentKind.image -> L.s(R.string.s1107)
+        io.github.za7ef.projectm.data.AttachmentKind.video -> L.s(R.string.s1102)
+        io.github.za7ef.projectm.data.AttachmentKind.file -> "📄 " + (m.attachment!!.name ?: L.s(R.string.s0994))
+        io.github.za7ef.projectm.data.AttachmentKind.voice -> L.s(R.string.s1101)
+        io.github.za7ef.projectm.data.AttachmentKind.location -> L.s(R.string.s1106)
+        io.github.za7ef.projectm.data.AttachmentKind.sticker -> L.s(R.string.s0989)
         io.github.za7ef.projectm.data.AttachmentKind.gif -> "GIF"
     } + if (m.text.isNotEmpty()) ": ${m.text}" else ""
-    else -> (if (m.outgoing) "أنت: " else "") + m.text
+    else -> (if (m.outgoing) L.s(R.string.s0100) else "") + m.text
 }
 
 /** iOS style: today → time, yesterday → «أمس», this week → weekday, older → date. */
 fun shortTime(ms: Long): String {
-    val ar = Locale("ar")
+    val ar = io.github.za7ef.projectm.core.L.arLocale()
     fun day(t: Long): Long { val c = Calendar.getInstance().apply { timeInMillis = t; set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }; return c.timeInMillis / 86_400_000L }
     val days = day(System.currentTimeMillis()) - day(ms)
     return when {
         days <= 0L -> SimpleDateFormat("h:mm a", ar).format(Date(ms))
-        days == 1L -> "أمس"
+        days == 1L -> L.s(R.string.s0097)
         days < 7L -> SimpleDateFormat("EEEE", ar).format(Date(ms))
         else -> SimpleDateFormat("dd/MM/yyyy", ar).format(Date(ms))
     }
@@ -368,8 +371,8 @@ fun UpdateBanner(u: UpdateInfo) {
     Card(colors = CardDefaults.cardColors(containerColor = PM.surface), shape = RoundedCornerShape(26.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clickable { sheet = true }) {
         Column(Modifier.padding(14.dp)) {
-            Text("يتوفر تحديث جديد: ${u.version} (${u.build})", fontWeight = FontWeight.SemiBold)
-            Text("اضغط للتحديث من داخل التطبيق.", color = PM.secondary, fontSize = 13.sp)
+            Text(L.s(R.string.s1048, u.version, u.build), fontWeight = FontWeight.SemiBold)
+            Text(L.s(R.string.s0225), color = PM.secondary, fontSize = 13.sp)
         }
     }
 }
@@ -391,7 +394,7 @@ fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
             Box(Modifier.size(58.dp).clip(CircleShape).background(PM.accent).clickable { settle(0f); onDelete() }, contentAlignment = Alignment.Center) {
                 Glyph(PMIcon.trash, Color.White, Modifier.size(24.dp))
             }
-            Text("حذف", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(L.s(R.string.s0653), color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         }
         Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), 0) }
             .then(if (x.value > 1f) Modifier.clip(RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 26.dp, bottomEnd = 26.dp)).background(PM.surface2) else Modifier)

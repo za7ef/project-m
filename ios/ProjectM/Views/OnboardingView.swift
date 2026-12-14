@@ -26,24 +26,24 @@ struct OnboardingView: View {
     var nameOK: Bool { username.range(of: AppModel.loginRegex, options: .regularExpression) != nil }
     var nameHint: String? {
         if username.isEmpty { return nil }
-        if username.range(of: "^[a-z0-9_.]*$", options: .regularExpression) == nil { return "المسموح: حروف إنجليزية صغيرة وأرقام والنقطة والشرطة السفلية (_) فقط." }
-        if username.count < 3 { return "اسم الدخول 3 أحرف على الأقل." }
-        if username.count > 32 { return "اسم الدخول 32 حرفًا كحد أقصى." }
+        if username.range(of: "^[a-z0-9_.]*$", options: .regularExpression) == nil { return String(localized: "المسموح: حروف إنجليزية صغيرة وأرقام والنقطة والشرطة السفلية (_) فقط.") }
+        if username.count < 3 { return String(localized: "اسم الدخول 3 أحرف على الأقل.") }
+        if username.count > 32 { return String(localized: "اسم الدخول 32 حرفًا كحد أقصى.") }
         return nil
     }
     var handleOK: Bool { handle.range(of: AppModel.handleRegex, options: .regularExpression) != nil }
     var handleHint: (String, Bool) {
-        if handle.isEmpty { return ("من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _", false) }
-        if !handleOK { return ("المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _ فقط.", true) }
-        if handleFree == false { return ("هذا المعرّف محجوز أو مستخدم.", true) }
-        if handle == username { return ("يُفضَّل أن يختلف المعرّف عن اسم الدخول، حتى لا يعرف أحد نصف بيانات دخولك.", false) }
-        if handleFree == true { return ("المعرّف متاح ✓", false) }
+        if handle.isEmpty { return (String(localized: "من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _"), false) }
+        if !handleOK { return (String(localized: "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _ فقط."), true) }
+        if handleFree == false { return (String(localized: "هذا المعرّف محجوز أو مستخدم."), true) }
+        if handle == username { return (String(localized: "يُفضَّل أن يختلف المعرّف عن اسم الدخول، حتى لا يعرف أحد نصف بيانات دخولك."), false) }
+        if handleFree == true { return (String(localized: "المعرّف متاح ✓"), false) }
         return ("", false)
     }
     var passwordHint: String? {
         guard mode == .signUp else { return nil }
         if !password.isEmpty && password.count < AppModel.minPasswordLength { return "كلمة المرور \(AppModel.minPasswordLength) أحرف على الأقل." }
-        if !confirm.isEmpty && confirm != password { return "كلمتا المرور غير متطابقتين." }
+        if !confirm.isEmpty && confirm != password { return String(localized: "كلمتا المرور غير متطابقتين.") }
         return nil
     }
     var valid: Bool {
@@ -76,7 +76,7 @@ struct OnboardingView: View {
 
                     if mode == .signUp && step == 2 {
                         VStack(spacing: 12) {
-                            field("المعرّف العام", text: $handle, placeholder: "@اسم_المستخدم", content: .nickname)
+                            field(String(localized: "المعرّف العام"), text: $handle, placeholder: String(localized: "@اسم_المستخدم"), content: .nickname)
                                 .onChange(of: handle) { _, v in
                                     let l = v.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "@", with: "")
                                     if l != v { handle = l; return }
@@ -103,24 +103,24 @@ struct OnboardingView: View {
                                     .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                             }
                             if model.inviteNeeded || !invite.isEmpty {
-                                field("رمز الدعوة", text: $invite, placeholder: "XXXXXXXX")
+                                field(String(localized: "رمز الدعوة"), text: $invite, placeholder: "XXXXXXXX")
                             }
                             Button("رجوع") { step = 1; model.lastError = nil }.font(Theme.plex("Regular", 14))
                         }
                     } else {
                     VStack(spacing: 12) {
-                        field("اسم الدخول", text: $username, placeholder: "a-z 0-9 _ .")
+                        field(String(localized: "اسم الدخول"), text: $username, placeholder: "a-z 0-9 _ .")
                             .onChange(of: username) { _, v in
                                 let l = v.lowercased().replacingOccurrences(of: " ", with: "")
                                 if l != v { username = l }
                             }
                         if mode == .signUp {
-                            hint(nameHint ?? "اسم خاص للدخول فقط، لا يراه أحد غيرك. من 3 إلى 32 حرفًا.", error: nameHint != nil)
+                            hint(nameHint ?? String(localized: "اسم خاص للدخول فقط، لا يراه أحد غيرك. من 3 إلى 32 حرفًا."), error: nameHint != nil)
                         }
-                        field("كلمة المرور", text: $password, placeholder: "••••••••", secure: true,
+                        field(String(localized: "كلمة المرور"), text: $password, placeholder: "••••••••", secure: true,
                               content: mode == .signUp ? .newPassword : .password)
                         if mode == .signUp {
-                            field("تأكيد كلمة المرور", text: $confirm, placeholder: "••••••••", secure: true, content: .newPassword)
+                            field(String(localized: "تأكيد كلمة المرور"), text: $confirm, placeholder: "••••••••", secure: true, content: .newPassword)
                             if let h = passwordHint { hint(h, error: true) }
                         }
                     }
@@ -143,7 +143,7 @@ struct OnboardingView: View {
 
                     if mode == .login {
                         Button { pickFile = true } label: {
-                            Label(restoreName.map { "سيُستعاد من: \($0)" } ?? "استعادة من ملف", systemImage: "doc.badge.arrow.up")
+                            Label(restoreName.map { "سيُستعاد من: \($0)" } ?? String(localized: "استعادة من ملف"), systemImage: "doc.badge.arrow.up")
                         }
                         .buttonStyle(.glass)
                         if restoreName != nil {
@@ -169,15 +169,15 @@ struct OnboardingView: View {
                     } label: {
                         Group {
                             if busy { ProgressView() }
-                            else { Text(mode == .login ? "تسجيل الدخول" : step == 1 ? "التالي" : "إنشاء الحساب").font(Theme.plex("SemiBold", 17)) }
+                            else { Text(mode == .login ? String(localized: "تسجيل الدخول") : step == 1 ? String(localized: "التالي") : String(localized: "إنشاء الحساب")).font(Theme.plex("SemiBold", 17)) }
                         }
                         .frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.glassProminent)
                     .disabled(!valid || busy)
                     Text(mode == .signUp
-                         ? "تُنشأ مفاتيح التشفير على هذا الجهاز، وتُحفظ على الخادم نسخة مشفّرة منها بكلمة المرور."
-                         : "يستعيد تسجيل الدخول جهات الاتصال ومفاتيح التشفير، والمحادثات إذا كان النسخ الاحتياطي مفعّلًا.")
+                         ? String(localized: "تُنشأ مفاتيح التشفير على هذا الجهاز، وتُحفظ على الخادم نسخة مشفّرة منها بكلمة المرور.")
+                         : String(localized: "يستعيد تسجيل الدخول جهات الاتصال ومفاتيح التشفير، والمحادثات إذا كان النسخ الاحتياطي مفعّلًا."))
                         .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(24)
@@ -189,7 +189,7 @@ struct OnboardingView: View {
                 if let d = try? Data(contentsOf: url), BackupFile.unwrap(d) != nil {
                     restoreFile = d; restoreName = url.lastPathComponent; model.lastError = nil
                 } else {
-                    model.lastError = "الملف ليس نسخة احتياطية من Project M."
+                    model.lastError = String(localized: "الملف ليس نسخة احتياطية من Project M.")
                 }
             }
         }

@@ -55,9 +55,9 @@ struct PickedPlace: Identifiable, Hashable {
     func hash(into h: inout Hasher) { h.combine(id) }
 
     init(_ item: MKMapItem) {
-        name = item.name ?? "مكان"
+        name = item.name ?? String(localized: "مكان")
         let p = item.placemark
-        detail = [p.thoroughfare, p.subLocality, p.locality].compactMap { $0 }.joined(separator: "، ")
+        detail = [p.thoroughfare, p.subLocality, p.locality].compactMap { $0 }.joined(separator: String(localized: "، "))
         coordinate = p.coordinate
         icon = PickedPlace.symbol(item.pointOfInterestCategory)
     }
@@ -106,7 +106,7 @@ struct LocationPickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "ابحث عن مكان")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "ابحث عن مكان"))
             .onChange(of: query) { _, q in search(q) }
         }
         .scrollEdgeEffectStyle(.soft, for: .all)
@@ -158,7 +158,7 @@ struct LocationPickerSheet: View {
     }
 
     var accuracy: String {
-        guard let a = live.location?.horizontalAccuracy, a >= 0 else { return "جارٍ تحديد الموقع…" }
+        guard let a = live.location?.horizontalAccuracy, a >= 0 else { return String(localized: "جارٍ تحديد الموقع…") }
         return "دقة ±\(Int(a.rounded())) م"
     }
 
@@ -173,13 +173,13 @@ struct LocationPickerSheet: View {
                 Section {
                     if moved, let c = center {
                         Button { send(c.latitude, c.longitude, nil) } label: {
-                            row(icon: "mappin.circle.fill", tint: .red, title: "إرسال هذا الموقع", sub: "النقطة في منتصف الخريطة")
+                            row(icon: "mappin.circle.fill", tint: .red, title: String(localized: "إرسال هذا الموقع"), sub: String(localized: "النقطة في منتصف الخريطة"))
                         }
                     }
                     Button {
                         if let l = live.location { send(l.coordinate.latitude, l.coordinate.longitude, nil, reverse: true) }
                     } label: {
-                        row(icon: "location.circle.fill", tint: .blue, title: "إرسال موقعك الحالي", sub: live.denied ? "اسمح بالوصول إلى الموقع من «الإعدادات»" : accuracy)
+                        row(icon: "location.circle.fill", tint: .blue, title: String(localized: "إرسال موقعك الحالي"), sub: live.denied ? String(localized: "اسمح بالوصول إلى الموقع من «الإعدادات»") : accuracy)
                     }
                     .disabled(live.location == nil)
                 } footer: {
@@ -194,7 +194,7 @@ struct LocationPickerSheet: View {
     }
 
     func placeRow(_ p: PickedPlace) -> some View {
-        Button { send(p.coordinate.latitude, p.coordinate.longitude, p.detail.isEmpty ? p.name : p.name + "، " + p.detail) } label: {
+        Button { send(p.coordinate.latitude, p.coordinate.longitude, p.detail.isEmpty ? p.name : p.name + String(localized: "، ") + p.detail) } label: {
             row(icon: p.icon, tint: Theme.accent, title: p.name, sub: p.detail)
         }
     }
@@ -215,7 +215,7 @@ struct LocationPickerSheet: View {
         if label != nil || !reverse { onSend(lat, lon, label); return }
         Task { @MainActor in
             let pm = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lon)).first
-            let name = pm.map { [$0.name, $0.locality].compactMap { $0 }.joined(separator: "، ") }
+            let name = pm.map { [$0.name, $0.locality].compactMap { $0 }.joined(separator: String(localized: "، ")) }
             onSend(lat, lon, name)
         }
     }
@@ -268,14 +268,14 @@ struct LocationViewer: View {
 
     var item: MKMapItem {
         let i = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-        i.name = place ?? "الموقع"
+        i.name = place ?? String(localized: "الموقع")
         return i
     }
 
     var body: some View {
         NavigationStack {
             Map(position: $position) {
-                Marker(place ?? "الموقع", coordinate: coordinate).tint(.red)
+                Marker(place ?? String(localized: "الموقع"), coordinate: coordinate).tint(.red)
                 UserAnnotation()
             }
             .mapControls { MapUserLocationButton(); MapCompass(); MapScaleView() }

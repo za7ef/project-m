@@ -27,7 +27,7 @@ extension AppModel {
     func startCall(to peer: String, video: Bool = false) {
         guard call == nil, isContact(peer) else { return }
         guard AVAudioApplication.shared.recordPermission != .denied else {
-            lastError = "اسمح للتطبيق باستخدام الميكروفون من «الإعدادات» لإجراء المكالمات."; return
+            lastError = String(localized: "اسمح للتطبيق باستخدام الميكروفون من «الإعدادات» لإجراء المكالمات."); return
         }
         let c = ActiveCall(callId: Self.random(16), peer: peer, outgoing: true, secret: Self.random(32))
         c.video = video
@@ -35,20 +35,20 @@ extension AppModel {
         call = c
         callKit.startOutgoing(c.uuid, peer: peer, video: video)
         Task {
-            guard await AVAudioApplication.requestRecordPermission() else { finishCall(.failed, reason: "الميكروفون غير مسموح"); return }
+            guard await AVAudioApplication.requestRecordPermission() else { finishCall(.failed, reason: String(localized: "الميكروفون غير مسموح")); return }
             do {
                 try await openRelay(c, side: 0)
                 await signal(peer, "invite", c, extra: ["secret": c.secret.base64EncodedString(), "media": video ? "video" : "audio"])
                 if video { self.startCamera() }      // our preview shows while it rings; frames flow once the relay connects
             } catch {
-                finishCall(.failed, reason: (error as? APIError)?.errorDescription ?? "تعذّر بدء المكالمة")
+                finishCall(.failed, reason: (error as? APIError)?.errorDescription ?? String(localized: "تعذّر بدء المكالمة"))
                 return
             }
             armTimer(Self.ringTimeout) { [weak self] in
                 guard let self, let cur = self.call, cur === c, cur.phase == .calling else { return }
                 Task { await self.signal(peer, "cancel", c) }
                 self.callKit.reportEnded(c.uuid, .unanswered)
-                self.finishCall(.noAnswer, reason: "لم يُرَد")
+                self.finishCall(.noAnswer, reason: String(localized: "لم يُرَد"))
             }
         }
     }
@@ -136,7 +136,7 @@ extension AppModel {
             armTimer(Self.ringTimeout) { [weak self] in
                 guard let self, let cur = self.call, cur === c, cur.phase == .incoming else { return }
                 self.callKit.reportEnded(c.uuid, .unanswered)
-                self.finishCall(.missed, reason: "مكالمة فائتة")
+                self.finishCall(.missed, reason: String(localized: "مكالمة فائتة"))
             }
         case "ringing":
             current?.peerRinging = true
@@ -150,31 +150,31 @@ extension AppModel {
                 guard let self, let cur = self.call, cur === c, cur.phase == .connecting else { return }
                 Task { await self.signal(peer, "end", c) }
                 self.callKit.reportEnded(c.uuid, .failed)
-                self.finishCall(.failed, reason: "تعذّر الاتصال")
+                self.finishCall(.failed, reason: String(localized: "تعذّر الاتصال"))
             }
         case "decline", "busy":
             guard let c = current else { return }
             if !(c.outgoing && c.isCalling) {                       // after answer: treat as a hang-up
                 callKit.reportEnded(c.uuid, .remoteEnded)
-                finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة"); return
+                finishCall(c.connectedAt == nil ? .failed : .completed, reason: String(localized: "انتهت المكالمة")); return
             }
             callKit.reportEnded(c.uuid, .remoteEnded)
-            finishCall(op == "busy" ? .busy : .declined, reason: op == "busy" ? "الطرف الآخر في مكالمة" : "رُفضت المكالمة")
+            finishCall(op == "busy" ? .busy : .declined, reason: op == "busy" ? String(localized: "الطرف الآخر في مكالمة") : String(localized: "رُفضت المكالمة"))
         case "cancel":
             if let c = current, !c.isIncoming, !(c.outgoing && c.isCalling) {
                 callKit.reportEnded(c.uuid, .remoteEnded)          // a «cancel» after answer still ends the call
-                finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة")
+                finishCall(c.connectedAt == nil ? .failed : .completed, reason: String(localized: "انتهت المكالمة"))
             } else if let c = current, !c.outgoing, c.phase == .incoming {
                 callKit.reportEnded(c.uuid, .remoteEnded)
-                finishCall(.missed, reason: "مكالمة فائتة")
+                finishCall(.missed, reason: String(localized: "مكالمة فائتة"))
             } else if current == nil, !callLog.contains(where: { $0.id == idHex }) {
                 logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed))
             }
         case "end":
             guard let c = current else { return }
             callKit.reportEnded(c.uuid, .remoteEnded)
-            if c.isIncoming { finishCall(.missed, reason: "مكالمة فائتة") }
-            else { finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة") }
+            if c.isIncoming { finishCall(.missed, reason: String(localized: "مكالمة فائتة")) }
+            else { finishCall(c.connectedAt == nil ? .failed : .completed, reason: String(localized: "انتهت المكالمة")) }
         default: break
         }
     }
@@ -192,7 +192,7 @@ extension AppModel {
         Task {
             guard await AVAudioApplication.requestRecordPermission() else {
                 await signal(c.peer, "decline", c); callKit.reportEnded(c.uuid, .failed)
-                finishCall(.failed, reason: "الميكروفون غير مسموح"); return
+                finishCall(.failed, reason: String(localized: "الميكروفون غير مسموح")); return
             }
             do {
                 try await openRelay(c, side: 1)
@@ -204,13 +204,13 @@ extension AppModel {
             } catch {
                 await signal(c.peer, "end", c)
                 callKit.reportEnded(c.uuid, .failed)
-                finishCall(.failed, reason: "تعذّر الاتصال"); return
+                finishCall(.failed, reason: String(localized: "تعذّر الاتصال")); return
             }
             armTimer(Self.connectTimeout) { [weak self] in
                 guard let self, let cur = self.call, cur === c, cur.phase == .connecting else { return }
                 Task { await self.signal(c.peer, "end", c) }
                 self.callKit.reportEnded(c.uuid, .failed)
-                self.finishCall(.failed, reason: "تعذّر الاتصال")
+                self.finishCall(.failed, reason: String(localized: "تعذّر الاتصال"))
             }
         }
     }
@@ -239,12 +239,12 @@ extension AppModel {
         if case .ended = c.phase { return }
         switch c.phase {
         case .calling:
-            Task { await signal(c.peer, "cancel", c) }; finishCall(.cancelled, reason: "أُلغيت المكالمة")
+            Task { await signal(c.peer, "cancel", c) }; finishCall(.cancelled, reason: String(localized: "أُلغيت المكالمة"))
         case .incoming:
-            Task { await signal(c.peer, "decline", c) }; finishCall(.declined, reason: "رُفضت المكالمة")
+            Task { await signal(c.peer, "decline", c) }; finishCall(.declined, reason: String(localized: "رُفضت المكالمة"))
         default:
             Task { await signal(c.peer, "end", c) }
-            finishCall(c.connectedAt == nil ? .cancelled : .completed, reason: "انتهت المكالمة")
+            finishCall(c.connectedAt == nil ? .cancelled : .completed, reason: String(localized: "انتهت المكالمة"))
         }
     }
 
@@ -321,7 +321,7 @@ extension AppModel {
     private func remoteBye(_ c: ActiveCall) {
         guard call === c, !c.isEnded else { return }
         callKit.reportEnded(c.uuid, .remoteEnded)
-        finishCall(c.connectedAt == nil ? .failed : .completed, reason: "انتهت المكالمة")
+        finishCall(c.connectedAt == nil ? .failed : .completed, reason: String(localized: "انتهت المكالمة"))
     }
 
     /// 2.8.2: no packet at all (audio, video or the 1 s relay hello) for 10 s → the other side is gone.
@@ -336,7 +336,7 @@ extension AppModel {
                 if Date().timeIntervalSince(sink.lastPacket) > 10 {
                     Task { await self.signal(c.peer, "end", c, extra: ["reason": "timeout"]) }
                     self.callKit.reportEnded(c.uuid, .failed)
-                    self.finishCall(.completed, reason: "انقطع الاتصال")
+                    self.finishCall(.completed, reason: String(localized: "انقطع الاتصال"))
                     return
                 }
             }
@@ -390,7 +390,7 @@ extension AppModel {
             case .notDetermined:
                 guard await AVCaptureDevice.requestAccess(for: .video) else { return }
             default:
-                lastError = "اسمح للتطبيق باستخدام الكاميرا من «الإعدادات» لمكالمات الفيديو."; return
+                lastError = String(localized: "اسمح للتطبيق باستخدام الكاميرا من «الإعدادات» لمكالمات الفيديو."); return
             }
             guard call === c else { return }
             if c.sharing { stopScreenShare() }
@@ -417,7 +417,7 @@ extension AppModel {
     func startInAppScreenShare() {
         guard let tx = screenSender, call?.phase == .active else { return }
         tx.startInApp { ok in
-            Task { @MainActor [weak self] in if !ok { self?.lastError = "تعذّر بدء مشاركة الشاشة." } }
+            Task { @MainActor [weak self] in if !ok { self?.lastError = String(localized: "تعذّر بدء مشاركة الشاشة.") } }
         }
     }
 

@@ -3,6 +3,9 @@
 // text size, chat list, wallpaper and «استعادة الافتراضي», in the same order.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,10 +43,10 @@ fun AppearancePage(core: Core, back: () -> Unit) {
     var confirmReset by remember { mutableStateOf(false) }
     if (wall) { BackHandler { wall = false }; WallpaperPage(core, null) { wall = false }; return }
     val tick by core.wallpaperTick.collectAsState()
-    ListPage("المظهر", back) {
+    ListPage(L.s(R.string.s0386), back) {
         item { key(tick) { BubblePreview(core) } }
         item {
-            IOSHeader("الوضع")
+            IOSHeader(L.s(R.string.s0440))
             IOSCard(top = 0) {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     SegmentedPicker(ThemeMode.entries.map { it.title }, Appearance.theme.ordinal) { Appearance.updateTheme(ThemeMode.entries[it]) }
@@ -51,57 +54,57 @@ fun AppearancePage(core: Core, back: () -> Unit) {
             }
         }
         item {
-            IOSHeader("لون الرسائل المرسلة")
+            IOSHeader(L.s(R.string.s0887))
             IOSCard(top = 0) { ColorDots(Appearance.sentColor) { Appearance.updateSent(it) } }
         }
         item {
-            IOSHeader("لون الرسائل المستلمة")
+            IOSHeader(L.s(R.string.s0888))
             IOSCard(top = 0) {
-                IOSRow("رمادي تلقائي", toggle = Appearance.receivedColor == null,
+                IOSRow(L.s(R.string.s0718), toggle = Appearance.receivedColor == null,
                     onToggle = { Appearance.updateReceived(if (it) null else Appearance.lightGray) })
                 Appearance.receivedColor?.let { rc ->
                     Box(Modifier.fillMaxWidth().height(0.5.dp).padding(start = 20.dp).background(PM.separator))
                     ColorDots(rc, extra = listOf(Appearance.lightGray, Appearance.darkGray)) { Appearance.updateReceived(it) }
                 }
             }
-            IOSFooter("يتغيّر لون النص تلقائيًا ليبقى واضحًا.")
+            IOSFooter(L.s(R.string.s1047))
         }
         item {
-            IOSHeader("لون التطبيق")
+            IOSHeader(L.s(R.string.s0886))
             IOSCard(top = 0) { ColorDots(Appearance.accent) { Appearance.updateAccent(it) } }
         }
         item {
-            IOSHeader("حجم النص")
+            IOSHeader(L.s(R.string.s0649))
             IOSCard(top = 0) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("أ", fontSize = 13.sp)
+                    Text(L.s(R.string.s0077), fontSize = 13.sp)
                     Slider(Appearance.textSize, { Appearance.updateTextSize(Math.round(it).toFloat()) }, valueRange = 14f..24f, steps = 9,
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = PM.accent, inactiveTrackColor = PM.surface2,
                             activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-                    Text("أ", fontSize = 22.sp)
+                    Text(L.s(R.string.s0077), fontSize = 22.sp)
                 }
             }
         }
         item {
-            IOSHeader("قائمة المحادثات")
+            IOSHeader(L.s(R.string.s0788))
             IOSCard(top = 0) {
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    IOSRow("كثافة القائمة", value = Appearance.density.title, chevron = true) { menu = true }
+                    IOSRow(L.s(R.string.s0814), value = Appearance.density.title, chevron = true) { menu = true }
                     GlassMenu(menu, { menu = false }, alignLeft = true, preferAbove = false, width = 200.dp, items = ListDensity.entries.map { d ->
                         GlassMenuItem(d.title, checked = Appearance.density == d) { Appearance.updateDensity(d) }
                     })
                 }
-                IOSRow("معاينة آخر رسالة", toggle = Appearance.showPreview, onToggle = { core.setShowPreview(it) }) { core.setShowPreview(!Appearance.showPreview) }
+                IOSRow(L.s(R.string.s0951), toggle = Appearance.showPreview, onToggle = { core.setShowPreview(it) }) { core.setShowPreview(!Appearance.showPreview) }
             }
         }
         item {
-            IOSCard { IOSRow("خلفية المحادثات", PMIcon.photo, color = PM.accent) { wall = true } }
-            IOSFooter("يمكن اختيار خلفية مختلفة لكل محادثة من معلوماتها.")
+            IOSCard { IOSRow(L.s(R.string.s0688), PMIcon.photo, color = PM.accent) { wall = true } }
+            IOSFooter(L.s(R.string.s1073))
         }
         item {
-            IOSCard { IOSRow("استعادة الافتراضي", color = PM.danger) { confirmReset = true } }
+            IOSCard { IOSRow(L.s(R.string.s0192), color = PM.danger) { confirmReset = true } }
         }
     }
     if (confirmReset) {
@@ -118,9 +121,9 @@ private fun BubblePreview(core: Core) {
         WallpaperView(core.defaultWallpaper(), Modifier.matchParentSize())
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // RTL: Start = right (theirs), End = left (mine), as in the chat
-            PreviewBubble("مرحبًا! كيف الحال؟", Appearance.receivedFill, null, ts, Alignment.Start)
+            PreviewBubble(L.s(R.string.s0927), Appearance.receivedFill, null, ts, Alignment.Start)
             val s = Appearance.sentColor
-            PreviewBubble("تمام، أجرّب الألوان الجديدة 🎨", s, Brush.verticalGradient(listOf(lighten(s), s)), ts, Alignment.End)
+            PreviewBubble(L.s(R.string.s0608), s, Brush.verticalGradient(listOf(lighten(s), s)), ts, Alignment.End)
         }
     }
 }
@@ -187,7 +190,7 @@ private fun ColorPickerDialog(start: Color, dismiss: () -> Unit, done: (Color) -
     Dialog(dismiss) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(PM.surface).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("لون مخصص", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.text, modifier = Modifier.weight(1f))
+                Text(L.s(R.string.s0891), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.text, modifier = Modifier.weight(1f))
                 Box(Modifier.size(34.dp).clip(CircleShape).background(cur).border(1.dp, PM.text.copy(alpha = 0.12f), CircleShape))
             }
             val hueColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, 1f, 1f)))
@@ -212,9 +215,9 @@ private fun ColorPickerDialog(start: Color, dismiss: () -> Unit, done: (Color) -
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("إلغاء", color = PM.accent, fontSize = 17.sp, modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(PM.surface2)
+                Text(L.s(R.string.s0152), color = PM.accent, fontSize = 17.sp, modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(PM.surface2)
                     .clickable(onClick = dismiss).padding(vertical = 11.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Text("تم", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
+                Text(L.s(R.string.s0584), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).clip(RoundedCornerShape(50))
                     .background(PM.accent).clickable { done(cur) }.padding(vertical = 11.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }

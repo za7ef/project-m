@@ -44,11 +44,11 @@ struct StatusTabView: View {
             .scrollEdgeEffectStyle(.soft, for: .all)
             .navigationTitle("التحديثات")
             .toolbar { toolbarItems }
-            .overlay { if busy { ProgressView("جارٍ النشر…").padding().glassEffect(in: .rect(cornerRadius: 16)) } }
+            .overlay { if busy { ProgressView(String(localized: "جارٍ النشر…")).padding().glassEffect(in: .rect(cornerRadius: 16)) } }
             .sheet(isPresented: $composingText) { TextStatusComposer() }
             .sheet(isPresented: $showPrivacy) { StatusPrivacyView() }
             .fullScreenCover(isPresented: $showCamera) {
-                CameraCaptureView(sendTitle: "إرسال كتحديث") { m, caption in postCaptured(m, caption: caption) }
+                CameraCaptureView(sendTitle: String(localized: "إرسال كتحديث")) { m, caption in postCaptured(m, caption: caption) }
             }
             .fullScreenCover(item: Binding(get: { viewing.map(OwnerID.init) }, set: { viewing = $0?.id })) { o in
                 StatusViewer(owner: o.id)
@@ -80,7 +80,7 @@ struct StatusTabView: View {
             StatusRing(peer: model.me, count: mine.count, unseen: false)
             VStack(alignment: .leading, spacing: 2) {
                 Text("تحديثي").font(.headline)
-                Text(mine.isEmpty ? "اضغط لإضافة تحديث" : "\(mine.count) · \(Self.ago(mine.last!.created))")
+                Text(mine.isEmpty ? String(localized: "اضغط لإضافة تحديث") : "\(mine.count) · \(Self.ago(mine.last!.created))")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
@@ -101,7 +101,7 @@ struct StatusTabView: View {
         .contentShape(Rectangle())
         .onTapGesture { viewing = o }
         .contextMenu {
-            Button(model.settings.statusMuted.contains(o) ? "إلغاء الكتم" : "كتم التحديثات",
+            Button(model.settings.statusMuted.contains(o) ? String(localized: "إلغاء الكتم") : String(localized: "كتم التحديثات"),
                    systemImage: model.settings.statusMuted.contains(o) ? "speaker.wave.2" : "speaker.slash") { model.toggleStatusMute(o) }
         }
     }
@@ -130,10 +130,10 @@ struct StatusTabView: View {
                 if let movie = try? await it.loadTransferable(type: PickedMovie.self) {
                     err = await model.postVideoStatus(movie.url, caption: "")
                     try? FileManager.default.removeItem(at: movie.url)
-                } else { err = "تعذّر فتح المقطع." }
+                } else { err = String(localized: "تعذّر فتح المقطع.") }
             } else {
                 let d = try? await it.loadTransferable(type: Data.self)
-                if let d { err = await model.postImageStatus(d, caption: "") } else { err = "تعذّر فتح الصورة." }
+                if let d { err = await model.postImageStatus(d, caption: "") } else { err = String(localized: "تعذّر فتح الصورة.") }
             }
             if let err { model.lastError = err }
             busy = false
@@ -143,7 +143,7 @@ struct StatusTabView: View {
 
     static func ago(_ d: Date) -> String {
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "ar")
+        f.locale = L10n.locale
         f.unitsStyle = .short
         return f.localizedString(for: d, relativeTo: Date())
     }
@@ -345,7 +345,7 @@ struct StatusViewer: View {
             HStack(spacing: 10) {
                 PeerAvatar(peer: owner, size: 36)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(mine ? "تحديثي" : model.displayName(owner)).font(.subheadline.bold())
+                    Text(mine ? String(localized: "تحديثي") : model.displayName(owner)).font(.subheadline.bold())
                     if let s = current { Text(StatusTabView.ago(s.created)).font(.caption).opacity(0.8) }
                 }
                 Spacer()

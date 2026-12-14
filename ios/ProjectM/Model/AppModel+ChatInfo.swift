@@ -56,7 +56,7 @@ extension AppModel {
     /// «متصل الآن» / «آخر ظهور اليوم 10:45 م» / «آخر ظهور أمس 9:02 ص» / «آخر ظهور 12/3/2026». Empty when unknown or hidden.
     func presenceText(_ peer: String) -> String {
         guard !settings.presenceHidden, let p = presence[peer], !p.hidden else { return "" }
-        if p.online { return "متصل الآن" }
+        if p.online { return String(localized: "متصل الآن") }
         guard let d = p.lastSeen else { return "" }
         let time = Self.presenceTime.string(from: d)
         let cal = Calendar.current
@@ -67,13 +67,13 @@ extension AppModel {
 
     static let presenceTime: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ar@numbers=latn")
+        f.locale = L10n.latnLocale
         f.dateFormat = "h:mm a"
         return f
     }()
     static let presenceDate: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ar@numbers=latn")
+        f.locale = L10n.latnLocale
         f.dateFormat = "d/M/yyyy"
         return f
     }()
@@ -95,7 +95,7 @@ extension AppModel {
     /// Restricted chats tell the other side about screenshots (iOS only reports them after the fact; it can't block them).
     func reportScreenshot(chat: String) {
         guard ChatID.isDirect(chat), chats[chat]?.restricted == true else { return }
-        addNote(chat, "التقطتَ لقطة شاشة", date: Date())
+        addNote(chat, String(localized: "التقطتَ لقطة شاشة"), date: Date())
         Task { try? await encryptAndSend(peer: chat, payload: ["kind": "chatctl", "shot": true, "v": 1]) }
     }
 
@@ -113,7 +113,7 @@ extension AppModel {
         c.disappear = s == 0 ? nil : s
         c.disappearSince = s == 0 ? nil : date
         chats[chat] = c
-        let who = byMe ? "أنت" : displayName(chat)
+        let who = byMe ? String(localized: "أنت") : displayName(chat)
         addNote(chat, s == 0 ? "\(who) أوقف الرسائل ذاتية الاختفاء" : "\(who) فعّل الرسائل ذاتية الاختفاء: \(DisappearTimer.title(s))", date: date)
         persist()
     }
@@ -123,7 +123,7 @@ extension AppModel {
         guard (c.restricted ?? false) != on else { return }
         c.restricted = on ? true : nil
         chats[chat] = c
-        let who = byMe ? "أنت" : displayName(chat)
+        let who = byMe ? String(localized: "أنت") : displayName(chat)
         addNote(chat, on ? "\(who) فعّل الدردشة المقيّدة" : "\(who) أوقف الدردشة المقيّدة", date: date)
         persist()
     }

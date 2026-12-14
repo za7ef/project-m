@@ -74,7 +74,7 @@ fun GlassMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<GlassMenuIte
         AnimatedVisibility(vis,
             enter = scaleIn(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f, transformOrigin = origin) + fadeIn(tween(140)),
             exit = scaleOut(tween(160), targetScale = 0.5f, transformOrigin = origin) + fadeOut(tween(140))) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
                 Column(Modifier.padding(6.dp).width(width).glass(RoundedCornerShape(26.dp), tint = MENU_TINT, blur = 24.dp)) {
                     header?.let { it(); Box(Modifier.fillMaxWidth().height(6.dp).background(Color.Black.copy(alpha = 0.18f))) }
                     items.forEachIndexed { i, it ->
@@ -108,7 +108,7 @@ private fun MenuRow(it: GlassMenuItem, click: () -> Unit) {
 fun GlassAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: (@Composable () -> Unit)? = null,
                      title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null) {
     Dialog(onDismissRequest) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
             // 1.7.4: iOS UIAlertController copy: 270 dp, centred title (17 semibold) + message (13), full-width buttons split by hairlines
             Column(Modifier.width(270.dp).glass(RoundedCornerShape(14.dp), tint = MENU_TINT, blur = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {

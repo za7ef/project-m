@@ -57,7 +57,7 @@ struct ChatListView: View {
                                            description: Text("أضف جهة اتصال، ثم ابدأ المحادثة من زر الكتابة."))
                 }
             }
-            .searchable(text: $search, prompt: "بحث")
+            .searchable(text: $search, prompt: String(localized: "بحث"))
             .navigationTitle("الدردشات")
             .scrollEdgeEffectStyle(.soft, for: .all)
             .toolbar {
@@ -106,7 +106,7 @@ struct ChatListView: View {
 
     func openLocked() {
         Task {
-            if await AppLock.authenticate(reason: "افتح الدردشات المقفلة") { showLocked = true }
+            if await AppLock.authenticate(reason: String(localized: "افتح الدردشات المقفلة")) { showLocked = true }
         }
     }
 
@@ -165,7 +165,7 @@ struct ChatRow: View {
     var previewLine: String {
         guard let m = conversation.messages.last else { return " " }
         if ChatID.gid(conversation.peer) != nil, m.system != true, m.deleted != true {
-            let who = m.outgoing ? "أنت" : m.sender.map(model.displayName) ?? ""
+            let who = m.outgoing ? String(localized: "أنت") : m.sender.map(model.displayName) ?? ""
             if !who.isEmpty { return who + ": " + m.preview }
         }
         return m.preview
@@ -175,7 +175,7 @@ struct ChatRow: View {
     static func stamp(_ d: Date, now: Date = Date()) -> String {
         let cal = Calendar.current
         if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
-        if cal.isDateInYesterday(d) { return "أمس" }
+        if cal.isDateInYesterday(d) { return String(localized: "أمس") }
         if let days = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: now)).day, days < 7 {
             return d.formatted(.dateTime.weekday(.wide))
         }

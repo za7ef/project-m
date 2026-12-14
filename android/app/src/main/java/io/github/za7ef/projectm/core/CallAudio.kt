@@ -4,6 +4,8 @@
 // -> MediaRelay; and the reverse (Opus -> MediaCodec -> AudioTrack). Opus encode needs Android 10, our minimum.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.*
@@ -73,7 +75,7 @@ class CallAudio(private val ctx: Context) {
         val minRec = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val r = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(minRec, FRAME * 2 * 4))
-        if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); throw IllegalStateException("تعذّر تشغيل الميكروفون.") }
+        if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); throw IllegalStateException(L.s(R.string.s0545)) }
         rec = r
         val sid = r.audioSessionId
         if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(sid)?.let { it.enabled = true; effects.add(it) }

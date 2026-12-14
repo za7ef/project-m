@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">Langue</string>
+    <string name="l_system">Langue du téléphone</string>
+    <string name="l_footer">L’interface de l’app utilise cette langue. Les messages eux-mêmes ne sont pas traduits.</string>
+</resources>

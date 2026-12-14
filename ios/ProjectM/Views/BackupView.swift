@@ -29,7 +29,7 @@ struct BackupView: View {
             }
 
             Section {
-                Button { if let d = model.localBackupData() { exportDoc = BackupDocument(data: d) } else { message = "تعذّر إنشاء النسخة." } } label: {
+                Button { if let d = model.localBackupData() { exportDoc = BackupDocument(data: d) } else { message = String(localized: "تعذّر إنشاء النسخة.") } } label: {
                     Label("إنشاء نسخة الآن", systemImage: "square.and.arrow.down")
                 }
                 Toggle(isOn: Binding(get: { model.secrets?.localAutoDaily == true },

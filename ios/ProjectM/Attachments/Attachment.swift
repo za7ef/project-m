@@ -119,7 +119,7 @@ enum MediaStore {
 extension ChatMessage {
     /// One-line summary for the chat list.
     var preview: String {
-        if deleted == true { return "🚫 تم حذف هذه الرسالة" }
+        if deleted == true { return String(localized: "🚫 تم حذف هذه الرسالة") }
         guard let a = attachment else { return text }
         let label: String
         switch a.kind {

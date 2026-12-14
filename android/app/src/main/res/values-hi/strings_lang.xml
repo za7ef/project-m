@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">भाषा</string>
+    <string name="l_system">फ़ोन की भाषा</string>
+    <string name="l_footer">ऐप का इंटरफ़ेस इसी भाषा में दिखता है। संदेशों का अनुवाद नहीं होता।</string>
+</resources>

@@ -7,6 +7,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -92,8 +95,8 @@ object UpdateChecker {
             c.setRequestProperty("user-agent", "ProjectM-Android")
             c.connectTimeout = 15_000; c.readTimeout = 15_000
             try {
-                if (c.responseCode == 403 || c.responseCode == 429) throw UpdateError("تجاوزت عدد طلبات التحقق المسموح من GitHub. حاول بعد قليل.")
-                if (c.responseCode != 200) throw UpdateError("تعذّر الوصول إلى GitHub (${c.responseCode}).")
+                if (c.responseCode == 403 || c.responseCode == 429) throw UpdateError(L.s(R.string.s0478))
+                if (c.responseCode != 200) throw UpdateError(L.s(R.string.s0527, c.responseCode))
                 val arr = Json.parseToJsonElement(c.inputStream.readBytes().decodeToString()).jsonArray
                 var best: UpdateInfo? = null
                 for (e in arr) {
@@ -116,7 +119,7 @@ object UpdateChecker {
                 available.value = best
                 best
             } catch (e: UpdateError) { throw e
-            } catch (e: Exception) { throw UpdateError("تعذّر التحقق من التحديثات. تأكد من الاتصال بالإنترنت.")
+            } catch (e: Exception) { throw UpdateError(L.s(R.string.s0521))
             } finally { c.disconnect() }
         }
     }
@@ -133,8 +136,8 @@ object Updater {
     const val ACTION = "io.github.za7ef.projectm.UPDATE_STATUS"
 
     suspend fun download(ctx: Context, u: UpdateInfo, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        if (u.apkUrl.isEmpty()) throw UpdateError("لا يوجد ملف تثبيت في هذا الإصدار.")
-        if (u.sha256.length != 64) throw UpdateError("لا تتوفر بصمة SHA-256 لملف التحديث، فلا يمكن التحقق منه.")
+        if (u.apkUrl.isEmpty()) throw UpdateError(L.s(R.string.s0860))
+        if (u.sha256.length != 64) throw UpdateError(L.s(R.string.s0829))
         val dir = File(ctx.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
         val f = File(dir, "ProjectM-${u.build}.apk")
         try {
@@ -149,11 +152,11 @@ object Updater {
                 c.connectTimeout = 15_000; c.readTimeout = 30_000
                 val code = c.responseCode
                 if (code in 300..399 && hops++ < 5) {
-                    url = URL(url, c.getHeaderField("location") ?: throw UpdateError("تعذّر تنزيل التحديث."))
-                    if (url.protocol != "https") throw UpdateError("تعذّر تنزيل التحديث.")
+                    url = URL(url, c.getHeaderField("location") ?: throw UpdateError(L.s(R.string.s0548)))
+                    if (url.protocol != "https") throw UpdateError(L.s(R.string.s0548))
                     c.disconnect(); continue
                 }
-                if (code != 200) throw UpdateError("تعذّر تنزيل التحديث ($code).")
+                if (code != 200) throw UpdateError(L.s(R.string.s0547, code))
                 break
             }
             val total = c.contentLengthLong.takeIf { it > 0 } ?: u.size
@@ -169,11 +172,11 @@ object Updater {
             }
             c.disconnect()
             val hex = md.digest().joinToString("") { "%02x".format(it) }
-            if (hex != u.sha256) throw UpdateError("الملف الذي نُزّل لا يطابق بصمة الإصدار، فلم يُثبَّت. حاول مرة أخرى.")
+            if (hex != u.sha256) throw UpdateError(L.s(R.string.s0413))
             verifySigner(ctx, f)
             f
         } catch (e: UpdateError) { f.delete(); throw e
-        } catch (e: Exception) { f.delete(); throw UpdateError("انقطع تنزيل التحديث. تأكد من الاتصال وحاول مرة أخرى.") }
+        } catch (e: Exception) { f.delete(); throw UpdateError(L.s(R.string.s0452)) }
     }
 
     @Suppress("DEPRECATION")
@@ -187,14 +190,14 @@ object Updater {
     private fun verifySigner(ctx: Context, f: File) {
         val pm = ctx.packageManager
         val apk = pm.getPackageArchiveInfo(f.path, PackageManager.GET_SIGNING_CERTIFICATES)
-            ?: throw UpdateError("ملف التحديث تالف.")
-        if (apk.packageName != ctx.packageName) throw UpdateError("ملف التحديث ليس لهذا التطبيق.")
-        if (apk.longVersionCode <= BuildConfig.VERSION_CODE) throw UpdateError("ملف التحديث ليس أحدث من النسخة المثبتة.")
+            ?: throw UpdateError(L.s(R.string.s0995))
+        if (apk.packageName != ctx.packageName) throw UpdateError(L.s(R.string.s0998))
+        if (apk.longVersionCode <= BuildConfig.VERSION_CODE) throw UpdateError(L.s(R.string.s0997))
         val mine = certs(pm.getPackageInfo(ctx.packageName, PackageManager.GET_SIGNING_CERTIFICATES))
         val theirs = certs(apk)
         // the newest cert of the installed app must be among the update's (history covers a key rotation)
         if (mine.isNullOrEmpty() || theirs.isNullOrEmpty() || mine.none { it in theirs })
-            throw UpdateError("توقيع ملف التحديث لا يطابق توقيع التطبيق المثبت، فلم يُثبَّت.")
+            throw UpdateError(L.s(R.string.s0611))
     }
 
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
@@ -223,13 +226,13 @@ object Updater {
     }
 
     fun statusMessage(status: Int, msg: String?): String = when (status) {
-        PackageInstaller.STATUS_FAILURE_ABORTED -> "أُلغي التثبيت."
-        PackageInstaller.STATUS_FAILURE_BLOCKED -> "منع النظام تثبيت التحديث."
-        PackageInstaller.STATUS_FAILURE_CONFLICT -> "تعارض التحديث مع النسخة المثبتة."
-        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "التحديث غير متوافق مع هذا الجهاز."
-        PackageInstaller.STATUS_FAILURE_INVALID -> "ملف التحديث غير صالح."
-        PackageInstaller.STATUS_FAILURE_STORAGE -> "لا توجد مساحة كافية لتثبيت التحديث."
-        else -> "تعذّر تثبيت التحديث." + (msg?.let { " ($it)" } ?: "")
+        PackageInstaller.STATUS_FAILURE_ABORTED -> L.s(R.string.s0107)
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> L.s(R.string.s1004)
+        PackageInstaller.STATUS_FAILURE_CONFLICT -> L.s(R.string.s0505)
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> L.s(R.string.s0281)
+        PackageInstaller.STATUS_FAILURE_INVALID -> L.s(R.string.s0996)
+        PackageInstaller.STATUS_FAILURE_STORAGE -> L.s(R.string.s0839)
+        else -> L.s(R.string.s0533) + (msg?.let { " ($it)" } ?: "")
     }
 }
 
@@ -284,16 +287,16 @@ fun UpdateSheet(u: UpdateInfo, onDismiss: () -> Unit) {
                 val f = Updater.download(ctx, u) { p -> scope.launch(Dispatchers.Main) { if (step is Step.Downloading) step = Step.Downloading(p) } }
                 step = Step.Installing
                 Updater.install(ctx, f)
-            } catch (e: UpdateError) { step = Step.Failed(e.message ?: "تعذّر التحديث.")
-            } catch (e: Exception) { step = Step.Failed("تعذّر تثبيت التحديث.") }
+            } catch (e: UpdateError) { step = Step.Failed(e.message ?: L.s(R.string.s0519))
+            } catch (e: Exception) { step = Step.Failed(L.s(R.string.s0533)) }
         }
     }
     val busy = step is Step.Downloading || step == Step.Installing
     ModalBottomSheet({ if (!busy) onDismiss() }, containerColor = GlassSheet.color, shape = GlassSheet.shape) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("تحديث متوفر", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("الإصدار ${u.version} (البناء ${u.build})", color = PM.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
-            Text("المثبّت: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = PM.tertiary, fontSize = 13.sp)
+            Text(L.s(R.string.s0481), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(L.s(R.string.s0259, u.version, u.build), color = PM.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(L.s(R.string.s0368, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = PM.tertiary, fontSize = 13.sp)
             if (u.notes.isNotBlank()) Column(Modifier.padding(top = 16.dp).fillMaxWidth().heightIn(max = 280.dp)
                 .background26().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text(u.notes.replace("\r", "").replace(Regex("(?m)^#+\\s*"), "").replace("**", ""), fontSize = 15.sp)
@@ -302,23 +305,23 @@ fun UpdateSheet(u: UpdateInfo, onDismiss: () -> Unit) {
             when (val s = step) {
                 is Step.Downloading -> {
                     LinearProgressIndicator({ s.p }, Modifier.fillMaxWidth().height(6.dp), color = PM.accent, trackColor = Color.White.copy(alpha = 0.15f))
-                    Text("جارٍ التنزيل… ${(s.p * 100).toInt()}٪", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(L.s(R.string.s0637, (s.p * 100).toInt()), color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                 }
                 Step.Installing -> {
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(6.dp), color = PM.accent, trackColor = Color.White.copy(alpha = 0.15f))
-                    Text("تم التحقق من الملف. جارٍ التثبيت…", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(L.s(R.string.s0590), color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                 }
                 Step.NeedsPermission -> {
-                    Text("اسمح لـ Project M بتثبيت التطبيقات من «الإعدادات»، ثم ارجع واضغط «تحديث».", color = PM.secondary, fontSize = 14.sp,
+                    Text(L.s(R.string.s0214), color = PM.secondary, fontSize = 14.sp,
                         textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
-                    SheetButton("فتح الإعدادات", primary = true) { Updater.openInstallSettings(ctx) }
-                    SheetButton("لاحقًا") { UpdateChecker.dismiss(ctx, u.build); onDismiss() }
+                    SheetButton(L.s(R.string.s0779), primary = true) { Updater.openInstallSettings(ctx) }
+                    SheetButton(L.s(R.string.s0864)) { UpdateChecker.dismiss(ctx, u.build); onDismiss() }
                 }
                 else -> {
                     if (s is Step.Failed) Text(s.msg, color = PM.danger, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
-                    SheetButton(if (s is Step.Failed) "إعادة المحاولة" else "تحديث", primary = true) { go() }
-                    SheetButton("لاحقًا") { UpdateChecker.dismiss(ctx, u.build); onDismiss() }
+                    SheetButton(if (s is Step.Failed) L.s(R.string.s0145) else L.s(R.string.s0479), primary = true) { go() }
+                    SheetButton(L.s(R.string.s0864)) { UpdateChecker.dismiss(ctx, u.build); onDismiss() }
                 }
             }
         }

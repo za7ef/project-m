@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="p_members">
+        <item quantity="other">%d anggota</item>
+    </plurals>
+    <plurals name="p_minutes">
+        <item quantity="other">%d menit</item>
+    </plurals>
+    <plurals name="p_hours">
+        <item quantity="other">%d jam</item>
+    </plurals>
+    <plurals name="p_days">
+        <item quantity="other">%d hari</item>
+    </plurals>
+    <string name="p_group_line">Grup · %s</string>
+</resources>

@@ -2,6 +2,9 @@
 // REST client on java.net.HttpURLConnection (platform only). JSON with kotlinx.serialization.
 package io.github.za7ef.projectm.net
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -21,27 +24,27 @@ class ApiException(val code: String, val status: Int, val info: JsonObject? = nu
     val arabic: String
         get() = io.github.za7ef.projectm.core.SupportText.blocked(code, until, reason) ?: when (code) {
             "restricted" -> io.github.za7ef.projectm.core.SupportText.restricted(info?.get("action")?.jsonPrimitive?.contentOrNull ?: "", until)
-            "device_banned" -> "لا يمكن إنشاء حساب جديد من هذا الجهاز لأن حسابًا سابقًا عليه محظور."
-            "registration_closed" -> "التسجيل مغلق حاليًا."
-            "invite_required" -> "التسجيل حاليًا برمز دعوة فقط. أدخل رمز الدعوة."
-            "bad_invite" -> "رمز الدعوة غير صحيح أو مستخدم."
-            "too_large" -> "الحجم أكبر من المسموح."
+            "device_banned" -> L.s(R.string.s0853)
+            "registration_closed" -> L.s(R.string.s0287)
+            "invite_required" -> L.s(R.string.s0286)
+            "bad_invite" -> L.s(R.string.s0722)
+            "too_large" -> L.s(R.string.s0307)
             "reports_unavailable" -> io.github.za7ef.projectm.core.SupportText.notEnrolled
-            "username_taken" -> "هذا المعرّف محجوز أو مستخدم. اختر معرّفًا آخر."
-            "login_taken" -> "اسم الدخول مستخدم. اختر اسم دخول آخر."
-            "bad_username" -> "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _."
-            "not_found" -> "المستخدم غير موجود."
-            "rate_limited" -> "محاولات كثيرة، حاول بعد قليل."
-            "unauthorized" -> "انتهت صلاحية الجلسة. سجّل الدخول من جديد."
-            "bad_credentials" -> "اسم الدخول أو كلمة المرور غير صحيحة."
-            "not_contact" -> "يمكن المراسلة بعد قبول طلب الإضافة فقط."
-            "no_request" -> "لم يعد الطلب موجودًا."
-            "self" -> "لا يمكن إضافة الحساب نفسه."
-            "blocked_by_you" -> "هذا المستخدم محظور. ألغِ الحظر أولًا."
-            "too_many_requests" -> "طلبات معلّقة كثيرة. ألغِ بعضها أولًا."
-            "too_soon" -> "يمكن تغيير المعرّف مرة كل 14 يومًا."
-            "offline" -> "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."
-            else -> "تعذّر الاتصال بالخادم ($code)."
+            "username_taken" -> L.s(R.string.s1023)
+            "login_taken" -> L.s(R.string.s0201)
+            "bad_username" -> L.s(R.string.s0393)
+            "not_found" -> L.s(R.string.s0380)
+            "rate_limited" -> L.s(R.string.s0915)
+            "unauthorized" -> L.s(R.string.s0447)
+            "bad_credentials" -> L.s(R.string.s0200)
+            "not_contact" -> L.s(R.string.s1074)
+            "no_request" -> L.s(R.string.s0874)
+            "self" -> L.s(R.string.s0852)
+            "blocked_by_you" -> L.s(R.string.s1021)
+            "too_many_requests" -> L.s(R.string.s0753)
+            "too_soon" -> L.s(R.string.s1076)
+            "offline" -> L.s(R.string.s0528)
+            else -> L.s(R.string.s0517, code)
         }
 }
 

@@ -126,17 +126,17 @@ struct VideoCallControls: View {
         if call.phase == .incoming {
             GlassEffectContainer(spacing: 60) {
                 HStack(spacing: 60) {
-                    RoundButton(icon: "phone.down.fill", title: "رفض", tint: .red) { model.endFromUI() }
-                    RoundButton(icon: "video.fill", title: "رد", tint: .green) { model.answerFromUI() }
+                    RoundButton(icon: "phone.down.fill", title: String(localized: "رفض"), tint: .red) { model.endFromUI() }
+                    RoundButton(icon: "video.fill", title: String(localized: "رد"), tint: .green) { model.answerFromUI() }
                 }
             }
         } else {
             GlassEffectContainer(spacing: 14) {
                 HStack(spacing: 14) {
-                    small(call.cameraOn ? "video.fill" : "video.slash.fill", "الكاميرا", on: call.cameraOn) { model.toggleCamera() }
-                    small("arrow.triangle.2.circlepath.camera", "تبديل الكاميرا", disabled: !call.cameraOn) { model.flipCamera() }
-                    small(call.muted ? "mic.slash.fill" : "mic.fill", "كتم", on: call.muted) { model.setMuted(!call.muted, fromSystem: false) }
-                    small("speaker.wave.3.fill", "مكبر الصوت", on: call.speaker) { model.toggleSpeaker() }
+                    small(call.cameraOn ? "video.fill" : "video.slash.fill", String(localized: "الكاميرا"), on: call.cameraOn) { model.toggleCamera() }
+                    small("arrow.triangle.2.circlepath.camera", String(localized: "تبديل الكاميرا"), disabled: !call.cameraOn) { model.flipCamera() }
+                    small(call.muted ? "mic.slash.fill" : "mic.fill", String(localized: "كتم"), on: call.muted) { model.setMuted(!call.muted, fromSystem: false) }
+                    small("speaker.wave.3.fill", String(localized: "مكبر الصوت"), on: call.speaker) { model.toggleSpeaker() }
                     Button { model.endFromUI() } label: {
                         Image(systemName: "phone.down.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 58, height: 58)

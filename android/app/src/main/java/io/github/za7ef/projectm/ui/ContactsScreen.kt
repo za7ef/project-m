@@ -3,6 +3,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -50,42 +53,42 @@ fun ContactsScreen(core: Core, openChat: (String) -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabListPadding()) {
             item { LargeTitle(Tab.contacts.title) }
             item {
-                GlassSearchField(search, { v -> search = v.lowercase().replace(" ", ""); error = null; sentTo = null }, "@اسم_المستخدم",
+                GlassSearchField(search, { v -> search = v.lowercase().replace(" ", ""); error = null; sentTo = null }, L.s(R.string.s0025),
                     Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
             }
             if (query.isNotEmpty()) item {
                 ListCard(Modifier.padding(top = 12.dp)) {
                     val rowMod = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)
                     when {
-                        query == me -> Text("هذا اسم حسابك.", color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
-                        query in state.contacts -> Text("@$query ضمن جهات الاتصال", color = Color(0xFF30D158), fontSize = 15.sp, modifier = rowMod)
-                        query in state.outgoing || sentTo == query -> Text("تم إرسال الطلب إلى @$query", color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
-                        query in state.incoming -> Text("قبول طلب @$query", color = PM.accent, fontSize = 15.sp,
+                        query == me -> Text(L.s(R.string.s1017), color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
+                        query in state.contacts -> Text(L.s(R.string.s0023, query), color = Color(0xFF30D158), fontSize = 15.sp, modifier = rowMod)
+                        query in state.outgoing || sentTo == query -> Text(L.s(R.string.s0587, query), color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
+                        query in state.incoming -> Text(L.s(R.string.s0796, query), color = PM.accent, fontSize = 15.sp,
                             modifier = Modifier.clickable { act(ContactAction.accept, query) }.then(rowMod))
-                        query in state.blocked -> Text("هذا المستخدم محظور.", color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
-                        queryValid -> Text("إرسال طلب إضافة إلى $query", color = PM.accent, fontSize = 15.sp,
+                        query in state.blocked -> Text(L.s(R.string.s1020), color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
+                        queryValid -> Text(L.s(R.string.s0118, query), color = PM.accent, fontSize = 15.sp,
                             modifier = Modifier.clickable { val q = query; core.contact(ContactAction.request, q) { e -> if (e == null) sentTo = q else error = e } }.then(rowMod))
-                        else -> Text("اسم المستخدم من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _", color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
+                        else -> Text(L.s(R.string.s0207), color = PM.secondary, fontSize = 15.sp, modifier = rowMod)
                     }
                 }
                 error?.let { Text(it, color = PM.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 36.dp, vertical = 6.dp)) }
             }
             if (state.incoming.isNotEmpty()) {
-                item { SectionTitle("طلبات واردة") }
+                item { SectionTitle(L.s(R.string.s0754)) }
                 item {
                     ListCard {
                         state.incoming.forEachIndexed { i, u ->
                             if (i > 0) RowHairline(68.dp)
                             PersonRow(core, u, "@$u", null) {
-                                PillButton("رفض", prominent = false) { act(ContactAction.reject, u) }
+                                PillButton(L.s(R.string.s0714), prominent = false) { act(ContactAction.reject, u) }
                                 Spacer(Modifier.width(8.dp))
-                                PillButton("قبول", prominent = true) { act(ContactAction.accept, u) }
+                                PillButton(L.s(R.string.s0794), prominent = true) { act(ContactAction.accept, u) }
                             }
                         }
                     }
                 }
             }
-            item { SectionTitle("جهات الاتصال") }
+            item { SectionTitle(L.s(R.string.s0646)) }
             item {
                 ListCard {
                     val list = filtered(state.contacts.sortedBy { core.displayName(it).lowercase() })
@@ -95,34 +98,34 @@ fun ContactsScreen(core: Core, openChat: (String) -> Unit) {
                             PersonRow(core, u, "@$u" + (core.profile(u)?.status?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                                 onClick = { openChat(u) }, onLongClick = { menuFor = u }, chevron = true) {}
                             GlassMenu(menuFor == u, { menuFor = null }, alignLeft = false, preferAbove = false, items = listOf(
-                                GlassMenuItem("إزالة", PMIcon.trash, danger = true) { act(ContactAction.remove, u) },
-                                GlassMenuItem("حظر", PMIcon.lock, danger = true) { confirmBlock = u }))
+                                GlassMenuItem(L.s(R.string.s0125), PMIcon.trash, danger = true) { act(ContactAction.remove, u) },
+                                GlassMenuItem(L.s(R.string.s0674), PMIcon.lock, danger = true) { confirmBlock = u }))
                         }
                     }
-                    if (state.contacts.isEmpty()) Text("ابحث باسم المستخدم في الأعلى لإرسال طلب إضافة.", color = PM.secondary, fontSize = 14.sp,
+                    if (state.contacts.isEmpty()) Text(L.s(R.string.s0174), color = PM.secondary, fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                 }
             }
             if (state.outgoing.isNotEmpty()) {
-                item { SectionTitle("طلبات مرسلة") }
+                item { SectionTitle(L.s(R.string.s0752)) }
                 item {
                     ListCard {
                         state.outgoing.forEachIndexed { i, u ->
                             if (i > 0) RowHairline(68.dp)
-                            PersonRow(core, u, "بانتظار القبول", null, title = "@$u") { PillButton("إلغاء", prominent = false) { act(ContactAction.cancel, u) } }
+                            PersonRow(core, u, L.s(R.string.s0456), null, title = "@$u") { PillButton(L.s(R.string.s0152), prominent = false) { act(ContactAction.cancel, u) } }
                         }
                     }
                 }
             }
             if (state.blocked.isNotEmpty()) {
-                item { SectionTitle("المحظورون") }
+                item { SectionTitle(L.s(R.string.s0373)) }
                 item {
                     ListCard {
                         state.blocked.forEachIndexed { i, u ->
                             if (i > 0) RowHairline(16.dp)
                             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("@$u", fontSize = 16.sp, modifier = Modifier.weight(1f))
-                                PillButton("إلغاء الحظر", prominent = false) { act(ContactAction.unblock, u) }
+                                PillButton(L.s(R.string.s0157), prominent = false) { act(ContactAction.unblock, u) }
                             }
                         }
                     }
@@ -134,10 +137,10 @@ fun ContactsScreen(core: Core, openChat: (String) -> Unit) {
 
     confirmBlock?.let { u ->
         GlassAlertDialog(onDismissRequest = { confirmBlock = null },
-            title = { Text("حظر $u؟") },
-            text = { Text("تُزال جهة الاتصال، ولن تصلك منه طلبات أو رسائل، ولن يُبلَّغ بالحظر.") },
-            confirmButton = { TextButton({ act(ContactAction.block, u); confirmBlock = null }) { Text("حظر", color = PM.danger) } },
-            dismissButton = { TextButton({ confirmBlock = null }) { Text("إلغاء") } })
+            title = { Text(L.s(R.string.s0677, u)) },
+            text = { Text(L.s(R.string.s0620)) },
+            confirmButton = { TextButton({ act(ContactAction.block, u); confirmBlock = null }) { Text(L.s(R.string.s0674), color = PM.danger) } },
+            dismissButton = { TextButton({ confirmBlock = null }) { Text(L.s(R.string.s0152)) } })
     }
 }
 

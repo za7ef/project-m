@@ -3,6 +3,9 @@
 
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -81,7 +84,7 @@ fun PMTheme(content: @Composable () -> Unit) {
         }
     }
     MaterialTheme(colorScheme = pmScheme(Appearance.dark), typography = Typography()) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
             Surface(color = PM.bg, contentColor = PM.text, modifier = Modifier.fillMaxSize()) { content() }
         }
     }
@@ -98,7 +101,7 @@ fun SoftTopBar(title: String, modifier: Modifier = Modifier, fade: Color = PM.bg
         0f to fade, 0.55f to fade.copy(alpha = 0.85f), 1f to fade.copy(alpha = 0f)))) {
         Box(Modifier.statusBarsPadding().fillMaxWidth().height(60.dp).padding(horizontal = 16.dp)) {
             if (back != null) Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart)) {
-                GlassCircleButton(PMIcon.chevronBack, "رجوع", onClick = back)
+                GlassCircleButton(PMIcon.chevronBack, L.s(R.string.s0702), onClick = back)
             }
             // iOS topBarLeading: the right edge in Arabic
             if (leading != null && back == null) Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart)) { leading() }

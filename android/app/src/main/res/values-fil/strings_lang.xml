@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">Wika</string>
+    <string name="l_system">Wika ng telepono</string>
+    <string name="l_footer">Ginagamit ng app ang wikang ito. Hindi isinasalin ang mga mensahe mismo.</string>
+</resources>

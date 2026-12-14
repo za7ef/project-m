@@ -107,7 +107,7 @@ struct NewCallSheet: View {
                     .foregroundStyle(Theme.accent)
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "بحث")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "بحث"))
             .navigationTitle("مكالمة جديدة")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } } }

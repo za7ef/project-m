@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">Bahasa</string>
+    <string name="l_system">Bahasa ponsel</string>
+    <string name="l_footer">Antarmuka aplikasi memakai bahasa ini. Pesan itu sendiri tidak diterjemahkan.</string>
+</resources>

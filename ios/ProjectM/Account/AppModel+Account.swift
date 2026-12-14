@@ -39,11 +39,11 @@ extension AppModel {
 
     /// Returns an Arabic error, or nil on success.
     func changeHandle(_ newHandle: String) async -> String? {
-        guard var s = secrets, let api else { return "غير متصل." }
+        guard var s = secrets, let api else { return String(localized: "غير متصل.") }
         let h = newHandle.lowercased()
-        guard h.range(of: Self.handleRegex, options: .regularExpression) != nil else { return "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _." }
+        guard h.range(of: Self.handleRegex, options: .regularExpression) != nil else { return String(localized: "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _.") }
         guard h != s.username else { return nil }
-        guard let vault = s.vaultKey else { return "عيّن كلمة مرور أولًا." }
+        guard let vault = s.vaultKey else { return String(localized: "عيّن كلمة مرور أولًا.") }
         do {
             // the identity backup on the server is bound to the handle, so it is re-sealed for the new one
             let kb = try PM1Vault.sealIdentity(s.identity, key: vault, username: h).base64EncodedString()

@@ -4,6 +4,9 @@
 // Used by the statuses tab and by the chat «+» → «الكاميرا».
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -149,7 +152,7 @@ fun CameraCapture(sendTitle: String, onDismiss: () -> Unit, onSend: (CapturedMed
                         if (bytes != null) captured = CapturedMedia.Photo(EditorImage.normalize(bytes, mirror = front))
                     }
                 }
-                override fun onError(e: ImageCaptureException) { loading = false; android.widget.Toast.makeText(ctx, "تعذّر التقاط الصورة.", android.widget.Toast.LENGTH_SHORT).show() }
+                override fun onError(e: ImageCaptureException) { loading = false; android.widget.Toast.makeText(ctx, L.s(R.string.s0522), android.widget.Toast.LENGTH_SHORT).show() }
             })
     }
     fun startVideo() {
@@ -182,20 +185,20 @@ fun CameraCapture(sendTitle: String, onDismiss: () -> Unit, onSend: (CapturedMed
                 } else CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     if (denied || !granted) Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Glyph(PMIcon.cameraFill, Color.White.copy(alpha = 0.6f), Modifier.size(44.dp))
-                        Text("لا يمكن الوصول إلى الكاميرا", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                        Text("اسمح بالوصول إلى الكاميرا من «الإعدادات»، أو اختر من الصور.", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp,
+                        Text(L.s(R.string.s0856), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                        Text(L.s(R.string.s0212), color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp,
                             textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                     } else AndroidView({ previewView }, Modifier.fillMaxSize())
                     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GlassCircleButton(if (flash) PMIcon.flashOn else PMIcon.flashOff, "الفلاش", tint = Color.White, size = 48.dp) { flash = !flash }
+                        GlassCircleButton(if (flash) PMIcon.flashOn else PMIcon.flashOff, L.s(R.string.s0352), tint = Color.White, size = 48.dp) { flash = !flash }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                             if (recording != null) Text(durationText(elapsed / 1000.0), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Red).padding(horizontal = 12.dp, vertical = 6.dp))
                         }
-                        GlassCircleButton(PMIcon.close, "إغلاق", tint = Color.White, size = 48.dp) { onDismiss() }
+                        GlassCircleButton(PMIcon.close, L.s(R.string.s0150), tint = Color.White, size = 48.dp) { onDismiss() }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (recording == null) Text("اضغط للصورة، واضغط مطولًا للفيديو", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
+                        if (recording == null) Text(L.s(R.string.s0227), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
                             modifier = Modifier.padding(bottom = 12.dp))
                         Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).border(1.5.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
@@ -205,7 +208,7 @@ fun CameraCapture(sendTitle: String, onDismiss: () -> Unit, onSend: (CapturedMed
                                 Shutter(recording != null, (elapsed.toFloat() / MAX_VIDEO_MS).coerceIn(0f, 1f), onTap = { photo() }, onHoldStart = { startVideo() }, onHoldEnd = { stopVideo() })
                             }
                             Box(Modifier.size(48.dp)) {
-                                if (recording == null) GlassCircleButton(PMIcon.flipCamera, "تبديل الكاميرا", tint = Color.White, size = 48.dp) { front = !front }
+                                if (recording == null) GlassCircleButton(PMIcon.flipCamera, L.s(R.string.s0477), tint = Color.White, size = 48.dp) { front = !front }
                             }
                         }
                     }

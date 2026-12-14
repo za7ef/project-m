@@ -3,6 +3,9 @@
 // voice / video / search circles, media, encryption, clear / block / remove.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -71,55 +74,55 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
                     }
                     Avatar(core, peer, 150.dp)
                     Text(core.displayName(peer), fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
-                    Text(if (copied) "تم النسخ" else "@$peer", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = PM.secondary,
+                    Text(if (copied) L.s(R.string.s0594) else "@$peer", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = PM.secondary,
                         style = TextStyle(textDirection = TextDirection.Ltr), modifier = Modifier.padding(top = 4.dp).clickable {
                             ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("handle", "@$peer"))
                             copied = true
                         })
                     core.presenceText(peer).takeIf { presence.isNotEmpty() && it.isNotEmpty() }?.let { Text(it, color = PM.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp)) }
                     Row(Modifier.fillMaxWidth().padding(top = 18.dp, start = 16.dp, end = 16.dp)) {
-                        CircleAction("مكالمة صوتية", PMIcon.phone, canCall, Modifier.weight(1f)) { onDismiss(); onCall(false) }
-                        CircleAction("مكالمة فيديو", PMIcon.video, canCall, Modifier.weight(1f)) { onDismiss(); onCall(true) }
-                        CircleAction("بحث", PMIcon.search, true, Modifier.weight(1f)) { onDismiss(); onSearch() }
+                        CircleAction(L.s(R.string.s0975), PMIcon.phone, canCall, Modifier.weight(1f)) { onDismiss(); onCall(false) }
+                        CircleAction(L.s(R.string.s0979), PMIcon.video, canCall, Modifier.weight(1f)) { onDismiss(); onCall(true) }
+                        CircleAction(L.s(R.string.s0459), PMIcon.search, true, Modifier.weight(1f)) { onDismiss(); onSearch() }
                     }
                 }
             }
             item {
                 val starred = conv?.messages?.count { core.isStarred(it) } ?: 0
                 IOSCard {
-                    IOSRow("وسائط وروابط ومستندات", PMIcon.photo, value = if (media == 0) "لا شيء" else "$media", chevron = true) { sub = "media" }
-                    IOSRow("مميزة بنجمة", PMIcon.star, value = if (starred == 0) "لا يوجد" else "$starred", chevron = true) { sub = "starred" }
+                    IOSRow(L.s(R.string.s1036), PMIcon.photo, value = if (media == 0) L.s(R.string.s0847) else "$media", chevron = true) { sub = "media" }
+                    IOSRow(L.s(R.string.s0999), PMIcon.star, value = if (starred == 0) L.s(R.string.s0858) else "$starred", chevron = true) { sub = "starred" }
                 }
                 IOSCard {
-                    IOSRow("الإشعارات", PMIcon.bell, value = if (core.isMuted(peer)) "مكتومة" else null, chevron = true) { sub = "mute" }
-                    IOSRow("سمة الدردشة", PMIcon.palette, chevron = true) { sub = "theme" }
-                    IOSRow("حفظ في الصور", PMIcon.save, value = when (core.saveMedia(peer)) { "always" -> "دائمًا"; "never" -> "أبدًا"; else -> "الافتراضي" }, chevron = true) { sub = "save" }
+                    IOSRow(L.s(R.string.s0255), PMIcon.bell, value = if (core.isMuted(peer)) L.s(R.string.s0985) else null, chevron = true) { sub = "mute" }
+                    IOSRow(L.s(R.string.s0731), PMIcon.palette, chevron = true) { sub = "theme" }
+                    IOSRow(L.s(R.string.s0684), PMIcon.save, value = when (core.saveMedia(peer)) { "always" -> L.s(R.string.s0693); "never" -> L.s(R.string.s0078); else -> L.s(R.string.s0270) }, chevron = true) { sub = "save" }
                 }
             }
             item {
                 IOSCard {
                     // 1.8 (iOS 2.8 privacy section): disappearing, chat lock, restricted, then encryption
                     if (io.github.za7ef.projectm.data.ChatID.isDirect(peer)) {
-                        IOSRow("الرسائل ذاتية الاختفاء", PMIcon.hourglass, value = Core.DisappearTimer.title(core.disappear(peer)), chevron = true) { sub = "disappear" }
+                        IOSRow(L.s(R.string.s0330), PMIcon.hourglass, value = Core.DisappearTimer.title(core.disappear(peer)), chevron = true) { sub = "disappear" }
                         Column(Modifier.fillMaxWidth()) {
-                            IOSRow("قفل الدردشة", PMIcon.lock, toggle = core.isLocked(peer), onToggle = { on ->
+                            IOSRow(L.s(R.string.s0803), PMIcon.lock, toggle = core.isLocked(peer), onToggle = { on ->
                                 lockError = null
-                                AppLock.authenticate(ctx, if (on) "قفل الدردشة" else "إلغاء قفل الدردشة") { ok ->
-                                    if (ok) { core.setLocked(peer, on); if (on) onDismiss() } else lockError = "لم يتم التحقق."
+                                AppLock.authenticate(ctx, if (on) L.s(R.string.s0803) else L.s(R.string.s0161)) { ok ->
+                                    if (ok) { core.setLocked(peer, on); if (on) onDismiss() } else lockError = L.s(R.string.s0873)
                                 }
                             })
-                            Text(lockError ?: "اقفل هذه الدردشة وأخفِها على هذا الجهاز.", fontSize = 12.sp, color = if (lockError == null) PM.secondary else PM.danger,
+                            Text(lockError ?: L.s(R.string.s0235), fontSize = 12.sp, color = if (lockError == null) PM.secondary else PM.danger,
                                 modifier = Modifier.padding(start = 62.dp, end = 20.dp, bottom = 10.dp).offset(y = (-6).dp))
                         }
-                        IOSRow("دردشة مقيّدة", PMIcon.eyeSlash, value = if (core.isRestricted(peer)) "مفعّلة" else "متوقفة", chevron = true) { sub = "restricted" }
+                        IOSRow(L.s(R.string.s0697), PMIcon.eyeSlash, value = if (core.isRestricted(peer)) L.s(R.string.s0969) else L.s(R.string.s0908), chevron = true) { sub = "restricted" }
                     }
                     Column(Modifier.fillMaxWidth().clickable { sub = "enc" }.padding(horizontal = 20.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) { Glyph(PMIcon.lock, PM.accent, Modifier.size(24.dp)) }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("التشفير", fontSize = 17.sp)
-                                Text(if (core.isVerified(peer)) "تم التحقق من رقم الأمان." else "الرسائل والمكالمات مشفّرة تمامًا بين الطرفين. اضغط للتحقق.", fontSize = 12.sp, color = PM.secondary)
+                                Text(L.s(R.string.s0288), fontSize = 17.sp)
+                                Text(if (core.isVerified(peer)) L.s(R.string.s0591) else L.s(R.string.s0332), fontSize = 12.sp, color = PM.secondary)
                             }
                             Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(14.dp))
                         }
@@ -128,17 +131,17 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
             }
             item {
                 IOSCard {
-                    IOSRow("مسح المحادثة", PMIcon.trash, color = PM.danger, iconColor = PM.danger) { confirm = "clear" }
+                    IOSRow(L.s(R.string.s0937), PMIcon.trash, color = PM.danger, iconColor = PM.danger) { confirm = "clear" }
                     if (contact) {
-                        IOSRow("حظر ${core.displayName(peer)}", PMIcon.hand, color = PM.danger, iconColor = PM.danger) { confirm = "block" }
-                        IOSRow("حذف جهة الاتصال", PMIcon.personMinus, color = PM.danger, iconColor = PM.danger) { confirm = "remove" }
+                        IOSRow(L.s(R.string.s0676, core.displayName(peer)), PMIcon.hand, color = PM.danger, iconColor = PM.danger) { confirm = "block" }
+                        IOSRow(L.s(R.string.s0665), PMIcon.personMinus, color = PM.danger, iconColor = PM.danger) { confirm = "remove" }
                     }
                     // 1.8: report this account to the developer (sealed to the developer's key)
                     IOSRow(io.github.za7ef.projectm.core.SupportText.reportUser + " @$peer", PMIcon.megaphone, color = PM.danger, iconColor = PM.danger) { sub = "report" }
                 }
             }
         }
-        SoftTopBar("معلومات جهة الاتصال", back = onDismiss)
+        SoftTopBar(L.s(R.string.s0959), back = onDismiss)
         // sub-pages slide over the info page (iOS NavigationLink)
         when (sub) {
             "media" -> MediaLinksDocsPage(core, peer) { sub = null }
@@ -156,8 +159,8 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
     }
     confirm?.let { c ->
         GlassAlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(when (c) { "clear" -> "مسح كل رسائل هذه المحادثة من هذا الجهاز؟"; "block" -> "حظر @$peer؟"; else -> "حذف @$peer من جهات الاتصال؟" }) },
-            text = { if (c != "clear") Text(if (c == "block") "لن يُبلَّغ بالحظر، ولن تصلك رسائله أو طلباته." else "لن تتمكنا من المراسلة أو الاتصال حتى تُرسل طلب إضافة جديدًا.") },
+            title = { Text(when (c) { "clear" -> L.s(R.string.s0941); "block" -> L.s(R.string.s0675, peer); else -> L.s(R.string.s0654, peer) }) },
+            text = { if (c != "clear") Text(if (c == "block") L.s(R.string.s0884) else L.s(R.string.s0883)) },
             confirmButton = {
                 TextButton({
                     confirm = null
@@ -166,9 +169,9 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
                         "block" -> core.contact(Core.ContactAction.block, peer) { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_SHORT).show() else onDismiss() }
                         else -> core.contact(Core.ContactAction.remove, peer) { e -> if (e != null) Toast.makeText(ctx, e, Toast.LENGTH_SHORT).show() else onDismiss() }
                     }
-                }) { Text(when (c) { "clear" -> "مسح المحادثة"; "block" -> "حظر"; else -> "حذف جهة الاتصال" }, color = PM.danger) }
+                }) { Text(when (c) { "clear" -> L.s(R.string.s0937); "block" -> L.s(R.string.s0674); else -> L.s(R.string.s0665) }, color = PM.danger) }
             },
-            dismissButton = { TextButton({ confirm = null }) { Text("إلغاء") } })
+            dismissButton = { TextButton({ confirm = null }) { Text(L.s(R.string.s0152)) } })
     }
 }
 

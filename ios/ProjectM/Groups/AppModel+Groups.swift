@@ -121,7 +121,7 @@ extension AppModel {
             _ = try await api?.request("POST", "v1/groups/\(gid)/leave")
             groups[gid]?.left = true
             secrets?.groupKeys?.removeValue(forKey: gid)
-            appendEvent(ChatID.group(gid), "غادرت المجموعة")
+            appendEvent(ChatID.group(gid), String(localized: "غادرت المجموعة"))
             persist()
         } catch { lastError = (error as? APIError)?.errorDescription }
     }
@@ -139,28 +139,28 @@ extension AppModel {
         let by = obj["by"] as? String ?? ""
         let users = obj["users"] as? [String] ?? []
         let chat = ChatID.group(gid)
-        let who = { (u: String) in u == self.me ? "أنت" : self.displayName(u) }
+        let who = { (u: String) in u == self.me ? String(localized: "أنت") : self.displayName(u) }
         await refreshGroups()
         switch event {
         case "created":
             if by != me { appendEvent(chat, "\(who(by)) أضافك إلى المجموعة") }
         case "added":
-            appendEvent(chat, "\(who(by)) أضاف " + users.map(who).joined(separator: "، "))
+            appendEvent(chat, "\(who(by)) أضاف " + users.map(who).joined(separator: String(localized: "، ")))
             // new members get our current sender key (and the group key) right away
             if !users.contains(me) { await distributeKeys(gid, to: users) }
         case "removed", "left":
             if users.contains(me) {
                 groups[gid]?.left = true
                 secrets?.groupKeys?.removeValue(forKey: gid)
-                appendEvent(chat, event == "left" ? "غادرت المجموعة" : "\(who(by)) أزالك من المجموعة")
+                appendEvent(chat, event == "left" ? String(localized: "غادرت المجموعة") : "\(who(by)) أزالك من المجموعة")
             } else {
-                appendEvent(chat, event == "left" ? "\(who(users.first ?? "")) غادر المجموعة" : "\(who(by)) أزال " + users.map(who).joined(separator: "، "))
+                appendEvent(chat, event == "left" ? "\(who(users.first ?? "")) غادر المجموعة" : "\(who(by)) أزال " + users.map(who).joined(separator: String(localized: "، ")))
                 await rotateAfterRemoval(gid, removed: users)
             }
         case "promoted": appendEvent(chat, "\(who(users.first ?? "")) أصبح مشرفًا")
         case "demoted": appendEvent(chat, "\(who(users.first ?? "")) لم يعد مشرفًا")
         case "settings":
-            appendEvent(chat, (obj["adminsOnly"] as? Bool ?? false) ? "الإرسال للمشرفين فقط" : "يمكن لجميع الأعضاء الإرسال")
+            appendEvent(chat, (obj["adminsOnly"] as? Bool ?? false) ? String(localized: "الإرسال للمشرفين فقط") : String(localized: "يمكن لجميع الأعضاء الإرسال"))
         case "state":
             await fetchGroupState(gid)
         default: break
@@ -304,21 +304,21 @@ extension AppModel {
     // MARK: names and avatars for any chat
 
     func chatTitle(_ chat: String) -> String {
-        if let gid = ChatID.gid(chat) { return groups[gid]?.name ?? "مجموعة" }
-        if let lid = ChatID.listId(chat) { return lists[lid]?.name ?? "رسالة جماعية" }
+        if let gid = ChatID.gid(chat) { return groups[gid]?.name ?? String(localized: "مجموعة") }
+        if let lid = ChatID.listId(chat) { return lists[lid]?.name ?? String(localized: "رسالة جماعية") }
         return displayName(chat)
     }
 
     func chatSubtitle(_ chat: String) -> String {
         if let gid = ChatID.gid(chat), let g = groups[gid] {
-            if g.left { return "لم تعد عضوًا" }
+            if g.left { return String(localized: "لم تعد عضوًا") }
             let t = typingNames(chat)
             if !t.isEmpty { return t }
             return "\(g.members.count) أعضاء"
         }
         if let lid = ChatID.listId(chat) { return "\(lists[lid]?.members.count ?? 0) مستلمين" }
         // 2.8: presence instead of the @handle (the handle stays on the contact info page)
-        return isTyping(chat) ? "يكتب…" : presenceText(chat)
+        return isTyping(chat) ? String(localized: "يكتب…") : presenceText(chat)
     }
 
     func groupPhoto(_ gid: String) -> UIImage? { groups[gid]?.photo.flatMap { UIImage(data: $0) } }
@@ -356,8 +356,8 @@ extension AppModel {
         let now = Date()
         let who = (typing[chat] ?? [:]).filter { $0.value > now }.map(\.key).sorted()
         if who.isEmpty { return "" }
-        if ChatID.gid(chat) == nil { return "يكتب…" }
-        return who.prefix(2).map(displayName).joined(separator: "، ") + (who.count > 2 ? " وآخرون" : "") + " يكتب…"
+        if ChatID.gid(chat) == nil { return String(localized: "يكتب…") }
+        return who.prefix(2).map(displayName).joined(separator: String(localized: "، ")) + (who.count > 2 ? String(localized: " وآخرون") : "") + String(localized: " يكتب…")
     }
 
     func isTyping(_ chat: String) -> Bool { !typingNames(chat).isEmpty }

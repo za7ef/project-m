@@ -85,24 +85,24 @@ struct CallView: View {
         if call.phase == .incoming {
             GlassEffectContainer(spacing: 60) {
                 HStack(spacing: 60) {
-                    RoundButton(icon: "phone.down.fill", title: "رفض", tint: .red) { model.endFromUI() }
-                    RoundButton(icon: "phone.fill", title: "رد", tint: .green) { model.answerFromUI() }
+                    RoundButton(icon: "phone.down.fill", title: String(localized: "رفض"), tint: .red) { model.endFromUI() }
+                    RoundButton(icon: "phone.fill", title: String(localized: "رد"), tint: .green) { model.answerFromUI() }
                 }
             }
         } else {
             VStack(spacing: 28) {
                 GlassEffectContainer(spacing: 14) {
                     HStack(spacing: 14) {
-                        RoundButton(icon: call.muted ? "mic.slash.fill" : "mic.fill", title: "كتم", on: call.muted) {
+                        RoundButton(icon: call.muted ? "mic.slash.fill" : "mic.fill", title: String(localized: "كتم"), on: call.muted) {
                             model.setMuted(!call.muted, fromSystem: false)
                         }
-                        RoundButton(icon: "speaker.wave.3.fill", title: "مكبر الصوت", on: call.speaker) { model.toggleSpeaker() }
+                        RoundButton(icon: "speaker.wave.3.fill", title: String(localized: "مكبر الصوت"), on: call.speaker) { model.toggleSpeaker() }
                         // 2.8: voice → video
-                        RoundButton(icon: "video.fill", title: "فيديو", disabled: call.phase != .active) { model.startCamera() }
+                        RoundButton(icon: "video.fill", title: String(localized: "فيديو"), disabled: call.phase != .active) { model.startCamera() }
                         ScreenShareButton(call: call)
                     }
                 }
-                RoundButton(icon: "phone.down.fill", title: "إنهاء", tint: .red) { model.endFromUI() }
+                RoundButton(icon: "phone.down.fill", title: String(localized: "إنهاء"), tint: .red) { model.endFromUI() }
             }
             .disabled({ if case .ended = call.phase { return true } else { return false } }())
         }

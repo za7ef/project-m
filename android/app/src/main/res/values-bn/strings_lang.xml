@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">ভাষা</string>
+    <string name="l_system">ফোনের ভাষা</string>
+    <string name="l_footer">অ্যাপের ইন্টারফেস এই ভাষায় দেখানো হয়। বার্তাগুলো অনুবাদ করা হয় না।</string>
+</resources>

@@ -4,6 +4,9 @@
 // encrypted backup moves between iPhone and Android unchanged (every non-optional key is always written).
 package io.github.za7ef.projectm.data
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import io.github.za7ef.projectm.crypto.SenderKey
 import io.github.za7ef.projectm.data.SwiftJson.bool
 import io.github.za7ef.projectm.data.SwiftJson.str
@@ -25,7 +28,7 @@ data class GroupMember(val username: String, val admin: Boolean) {
 /** What the phone knows about a group. Name, photo and description come from the sealed group state. */
 data class GroupInfo(
     val gid: String,
-    val name: String = "مجموعة",
+    val name: String = L.s(R.string.s0911),
     val photo: ByteArray? = null,
     val about: String? = null,
     val members: List<GroupMember> = emptyList(),
@@ -54,7 +57,7 @@ data class GroupInfo(
         const val MAX_NAME = 40
         fun from(o: JsonObject): GroupInfo? {
             val gid = o.str("gid") ?: return null
-            return GroupInfo(gid, o.str("name") ?: "مجموعة", SwiftJson.data(o["photo"]), o.str("about"),
+            return GroupInfo(gid, o.str("name") ?: L.s(R.string.s0911), SwiftJson.data(o["photo"]), o.str("about"),
                 (o["members"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(GroupMember::from) } ?: emptyList(),
                 o.bool("adminsOnly") ?: false, (o["stateUpdated"] as? JsonPrimitive)?.longOrNull ?: 0, o.bool("left") ?: false)
         }

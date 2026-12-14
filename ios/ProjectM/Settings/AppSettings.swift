@@ -59,7 +59,7 @@ struct AppSettings: Codable, Equatable {
         var scheme: ColorScheme? { switch self { case .system: nil; case .light: .light; case .dark: .dark } }
     }
     enum Density: String, Codable, CaseIterable { case regular, compact
-        var title: String { self == .regular ? "عادي" : "مضغوط" }
+        var title: String { self == .regular ? String(localized: "عادي") : String(localized: "مضغوط") }
     }
 
     // المظهر
@@ -90,7 +90,7 @@ struct AppSettings: Codable, Equatable {
     var saveToPhotos = false                 // default for «حفظ في الصور»
     var chatSounds = true                    // «أصوات الإرسال والاستلام»
 
-    static let presets: [(String, RGBA)] = [("أزرق", .blue), ("أخضر", .green), ("بنفسجي", .purple), ("برتقالي", .orange), ("وردي", .pink), ("جرافيت", .graphite)]
+    static let presets: [(String, RGBA)] = [(String(localized: "أزرق"), .blue), (String(localized: "أخضر"), .green), (String(localized: "بنفسجي"), .purple), (String(localized: "برتقالي"), .orange), (String(localized: "وردي"), .pink), (String(localized: "جرافيت"), .graphite)]
 
     // decode older/partial files: every field falls back to its default
     init() {}

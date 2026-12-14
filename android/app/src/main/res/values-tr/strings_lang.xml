@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="l_language">Dil</string>
+    <string name="l_system">Telefon dili</string>
+    <string name="l_footer">Uygulama arayüzü bu dili kullanır. Mesajların kendisi çevrilmez.</string>
+</resources>

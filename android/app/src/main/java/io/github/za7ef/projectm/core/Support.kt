@@ -4,6 +4,9 @@
 // crash records, and the device fingerprint used against sign-ups from banned devices. Platform APIs only.
 package io.github.za7ef.projectm.core
 
+
+import io.github.za7ef.projectm.R
+
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -25,71 +28,71 @@ import java.util.Locale
 
 /** User-facing strings for this feature, in one place for translation. */
 object SupportText {
-    const val reportProblem = "الإبلاغ عن مشكلة"
-    const val reportUser = "الإبلاغ عن مستخدم"
-    const val notices = "رسائل Project M"
-    const val help = "المساعدة"
-    const val reviewTitle = "مراجعة البلاغ"
-    const val review = "مراجعة ما سيُرسل"
-    const val send = "إرسال البلاغ"
-    const val sent = "تم إرسال البلاغ. يصلك الرد في «رسائل Project M»."
-    const val category = "نوع البلاغ"
-    const val choose = "اختر…"
-    const val problemHint = "اشرح المشكلة: ماذا فعلت، وماذا حدث، وماذا توقعت"
-    const val userHint = "اشرح ما حدث مع هذا الحساب"
-    const val problemHeader = "وصف المشكلة"
-    const val userHeader = "سبب البلاغ"
-    const val userFooter = "لا تُرسل رسائلكما. يستطيع المطوّر إيقاف الحساب أو حظره أو تقييده أو إلزامه بتغيير معرّفه."
-    const val attach = "إرفاق صور شاشة (اختياري، حتى 4)"
-    const val removeImages = "إزالة الصور"
-    const val includeLog = "إرفاق سجل الأخطاء وتقارير الأعطال"
-    const val logFooter = "السجل فيه رموز أخطاء الاتصال فقط، بلا رسائل ولا أسماء جهات اتصال. وتقارير الأعطال من النظام."
-    const val autoFields = "معلومات تُرفق تلقائيًا"
-    const val replyKey = "مفتاح الرد"
-    const val replyKeyValue = "مفتاح لمرة واحدة ليصلك رد المطوّر مشفّرًا"
-    const val images = "الصور المرفقة"
-    const val log = "سجل الأخطاء"
-    const val crashes = "تقارير الأعطال"
-    const val noLog = "لن يُرفق سجل الأخطاء."
-    const val encryptedNote = "يُشفَّر البلاغ على جوالك بمفتاح المطوّر العام، فلا يستطيع الخادم قراءته. يرى الخادم فقط نوع البلاغ ومعرّفك والحساب المُبلَّغ عنه ووقته."
-    const val noNotices = "لا رسائل بعد. تظهر هنا الإعلانات الرسمية وردود المطوّر على بلاغاتك."
-    const val announcement = "إعلان"
-    const val replyTo = "رد على بلاغك"
-    const val yourReport = "بلاغك"
-    const val notEnrolled = "الإبلاغ غير متاح حاليًا: لم يُفعَّل مفتاح المطوّر على الخادم بعد."
-    const val tooLarge = "البلاغ كبير جدًا. أزل بعض الصور."
-    const val restrictionsTitle = "قيود على الحساب"
-    const val blockedTitle = "الحساب موقوف"
-    const val bannedTitle = "الحساب محظور"
-    const val renameTitle = "يجب تغيير معرّفك"
-    const val renameBody = "طلب المطوّر تغيير معرّفك العام لمخالفته سياسة الاستخدام. اختر معرّفًا جديدًا للمتابعة؛ لا تنطبق مهلة 14 يومًا هذه المرة."
-    const val invite = "رمز الدعوة"
-    const val ok = "حسنًا"
-    const val cancel = "إلغاء"
-    val categories = listOf("إزعاج / سبام", "تحرّش", "محتوى مسيء", "احتيال", "انتحال شخصية", "أخرى")
-    val restrictionNames = mapOf(
-        "dm_strangers" to "مراسلة من ليسوا في جهات اتصالك", "add_contacts" to "إضافة جهات اتصال جديدة",
-        "create_groups" to "إنشاء مجموعات", "post_status" to "نشر التحديثات", "calls" to "المكالمات",
-        "media" to "إرسال الصور والوسائط والملفات")
+    val reportProblem: String get() = L.s(R.string.s0249)
+    val reportUser: String get() = L.s(R.string.s0248)
+    val notices: String get() = L.s(R.string.s0707)
+    val help: String get() = L.s(R.string.s0379)
+    val reviewTitle: String get() = L.s(R.string.s0922)
+    val review: String get() = L.s(R.string.s0923)
+    val send: String get() = L.s(R.string.s0113)
+    val sent: String get() = L.s(R.string.s0585)
+    val category: String get() = L.s(R.string.s1016)
+    val choose: String get() = L.s(R.string.s0184)
+    val problemHint: String get() = L.s(R.string.s0220)
+    val userHint: String get() = L.s(R.string.s0221)
+    val problemHeader: String get() = L.s(R.string.s1039)
+    val userHeader: String get() = L.s(R.string.s0728)
+    val userFooter: String get() = L.s(R.string.s0844)
+    val attach: String get() = L.s(R.string.s0124)
+    val removeImages: String get() = L.s(R.string.s0127)
+    val includeLog: String get() = L.s(R.string.s0123)
+    val logFooter: String get() = L.s(R.string.s0335)
+    val autoFields: String get() = L.s(R.string.s0958)
+    val replyKey: String get() = L.s(R.string.s0966)
+    val replyKeyValue: String get() = L.s(R.string.s0967)
+    val images: String get() = L.s(R.string.s0340)
+    val log: String get() = L.s(R.string.s0729)
+    val crashes: String get() = L.s(R.string.s0580)
+    val noLog: String get() = L.s(R.string.s0885)
+    val encryptedNote: String get() = L.s(R.string.s1085)
+    val noNotices: String get() = L.s(R.string.s0846)
+    val announcement: String get() = L.s(R.string.s0149)
+    val replyTo: String get() = L.s(R.string.s0704)
+    val yourReport: String get() = L.s(R.string.s0469)
+    val notEnrolled: String get() = L.s(R.string.s0250)
+    val tooLarge: String get() = L.s(R.string.s0275)
+    val restrictionsTitle: String get() = L.s(R.string.s0807)
+    val blockedTitle: String get() = L.s(R.string.s0314)
+    val bannedTitle: String get() = L.s(R.string.s0313)
+    val renameTitle: String get() = L.s(R.string.s1049)
+    val renameBody: String get() = L.s(R.string.s0751)
+    val invite: String get() = L.s(R.string.s0721)
+    val ok: String get() = L.s(R.string.s0672)
+    val cancel: String get() = L.s(R.string.s0152)
+    val categories: List<String> get() = listOf(L.s(R.string.s0131), L.s(R.string.s0484), L.s(R.string.s0916), L.s(R.string.s0180), L.s(R.string.s0443), L.s(R.string.s0081))
+    val restrictionNames: Map<String, String> get() = mapOf(
+        "dm_strangers" to L.s(R.string.s0925), "add_contacts" to L.s(R.string.s0138),
+        "create_groups" to L.s(R.string.s0167), "post_status" to L.s(R.string.s1014), "calls" to L.s(R.string.s0402),
+        "media" to L.s(R.string.s0116))
 
-    private fun fmt(ms: Long) = SimpleDateFormat("d/M/yyyy h:mm a", Locale("ar")).format(Date(ms))
+    private fun fmt(ms: Long) = SimpleDateFormat("d/M/yyyy h:mm a", io.github.za7ef.projectm.core.L.arLocale()).format(Date(ms))
     private fun left(ms: Long): String {
         val m = ((ms - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)
-        return when { m < 60 -> "$m دقيقة"; m < 48 * 60 -> "${m / 60} ساعة"; else -> "${m / 1440} يوم" }
+        return when { m < 60 -> L.p(R.plurals.p_minutes, m.toInt()); m < 48 * 60 -> L.p(R.plurals.p_hours, (m / 60).toInt()); else -> L.p(R.plurals.p_days, (m / 1440).toInt()) }
     }
     fun blocked(code: String, until: Long?, reason: String?): String? {
-        val why = reason?.let { "\nالسبب: $it" } ?: ""
-        val end = until?.let { "\nيتبقّى ${left(it)} (حتى ${fmt(it)})." } ?: ""
+        val why = reason?.let { L.s(R.string.s0000, it) } ?: ""
+        val end = until?.let { L.s(R.string.s0001, left(it), fmt(it)) } ?: ""
         return when (code) {
-            "suspended" -> "حسابك موقوف مؤقتًا.$end$why"
-            "banned" -> if (until == null) "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام.$why" else "تم حظر هذا الحساب مؤقتًا.$end$why"
+            "suspended" -> L.s(R.string.s0671, end, why)
+            "banned" -> if (until == null) L.s(R.string.s0604, why) else L.s(R.string.s0602, end, why)
             else -> null
         }
     }
     fun restricted(action: String, until: Long?) =
-        "هذه الميزة مقيّدة لحسابك: ${restrictionNames[action] ?: action}" + (until?.let { "، حتى ${fmt(it)}" } ?: "") + "."
+        L.s(R.string.s1026, restrictionNames[action] ?: action) + (until?.let { L.s(R.string.s0065, fmt(it)) } ?: "") + "."
     fun restrictions(flags: List<String>, until: Long?) =
-        "قيّد المطوّر بعض ميزات حسابك" + (until?.let { " حتى ${fmt(it)}" } ?: "") + ":\n" + flags.joinToString("\n") { "• " + (restrictionNames[it] ?: it) }
+        L.s(R.string.s0808) + (until?.let { L.s(R.string.s0010, fmt(it)) } ?: "") + ":\n" + flags.joinToString("\n") { "• " + (restrictionNames[it] ?: it) }
     fun date(ms: Long) = fmt(ms)
 }
 
@@ -148,10 +151,10 @@ data class SentReport(val id: String, val kind: String, val text: String, val ta
 /** 1.8.1: how a report's status reads to the user. */
 object ReportStatus {
     val known = setOf("new", "progress", "solved", "rejected", "closed")
-    fun name(s: String?) = when (s) { "progress" -> "قيد العمل"; "solved" -> "تم الحل"; "rejected" -> "مرفوض"; "closed" -> "مغلق"; else -> "جديد" }
+    fun name(s: String?) = when (s) { "progress" -> L.s(R.string.s0806); "solved" -> L.s(R.string.s0593); "rejected" -> L.s(R.string.s0928); "closed" -> L.s(R.string.s0965); else -> L.s(R.string.s0644) }
     fun icon(s: String?) = when (s) { "progress" -> "◔"; "solved" -> "✓"; "rejected" -> "✕"; "closed" -> "■"; else -> "•" }
     fun color(s: String?) = when (s) { "progress" -> 0xFFFF9500; "solved" -> 0xFF34C759; "rejected" -> 0xFFFF3B30; "closed" -> 0xFF8E8E93; else -> 0xFF0A84FF }
-    fun line(s: String) = "تم تحديث حالة بلاغك: " + name(s)
+    fun line(s: String) = L.s(R.string.s0595) + name(s)
 }
 
 /** Exactly what a report contains, shown field by field before sending. */
@@ -205,13 +208,13 @@ class Support(private val ctx: Context, private val store: Store, private val ap
 
     fun draft(kind: String, text: String, target: String?, category: String?, includeLog: Boolean, images: List<ByteArray>): ReportDraft {
         val f = mutableListOf(
-            "المُبلِّغ" to "@" + (me() ?: ""),
-            "الجهاز" to "${Build.MANUFACTURER} ${Build.MODEL}",
-            "النظام" to "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            "نسخة التطبيق" to "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-            "الاتصال" to if (!online()) "غير متصل" else if (cellular()) "بيانات الجوال" else "Wi-Fi",
-            "اللغة والمنطقة" to Locale.getDefault().toLanguageTag() + " · " + java.util.TimeZone.getDefault().id)
-        if (target != null) f.add(1, "الحساب المُبلَّغ عنه" to "@$target")
+            L.s(R.string.s0425) to "@" + (me() ?: ""),
+            L.s(R.string.s0300) to "${Build.MANUFACTURER} ${Build.MODEL}",
+            L.s(R.string.s0434) to "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+            L.s(R.string.s1010) to "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+            L.s(R.string.s0264) to if (!online()) L.s(R.string.s0771) else if (cellular()) L.s(R.string.s0474) else "Wi-Fi",
+            L.s(R.string.s0365) to Locale.getDefault().toLanguageTag() + " · " + java.util.TimeZone.getDefault().id)
+        if (target != null) f.add(1, L.s(R.string.s0312) to "@$target")
         if (category != null) f.add(0, SupportText.category to category)
         return ReportDraft(kind, text, target, category, f, if (includeLog) DiagLog.recent() else emptyList(),
             if (includeLog) CrashLog.recent(ctx) else emptyList(), images)
@@ -219,7 +222,7 @@ class Support(private val ctx: Context, private val store: Store, private val ap
 
     /** Seals on this phone to the developer's public key; the server stores ciphertext only. Returns an error text or null. */
     suspend fun send(d: ReportDraft): String? {
-        val a = api() ?: return "غير متصل."
+        val a = api() ?: return L.s(R.string.s0773)
         return try {
             val info = a.request("GET", "v1/admin/info")
             val box = info["boxPub"]?.jsonPrimitive?.contentOrNull ?: return SupportText.notEnrolled
@@ -240,10 +243,10 @@ class Support(private val ctx: Context, private val store: Store, private val ap
             val r = a.request("POST", "v1/reports", buildJsonObject {
                 put("kind", d.kind); put("sealed", Prim.b64(sealed)); d.target?.let { put("target", it) }
             })
-            val id = r["id"]?.jsonPrimitive?.contentOrNull ?: return "تعذّر الإرسال."
+            val id = r["id"]?.jsonPrimitive?.contentOrNull ?: return L.s(R.string.s0515)
             sent.value = listOf(SentReport(id, d.kind, d.text, d.target, d.category, System.currentTimeMillis(), d.replyKey)) + sent.value
             save(); null
-        } catch (e: ApiException) { e.arabic } catch (e: Exception) { "تعذّر إرسال البلاغ." }
+        } catch (e: ApiException) { e.arabic } catch (e: Exception) { L.s(R.string.s0510) }
     }
 
     suspend fun fetchNotices() {

@@ -83,7 +83,7 @@ struct ChatView: View {
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
             .fullScreenCover(item: $editingPick) { item in
-                MediaEditor(media: item.media, sendTitle: "إرسال", onRetake: { editingPick = nil }) { result, caption in
+                MediaEditor(media: item.media, sendTitle: String(localized: "إرسال"), onRetake: { editingPick = nil }) { result, caption in
                     editingPick = nil
                     if !caption.isEmpty { draft = caption }
                     switch result {
@@ -314,7 +314,7 @@ struct ChatView: View {
 
     var groupLockedBar: some View {
         let left = gid.flatMap { model.groups[$0] }?.left ?? true
-        return Label(left ? "لم تعد عضوًا في هذه المجموعة." : "الإرسال في هذه المجموعة للمشرفين فقط.", systemImage: left ? "person.crop.circle.badge.xmark" : "megaphone")
+        return Label(left ? String(localized: "لم تعد عضوًا في هذه المجموعة.") : String(localized: "الإرسال في هذه المجموعة للمشرفين فقط."), systemImage: left ? "person.crop.circle.badge.xmark" : "megaphone")
             .font(Theme.plex("Regular", 14)).foregroundStyle(.secondary)
             .padding(14)
             .glassEffect(.regular, in: .rect(cornerRadius: 20))
@@ -402,7 +402,7 @@ struct ChatView: View {
                     .submitLabel(.search)
                     .onSubmit { jump(to: currentHit) }
                 if !query.isEmpty {
-                    Text(h.isEmpty ? "لا نتائج" : "\(h.count - hitIndex) من \(h.count)")
+                    Text(h.isEmpty ? String(localized: "لا نتائج") : "\(h.count - hitIndex) من \(h.count)")
                         .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                 }
             }
@@ -462,14 +462,14 @@ struct ChatView: View {
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel("إرفاق")
             .disabled(preparing || recorder.recording)
-            .environment(\.layoutDirection, .rightToLeft)   // the menu itself stays Arabic RTL
+            .environment(\.layoutDirection, L10n.direction)   // the menu itself stays Arabic RTL
 
             HStack(alignment: .bottom, spacing: 8) {
                 // 2.7: the field always stays in the hierarchy (and keeps focus, so the keyboard stays up like WhatsApp);
                 // while recording it is only hidden and the strip is laid over it, inside the same bar
                 composerField
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .environment(\.layoutDirection, .rightToLeft)   // Arabic text stays right-aligned inside the field
+                    .environment(\.layoutDirection, L10n.direction)   // Arabic text stays right-aligned inside the field
                     .padding(.horizontal, 16).padding(.vertical, 11)
                     .padding(.leading, 22)          // room for the sticker button (physical left, the field's trailing end in Arabic)
                     .overlay(alignment: .bottomLeading) {
@@ -562,7 +562,7 @@ struct ChatView: View {
                                 if pressStart == nil {
                                     pressStart = Date()
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    if !recorder.startNow() { pressStart = nil; model.lastError = "اسمح للتطبيق باستخدام المايكروفون من الإعدادات." }
+                                    if !recorder.startNow() { pressStart = nil; model.lastError = String(localized: "اسمح للتطبيق باستخدام المايكروفون من الإعدادات.") }
                                 }
                                 guard !lockedRecording, recorder.recording else { return }
                                 // offsets and translations share the layout direction, so "negative" is toward the trash in LTR and RTL
@@ -686,7 +686,7 @@ struct ChatView: View {
         guard case let (url, meta)? = recorder.stop(cancel: cancel) else { return }
         guard let data = try? Data(contentsOf: url), !data.isEmpty else {
             try? FileManager.default.removeItem(at: url)
-            model.lastError = "تعذّر حفظ الرسالة الصوتية."
+            model.lastError = String(localized: "تعذّر حفظ الرسالة الصوتية.")
             return
         }
         try? FileManager.default.removeItem(at: url)
@@ -744,7 +744,7 @@ struct ChatView: View {
                     }
                     caption = ""   // caption goes on the first item only
                 } catch {
-                    model.lastError = "تعذّر تجهيز أحد الملفات."
+                    model.lastError = String(localized: "تعذّر تجهيز أحد الملفات.")
                 }
             }
         }
@@ -805,7 +805,7 @@ struct RecordingStrip: View {
                         .frame(width: 32, height: 32).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(recorder.paused ? "متابعة التسجيل" : "إيقاف مؤقت")
+                .accessibilityLabel(recorder.paused ? String(localized: "متابعة التسجيل") : String(localized: "إيقاف مؤقت"))
                 WaveformShape(levels: recorder.levels.suffix(60).map { CGFloat($0) }, alignTrailing: true)
                     .fill(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
@@ -817,7 +817,7 @@ struct RecordingStrip: View {
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
-                    Text(cancelling ? "أفلِت للإلغاء" : "اسحب للإلغاء")
+                    Text(cancelling ? String(localized: "أفلِت للإلغاء") : String(localized: "اسحب للإلغاء"))
                         .font(Theme.plex("Regular", 14)).lineLimit(1).fixedSize()
                 }
                 .foregroundStyle(cancelling ? Color.red : Color.secondary)
@@ -1033,7 +1033,7 @@ struct BubbleRow: View {
     /// Physical table: sent → left of screen, tail bottom-LEFT; received → right, tail bottom-RIGHT.
     var styledBubble: some View {
         content
-            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.layoutDirection, L10n.direction)
             .padding(tailOnRight ? .trailing : .leading, isSticker ? 0 : BubbleShape.tailWidth)
             .background {
                 if !isSticker {
@@ -1104,19 +1104,19 @@ struct BubbleRow: View {
     }
 
     var infoText: String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "ar"); f.dateStyle = .medium; f.timeStyle = .short
-        var lines = [(message.outgoing ? "أُرسلت: " : "وصلت: ") + f.string(from: message.date)]
+        let f = DateFormatter(); f.locale = L10n.locale; f.dateStyle = .medium; f.timeStyle = .short
+        var lines = [(message.outgoing ? String(localized: "أُرسلت: ") : String(localized: "وصلت: ")) + f.string(from: message.date)]
         if message.outgoing {
             switch message.status {
             case .read: lines.append("الحالة: تمت القراءة")
             case .failed: lines.append("الحالة: فشل الإرسال")
             case .sending, .queued: lines.append("الحالة: قيد الإرسال")
-            default: lines.append("الحالة: تم الإرسال")
+            default: lines.append(String(localized: "الحالة: تم الإرسال"))
             }
         }
         if let n = message.readBy?.count, n > 0 { lines.append("قرأها \(n)") }
-        if let a = message.attachment { lines.append("الحجم: " + ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)) }
-        if message.edited == true { lines.append("مُعدّلة") }
+        if let a = message.attachment { lines.append(String(localized: "الحجم: ") + ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)) }
+        if message.edited == true { lines.append(String(localized: "مُعدّلة")) }
         return lines.joined(separator: "\n")
     }
 
@@ -1128,7 +1128,7 @@ struct BubbleRow: View {
         if !message.text.isEmpty, message.game == nil {
             Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         }
-        if model.canExport(peer), let u = model.localURL(message.attachment) { ShareLink("مشاركة", item: u) }
+        if model.canExport(peer), let u = model.localURL(message.attachment) { ShareLink(String(localized: "مشاركة"), item: u) }
         if message.attachment?.kind == .sticker, model.canExport(peer), model.localURL(message.attachment) != nil {
             Button("إضافة إلى ملصقاتي", systemImage: "face.smiling") { _ = model.addStickerFromMessage(message) }
         }
@@ -1136,7 +1136,7 @@ struct BubbleRow: View {
             Button("حفظ GIF", systemImage: "square.and.arrow.down") { _ = model.saveGifFromMessage(message, tags: []) }
         }
         if message.system != true {
-            Button(message.starred == true ? "إلغاء التمييز بنجمة" : "تمييز بنجمة", systemImage: message.starred == true ? "star.slash" : "star") {
+            Button(message.starred == true ? String(localized: "إلغاء التمييز بنجمة") : String(localized: "تمييز بنجمة"), systemImage: message.starred == true ? "star.slash" : "star") {
                 model.toggleStar(message.id, chat: peer)
             }
         }
@@ -1167,7 +1167,7 @@ struct StatusLine: View {
             return model.settings.readReceipts && read > 0 ? sent + " · قرأها \(read)" : sent
         }
         if ChatID.gid(peer) != nil, message.status == .sent || message.status == .read {
-            return model.settings.readReceipts && read > 0 ? "قرأها \(read)" : "تم الإرسال"
+            return model.settings.readReceipts && read > 0 ? "قرأها \(read)" : String(localized: "تم الإرسال")
         }
         return nil
     }
@@ -1233,7 +1233,7 @@ struct AttachmentPickers: ViewModifier {
             .onChange(of: pickedItems) { _, items in onPicked(items) }
             // 2.7: the in-app camera (shared with statuses)
             .fullScreenCover(isPresented: $showCamera) {
-                CameraCaptureView(sendTitle: "إرسال") { m, caption in
+                CameraCaptureView(sendTitle: String(localized: "إرسال")) { m, caption in
                     switch m {
                     case .photo(let d): onCamera(UIImage(data: d), nil, caption)
                     case .video(let u): onCamera(nil, u, caption)
@@ -1330,7 +1330,7 @@ struct SendGhostView: View {
             .font(Theme.plex("Regular", textSize))
             .foregroundStyle(textColor)
             .multilineTextAlignment(.leading)
-            .environment(\.layoutDirection, .rightToLeft)     // Arabic text, as in the real bubble
+            .environment(\.layoutDirection, L10n.direction)     // Arabic text, as in the real bubble
             .padding(.horizontal, 14)
             .padding(.leading, BubbleShape.tailWidth)          // sent tail is on the physical left
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)

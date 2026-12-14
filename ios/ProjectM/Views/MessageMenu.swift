@@ -120,7 +120,7 @@ struct MessageMenuOverlay<Preview: View, Actions: View>: View {
         })
         .frame(width: 250)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, L10n.direction)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionsHeight = $0 }
     }
 

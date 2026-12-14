@@ -31,7 +31,7 @@ enum ReportStatus {
         case "solved": return "تم الحل"
         case "rejected": return "مرفوض"
         case "closed": return "مغلق"
-        default: return "جديد"
+        default: return String(localized: "جديد")
         }
     }
     static func icon(_ s: String?) -> String {
@@ -77,27 +77,27 @@ extension AppModel {
         let b = Bundle.main
         let version = (b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") + " (Build " + (b.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?") + ")"
         var f: [(String, String)] = [
-            ("المُبلِّغ", "@" + (secrets?.username ?? "")),
-            ("الجهاز", DeviceInfo.model),
-            ("النظام", DeviceInfo.system),
-            ("نسخة التطبيق", version),
-            ("الاتصال", connected ? (onCellular ? "بيانات الجوال" : "Wi-Fi") : "غير متصل"),
-            ("اللغة والمنطقة", Locale.current.identifier + " · " + TimeZone.current.identifier),
+            (String(localized: "المُبلِّغ"), "@" + (secrets?.username ?? "")),
+            (String(localized: "الجهاز"), DeviceInfo.model),
+            (String(localized: "النظام"), DeviceInfo.system),
+            (String(localized: "نسخة التطبيق"), version),
+            (String(localized: "الاتصال"), connected ? (onCellular ? String(localized: "بيانات الجوال") : "Wi-Fi") : String(localized: "غير متصل")),
+            (String(localized: "اللغة والمنطقة"), Locale.current.identifier + " · " + TimeZone.current.identifier),
         ]
-        if let target { f.insert(("الحساب المُبلَّغ عنه", "@" + target), at: 1) }
-        if let category { f.insert(("نوع البلاغ", category), at: 0) }
+        if let target { f.insert((String(localized: "الحساب المُبلَّغ عنه"), "@" + target), at: 1) }
+        if let category { f.insert((String(localized: "نوع البلاغ"), category), at: 0) }
         return ReportDraft(kind: kind, text: text, target: target, fields: f,
                            log: includeLog ? DiagLog.recent() : [], crashes: includeLog ? CrashCollector.recent() : [], screenshots: screenshots, category: category)
     }
 
     /// Seals the report on this device to the developer's public key; the server stores ciphertext only.
     func sendReport(_ d: ReportDraft) async -> String? {
-        guard let api else { return "غير متصل." }
+        guard let api else { return String(localized: "غير متصل.") }
         do {
             let info = try JSONSerialization.jsonObject(with: await api.request("GET", "v1/admin/info", auth: false)) as? [String: Any]
             guard let pubB64 = info?["boxPub"] as? String, let pubRaw = Data(base64Encoded: pubB64),
                   let pub = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: pubRaw)
-            else { return "استقبال البلاغات غير مفعّل على الخادم بعد." }
+            else { return String(localized: "استقبال البلاغات غير مفعّل على الخادم بعد.") }
             var body: [String: Any] = [
                 "v": 1, "kind": d.kind, "text": d.text, "uid": secrets?.uid ?? "",
                 "fields": d.fields.map { ["k": $0.0, "v": $0.1] },
@@ -114,12 +114,12 @@ extension AppModel {
             var req: [String: Any] = ["kind": d.kind, "sealed": sealed.base64EncodedString()]
             if let t = d.target { req["target"] = t }
             let r = try JSONSerialization.jsonObject(with: await api.request("POST", "v1/reports", body: req)) as? [String: Any]
-            guard let id = r?["id"] as? String else { return "تعذّر الإرسال." }
+            guard let id = r?["id"] as? String else { return String(localized: "تعذّر الإرسال.") }
             sentReports.insert(SentReport(id: id, kind: d.kind, text: d.text, target: d.target, date: Date(), replyKey: d.replyKey.rawRepresentation), at: 0)
             LocalStore.saveJSON(sentReports, LocalStore.reportsURL)
             return nil
         } catch let e as APIError where e.code == "rate_limited" {
-            return "أرسلت بلاغات كثيرة خلال ساعة. حاول لاحقًا."
+            return String(localized: "أرسلت بلاغات كثيرة خلال ساعة. حاول لاحقًا.")
         } catch {
             DiagLog.add("report send failed: \(error.localizedDescription)")
             return error.localizedDescription
@@ -166,7 +166,7 @@ extension AppModel {
                   let i = sentReports.firstIndex(where: { $0.id == reportId }) else { return }
             sentReports[i].status = st
             LocalStore.saveJSON(sentReports, LocalStore.reportsURL)
-            text = "تم تحديث حالة بلاغك: " + ReportStatus.name(st)
+            text = String(localized: "تم تحديث حالة بلاغك: ") + ReportStatus.name(st)
         }
         guard let text else { return }   // a reply for a report sent from another install cannot be opened here
         notices.append(OfficialNotice(id: id, kind: kind, text: text, reportId: reportId, date: date))
@@ -185,7 +185,7 @@ extension AppModel {
     func setRestrictions(_ r: [String: Any]?) {
         let flags = r?["flags"] as? [String] ?? []
         let until = (r?["until"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
-        let text = flags.isEmpty ? nil : "قيّد المطوّر بعض ميزات حسابك" + (until.map { " حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + ":\n" +
+        let text = flags.isEmpty ? nil : String(localized: "قيّد المطوّر بعض ميزات حسابك") + (until.map { " حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + ":\n" +
             flags.map { "• " + Self.restrictionNames[$0, default: $0] }.joined(separator: "\n")
         if text != restrictionsNote { restrictionsNote = text; restrictionsAlert = text != nil }
     }
@@ -198,11 +198,11 @@ extension AppModel {
         catch {}
     }
 
-    nonisolated static let restrictionNames = ["dm_strangers": "مراسلة من ليسوا في جهات اتصالك", "add_contacts": "إضافة جهات اتصال جديدة",
-                                   "create_groups": "إنشاء مجموعات", "post_status": "نشر التحديثات", "calls": "المكالمات", "media": "إرسال الصور والوسائط والملفات"]
+    nonisolated static let restrictionNames = ["dm_strangers": String(localized: "مراسلة من ليسوا في جهات اتصالك"), "add_contacts": String(localized: "إضافة جهات اتصال جديدة"),
+                                   "create_groups": String(localized: "إنشاء مجموعات"), "post_status": String(localized: "نشر التحديثات"), "calls": String(localized: "المكالمات"), "media": String(localized: "إرسال الصور والوسائط والملفات")]
 
     nonisolated static func restrictionMessage(_ action: String, until: Date?) -> String {
-        "هذه الميزة مقيّدة لحسابك: " + restrictionNames[action, default: action] + (until.map { "، حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + "."
+        String(localized: "هذه الميزة مقيّدة لحسابك: ") + restrictionNames[action, default: action] + (until.map { "، حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + "."
     }
 
     nonisolated static func blockedMessage(_ code: String, until: Date?, reason: String? = nil) -> String? {

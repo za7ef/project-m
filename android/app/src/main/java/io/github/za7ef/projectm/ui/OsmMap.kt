@@ -6,6 +6,9 @@
 // Place search and reverse geocoding use the phone's own Geocoder; nearby places come from the OSM Overpass API.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -220,13 +223,13 @@ data class MapPlace(val name: String, val detail: String, val lat: Double, val l
 suspend fun searchPlaces(ctx: Context, q: String, near: Pair<Double, Double>?): List<MapPlace> = withContext(Dispatchers.IO) {
     if (!Geocoder.isPresent()) return@withContext emptyList()
     runCatching {
-        val g = Geocoder(ctx, Locale("ar"))
+        val g = Geocoder(ctx, io.github.za7ef.projectm.core.L.arLocale())
         @Suppress("DEPRECATION")
         val r = if (near != null) g.getFromLocationName(q, 20, near.first - 0.3, near.second - 0.3, near.first + 0.3, near.second + 0.3)
             ?.takeIf { it.isNotEmpty() } ?: g.getFromLocationName(q, 20) else g.getFromLocationName(q, 20)
         (r ?: emptyList()).map { a ->
             MapPlace(a.featureName ?: a.thoroughfare ?: q,
-                listOfNotNull(a.thoroughfare, a.subLocality, a.locality).distinct().filter { it != a.featureName }.joinToString("، "),
+                listOfNotNull(a.thoroughfare, a.subLocality, a.locality).distinct().filter { it != a.featureName }.joinToString(L.s(R.string.s0064)),
                 a.latitude, a.longitude)
         }
     }.getOrDefault(emptyList())
@@ -251,10 +254,10 @@ suspend fun nearbyPlaces(lat: Double, lon: Double): List<MapPlace> = withContext
 }
 
 private fun placeKind(k: String) = when (k) {
-    "restaurant", "fast_food" -> "مطعم"; "cafe" -> "مقهى"; "place_of_worship" -> "مسجد"; "pharmacy" -> "صيدلية"
-    "hospital", "clinic" -> "مستشفى"; "bank", "atm" -> "بنك"; "fuel" -> "محطة وقود"; "school" -> "مدرسة"
-    "hotel" -> "فندق"; "park" -> "حديقة"; "supermarket", "convenience" -> "بقالة"; "bakery" -> "مخبز"
-    else -> if (k.isEmpty()) "" else "مكان"
+    "restaurant", "fast_food" -> L.s(R.string.s0949); "cafe" -> L.s(R.string.s0970); "place_of_worship" -> L.s(R.string.s0935); "pharmacy" -> L.s(R.string.s0746)
+    "hospital", "clinic" -> L.s(R.string.s0933); "bank", "atm" -> L.s(R.string.s0472); "fuel" -> L.s(R.string.s0918); "school" -> L.s(R.string.s0921)
+    "hotel" -> L.s(R.string.s0783); "park" -> L.s(R.string.s0652); "supermarket", "convenience" -> L.s(R.string.s0466); "bakery" -> L.s(R.string.s0919)
+    else -> if (k.isEmpty()) "" else L.s(R.string.s0983)
 }
 
 fun dist(a: Double, b: Double, c: Double, d: Double): Double {
@@ -309,7 +312,7 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).glass(RoundedCornerShape(14.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(PMIcon.search, PM.secondary, Modifier.size(16.dp))
                 Box(Modifier.weight(1f).padding(start = 8.dp)) {
-                    if (query.isEmpty()) Text("ابحث عن مكان", color = PM.tertiary, fontSize = 17.sp)
+                    if (query.isEmpty()) Text(L.s(R.string.s0175), color = PM.tertiary, fontSize = 17.sp)
                     BasicTextField(query, { query = it }, singleLine = true, cursorBrush = SolidColor(PM.accent),
                         textStyle = TextStyle(color = PM.text, fontSize = 17.sp), modifier = Modifier.fillMaxWidth())
                 }
@@ -324,7 +327,7 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
                         drawPinAt(Offset(size.width / 2, size.height / 2))
                     }
                     Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
-                        GlassCircleButton(PMIcon.location, "العودة إلى موقعك", tint = PM.accent, size = 48.dp) {
+                        GlassCircleButton(PMIcon.location, L.s(R.string.s0349), tint = PM.accent, size = 48.dp) {
                             me?.let { cam.moveTo(it.latitude, it.longitude, max(cam.zoom, 16.0)); moved = false } ?: run { attempt++ }
                         }
                     }
@@ -332,23 +335,23 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 30.dp)) {
                 if (query.isNotBlank()) {
-                    item { IOSHeader("نتائج البحث") }
+                    item { IOSHeader(L.s(R.string.s1008)) }
                     item {
                         IOSCard(top = 0) {
-                            if (results.isEmpty()) IOSRow("لا نتائج", color = PM.secondary)
-                            results.forEach { p -> PlaceRow(PMIcon.pin, PM.accent, p.name, p.detail) { send(p.lat, p.lon, if (p.detail.isEmpty()) p.name else p.name + "، " + p.detail) } }
+                            if (results.isEmpty()) IOSRow(L.s(R.string.s0848), color = PM.secondary)
+                            results.forEach { p -> PlaceRow(PMIcon.pin, PM.accent, p.name, p.detail) { send(p.lat, p.lon, if (p.detail.isEmpty()) p.name else p.name + L.s(R.string.s0064) + p.detail) } }
                         }
                     }
                 } else {
                     item {
                         IOSCard {
-                            if (moved) PlaceRow(PMIcon.pin, PM.danger, "إرسال هذا الموقع", "النقطة في منتصف الخريطة") { send(cam.lat, cam.lon, null) }
+                            if (moved) PlaceRow(PMIcon.pin, PM.danger, L.s(R.string.s0121), L.s(R.string.s0435)) { send(cam.lat, cam.lon, null) }
                             val l = me
-                            PlaceRow(PMIcon.location, Color(0xFF0A84FF), "إرسال موقعك الحالي", when (state) {
-                                "denied" -> "اسمح بالوصول إلى الموقع من «الإعدادات»"
-                                "off" -> "تعذّر تحديد الموقع. اضغط للمحاولة مجددًا."
-                                "finding" -> "جارٍ تحديد الموقع…"
-                                else -> "دقة ±${l?.accuracy?.roundToInt() ?: 0} م"
+                            PlaceRow(PMIcon.location, Color(0xFF0A84FF), L.s(R.string.s0120), when (state) {
+                                "denied" -> L.s(R.string.s0213)
+                                "off" -> L.s(R.string.s0539)
+                                "finding" -> L.s(R.string.s0642)
+                                else -> L.s(R.string.s0699, l?.accuracy?.roundToInt() ?: 0)
                             }, enabled = l != null || state != "finding") {
                                 when {
                                     l != null -> send(l.latitude, l.longitude, null, reverse = true)
@@ -357,20 +360,20 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
                                 }
                             }
                         }
-                        IOSFooter("يُرسل الموقع إلى $peerName مشفّرًا من طرف لطرف، مرة واحدة وليس موقعًا مباشرًا.")
+                        IOSFooter(L.s(R.string.s1084, peerName))
                     }
                     if (nearby.isNotEmpty()) {
-                        item { IOSHeader("أماكن قريبة") }
+                        item { IOSHeader(L.s(R.string.s0096)) }
                         item {
                             IOSCard(top = 0) {
-                                nearby.forEach { p -> PlaceRow(PMIcon.pin, PM.accent, p.name, p.detail) { send(p.lat, p.lon, if (p.detail.isEmpty()) p.name else p.name + "، " + p.detail) } }
+                                nearby.forEach { p -> PlaceRow(PMIcon.pin, PM.accent, p.name, p.detail) { send(p.lat, p.lon, if (p.detail.isEmpty()) p.name else p.name + L.s(R.string.s0064) + p.detail) } }
                             }
                         }
                     }
                 }
             }
         }
-        SoftTopBar("الموقع", leading = { androidx.compose.material3.TextButton(onDismiss) { Text("إلغاء", color = PM.accent) } })
+        SoftTopBar(L.s(R.string.s0423), leading = { androidx.compose.material3.TextButton(onDismiss) { Text(L.s(R.string.s0152), color = PM.accent) } })
     }
 }
 
@@ -403,14 +406,14 @@ fun LocationViewer(lat: Double, lon: Double, place: String?, onClose: () -> Unit
             place?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(50)).glass(RoundedCornerShape(50)).clickable { openMap(ctx, lat, lon, place) }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text("فتح في الخرائط", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(L.s(R.string.s0781), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(PM.accent).clickable { openDirections(ctx, lat, lon) }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text("الاتجاهات", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                    Text(L.s(R.string.s0263), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
                 }
             }
         }
-        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) { GlassCircleButton(PMIcon.close, "إغلاق") { onClose() } }
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) { GlassCircleButton(PMIcon.close, L.s(R.string.s0150)) { onClose() } }
     } }
 }
 

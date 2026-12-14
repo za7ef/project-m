@@ -7,6 +7,9 @@
 // drawn by the app and «فتح في الخرائط» hands the point to the map app on the phone.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
@@ -119,10 +122,10 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, A
                 else Text(fileEmoji(a.name, a.mime), fontSize = 22.sp)
             }
             Column(Modifier.padding(start = 10.dp)) {
-                Text(a.name ?: "ملف", color = fg, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(a.name ?: L.s(R.string.s0994), color = fg, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val ext = (a.name ?: "").substringAfterLast('.', "").uppercase()
-                val line = if (prog != null) byteCount((a.size * prog).toLong().toInt()) + " من " + byteCount(a.size)
-                    else byteCount(a.size) + (if (ext.isNotEmpty()) " · $ext" else "") + (if (a.failed == true) " · تعذّر التنزيل" else "")
+                val line = if (prog != null) byteCount((a.size * prog).toLong().toInt()) + L.s(R.string.s0014) + byteCount(a.size)
+                    else byteCount(a.size) + (if (ext.isNotEmpty()) " · $ext" else "") + (if (a.failed == true) L.s(R.string.s0006) else "")
                 Text(line, color = fg.copy(alpha = 0.75f), fontSize = 12.sp)
             }
         }
@@ -142,7 +145,7 @@ fun StickerTile(local: File?, size: androidx.compose.ui.unit.Dp = 160.dp, fetch:
     LaunchedEffect(local) { if (local == null) fetch() }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val i = img
-        if (i != null) Image(i, "ملصق", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        if (i != null) Image(i, L.s(R.string.s0989), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         else CircularProgressIndicator(Modifier.size(24.dp), color = PM.secondary, strokeWidth = 2.dp)
     }
 }
@@ -206,7 +209,7 @@ private fun MediaTile(a: Attachment, local: File?, busy: Boolean, onTap: () -> U
             }
             local == null -> Row(Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(PMIcon.download, Color.White, Modifier.size(14.dp))
-                Text(" " + byteCount(a.size) + if (a.failed == true) " · أعد المحاولة" else "", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(" " + byteCount(a.size) + if (a.failed == true) L.s(R.string.s0004) else "", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
         if (a.kind == AttachmentKind.video) a.duration?.let { d ->
@@ -253,7 +256,7 @@ private fun LocationCard(a: Attachment) {
         }
         Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(PMIcon.pin, Color.White, Modifier.size(14.dp))
-            Text(a.place ?: "الموقع", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2,
+            Text(a.place ?: L.s(R.string.s0423), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
         }
     }
@@ -267,17 +270,17 @@ fun contentUri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, aut
 
 fun openExternally(ctx: Context, f: File, mime: String) {
     val i = Intent(Intent.ACTION_VIEW).setDataAndType(contentUri(ctx, f), mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { ctx.startActivity(Intent.createChooser(i, "فتح باستخدام")) }
-        .onFailure { Toast.makeText(ctx, "لا يوجد تطبيق يفتح هذا الملف.", Toast.LENGTH_SHORT).show() }
+    runCatching { ctx.startActivity(Intent.createChooser(i, L.s(R.string.s0780))) }
+        .onFailure { Toast.makeText(ctx, L.s(R.string.s0859), Toast.LENGTH_SHORT).show() }
 }
 
 fun shareFile(ctx: Context, f: File, mime: String) {
     val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, contentUri(ctx, f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { ctx.startActivity(Intent.createChooser(i, "مشاركة")) }
+    runCatching { ctx.startActivity(Intent.createChooser(i, L.s(R.string.s0942))) }
 }
 
 fun openMap(ctx: Context, lat: Double, lon: Double, place: String?) {
-    val label = Uri.encode(place ?: "الموقع")
+    val label = Uri.encode(place ?: L.s(R.string.s0423))
     val i = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon($label)"))
     runCatching { ctx.startActivity(i) }.onFailure {
         // no map app: the browser with OpenStreetMap
@@ -330,12 +333,12 @@ fun MediaViewer(file: File, video: Boolean, mime: String, allowExport: Boolean =
                     contentScale = ContentScale.Fit)
             }
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                GlassCircleButton(PMIcon.close, "إغلاق", onClick = onClose)
+                GlassCircleButton(PMIcon.close, L.s(R.string.s0150), onClick = onClose)
                 if (allowExport) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {   // 1.8: hidden in a restricted chat
-                    GlassCircleButton(PMIcon.save, "حفظ في الصور") {
-                        Toast.makeText(ctx, if (saveToGallery(ctx, file, mime, video)) "تم الحفظ في الصور" else "تعذّر الحفظ", Toast.LENGTH_SHORT).show()
+                    GlassCircleButton(PMIcon.save, L.s(R.string.s0684)) {
+                        Toast.makeText(ctx, if (saveToGallery(ctx, file, mime, video)) L.s(R.string.s0592) else L.s(R.string.s0523), Toast.LENGTH_SHORT).show()
                     }
-                    GlassCircleButton(PMIcon.share, "مشاركة") { shareFile(ctx, file, mime) }
+                    GlassCircleButton(PMIcon.share, L.s(R.string.s0942)) { shareFile(ctx, file, mime) }
                 }
             }
         }
@@ -377,8 +380,8 @@ suspend fun placeName(ctx: Context, lat: Double, lon: Double): String? = withCon
     if (!Geocoder.isPresent()) return@withContext null
     runCatching {
         @Suppress("DEPRECATION")
-        val a = Geocoder(ctx, Locale("ar")).getFromLocation(lat, lon, 1)?.firstOrNull() ?: return@runCatching null
-        listOfNotNull(a.thoroughfare ?: a.featureName, a.subLocality ?: a.locality).distinct().joinToString("، ").ifEmpty { null }
+        val a = Geocoder(ctx, io.github.za7ef.projectm.core.L.arLocale()).getFromLocation(lat, lon, 1)?.firstOrNull() ?: return@runCatching null
+        listOfNotNull(a.thoroughfare ?: a.featureName, a.subLocality ?: a.locality).distinct().joinToString(L.s(R.string.s0064)).ifEmpty { null }
     }.getOrNull()
 }
 

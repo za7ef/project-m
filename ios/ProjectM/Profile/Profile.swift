@@ -13,7 +13,7 @@ struct Profile: Codable, Equatable {
 
     static let maxName = 32
     static let maxStatus = 140
-    static let statusPresets = ["متاح", "مشغول", "في العمل", "لا أستطيع الكلام، راسلني", "في اجتماع", "نائم 😴"]
+    static let statusPresets = [String(localized: "متاح"), String(localized: "مشغول"), String(localized: "في العمل"), String(localized: "لا أستطيع الكلام، راسلني"), String(localized: "في اجتماع"), String(localized: "نائم 😴")]
 
     var trimmedName: String? { name.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxName)) }.flatMap { $0.isEmpty ? nil : $0 } }
     var trimmedStatus: String? { status.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxStatus)) }.flatMap { $0.isEmpty ? nil : $0 } }

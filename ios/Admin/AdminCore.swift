@@ -65,8 +65,8 @@ final class AdminKeys {
     func unlock() async throws {
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = LATouchIDAuthenticationMaximumAllowableReuseDuration
-        ctx.localizedReason = "فتح لوحة إدارة Project M"
-        do { try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "فتح لوحة إدارة Project M") }
+        ctx.localizedReason = String(localized: "فتح لوحة إدارة Project M")
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: String(localized: "فتح لوحة إدارة Project M")) }
         catch { throw AdminError(code: "auth_failed") }
         context = ctx
         if let d = load("sign", context: ctx) { signer = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d, authenticationContext: ctx) }

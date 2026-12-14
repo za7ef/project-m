@@ -14,8 +14,8 @@ struct ProjectMApp: App {
                 if model.isRegistered { RootView() } else { OnboardingView() }
             }
             .environment(model)
-            .environment(\.layoutDirection, .rightToLeft)
-            .environment(\.locale, Locale(identifier: "ar"))
+            .environment(\.layoutDirection, L10n.direction)
+            .environment(\.locale, L10n.locale)
             .font(Theme.body)
             .tint(model.settings.accent.color)
             .preferredColorScheme(model.settings.theme.scheme)
@@ -118,7 +118,7 @@ struct RootView: View {
         .alert("قيود على الحساب", isPresented: Binding(get: { model.restrictionsAlert }, set: { model.restrictionsAlert = $0 })) {
             Button("حسنًا", role: .cancel) {}
         } message: { Text(model.restrictionsNote ?? "") }
-        .alert(model.accountBlocked?.hasPrefix("تم حظر") == true ? "الحساب محظور" : "الحساب موقوف", isPresented: Binding(get: { model.accountBlocked != nil }, set: { if !$0 { model.accountBlocked = nil } })) {
+        .alert(model.accountBlocked?.hasPrefix(String(localized: "تم حظر")) == true ? String(localized: "الحساب محظور") : String(localized: "الحساب موقوف"), isPresented: Binding(get: { model.accountBlocked != nil }, set: { if !$0 { model.accountBlocked = nil } })) {
             Button("حسنًا") {}
         } message: { Text(model.accountBlocked ?? "") }
         .sheet(isPresented: Binding(get: { model.mustRename }, set: { _ in })) {

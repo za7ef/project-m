@@ -5,6 +5,9 @@
 // recomposes as soon as a value changes, and persisted in the "pm_ui" preferences.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -14,8 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.pow
 
-enum class ThemeMode(val title: String) { system("تلقائي"), light("فاتح"), dark("داكن") }
-enum class ListDensity(val title: String) { regular("عادي"), compact("مضغوط") }
+enum class ThemeMode(val title: String) { system(L.s(R.string.s0583)), light(L.s(R.string.s0776)), dark(L.s(R.string.s0695)) }
+enum class ListDensity(val title: String) { regular(L.s(R.string.s0755)), compact(L.s(R.string.s0948)) }
 
 object Appearance {
     // iOS RGBA presets
@@ -27,7 +30,7 @@ object Appearance {
     val graphite = Color(0.36f, 0.38f, 0.42f)
     val lightGray = Color(0.91f, 0.91f, 0.93f)
     val darkGray = Color(0.20f, 0.20f, 0.22f)
-    val presets = listOf("أزرق" to blue, "أخضر" to green, "بنفسجي" to purple, "برتقالي" to orange, "وردي" to pink, "جرافيت" to graphite)
+    val presets get() = listOf(L.s(R.string.s0085) to blue, L.s(R.string.s0082) to green, L.s(R.string.s0471) to purple, L.s(R.string.s0464) to orange, L.s(R.string.s1033) to pink, L.s(R.string.s0645) to graphite)
 
     const val DEFAULT_TEXT = 17f
 

@@ -3,6 +3,7 @@
 // mediaProjection type Android requires. Also shows the incoming-call notification.
 package io.github.za7ef.projectm.core
 
+
 import android.app.*
 import android.content.Context
 import android.content.Intent
@@ -25,10 +26,10 @@ class CallService : Service() {
 
         fun createChannels(c: Context) {
             val nm = c.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CH_CALLS, "المكالمات الواردة", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "رنين المكالمات المشفّرة."; setSound(null, null)
+            nm.createNotificationChannel(NotificationChannel(CH_CALLS, L.s(R.string.s0404), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = L.s(R.string.s0723); setSound(null, null)
             })
-            nm.createNotificationChannel(NotificationChannel(CH_ACTIVE, "مكالمة جارية", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH_ACTIVE, L.s(R.string.s0973), NotificationManager.IMPORTANCE_LOW))
         }
 
         fun start(c: Context) { runCatching { c.startForegroundService(Intent(c, CallService::class.java)) } }
@@ -50,7 +51,7 @@ class CallService : Service() {
             val n = Notification.Builder(c, CH_CALLS)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle(title)
-                .setContentText(if (App.core.calls.state.value?.video == true) "مكالمة فيديو مشفّرة" else "مكالمة صوتية مشفّرة")
+                .setContentText(if (App.core.calls.state.value?.video == true) L.s(R.string.s0980) else L.s(R.string.s0976))
                 .setCategory(Notification.CATEGORY_CALL)
                 .setOngoing(true)
                 .setContentIntent(openIntent(c))
@@ -64,8 +65,8 @@ class CallService : Service() {
 
     private fun note(): Notification = Notification.Builder(this, CH_ACTIVE)
         .setSmallIcon(R.drawable.ic_notify)
-        .setContentTitle("مكالمة جارية")
-        .setContentText("اضغط للعودة إلى المكالمة")
+        .setContentTitle(L.s(R.string.s0973))
+        .setContentText(L.s(R.string.s0228))
         .setOngoing(true)
         .setContentIntent(openIntent(this))
         .build()

@@ -46,7 +46,7 @@ extension AppModel {
             let data = try Data(contentsOf: out, options: .mappedIfSafe)
             return await postStatus(kind: .video, text: caption, bg: nil, duration: dur, media: data, ext: "mp4")
         } catch {
-            return "تعذّر تجهيز المقطع."
+            return String(localized: "تعذّر تجهيز المقطع.")
         }
     }
 
@@ -63,7 +63,7 @@ extension AppModel {
     }
 
     private func postStatus(kind: StatusItem.Kind, text: String, bg: RGBA?, duration: Double?, media: Data?, ext: String?) async -> String? {
-        guard let api, connected else { return "غير متصل." }
+        guard let api, connected else { return String(localized: "غير متصل.") }
         let audience = contacts.contacts.filter { !settings.statusExcept.contains($0) }
         do {
             let plain = try StatusCodec.pack(kind: kind, text: text, bg: bg, duration: duration, media: media)
@@ -83,8 +83,8 @@ extension AppModel {
             for u in audience { try? await encryptAndSend(peer: u, payload: p) }
             return nil
         } catch {
-            if let e = error as? APIError, e.code == "too_large" { return "التحديث أكبر من 16 ميجابايت." }
-            return (error as? APIError)?.errorDescription ?? "تعذّر نشر التحديث."
+            if let e = error as? APIError, e.code == "too_large" { return String(localized: "التحديث أكبر من 16 ميجابايت.") }
+            return (error as? APIError)?.errorDescription ?? String(localized: "تعذّر نشر التحديث.")
         }
     }
 

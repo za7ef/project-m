@@ -2,6 +2,9 @@
 // 1.8: games UI, a port of iOS Games/GameViews.swift: the picker from «+», the card in the chat, the full-screen game.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -43,8 +46,8 @@ fun GamePickerSheet(core: Core, chat: String, onDismiss: () -> Unit) {
     androidx.compose.material3.ModalBottomSheet(onDismiss, containerColor = GlassSheet.color, shape = GlassSheet.shape) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text("ألعاب", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-                Text("إلغاء", color = PM.accent, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterStart).clickable(onClick = onDismiss))
+                Text(L.s(R.string.s0094), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+                Text(L.s(R.string.s0152), color = PM.accent, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterStart).clickable(onClick = onDismiss))
             }
             IOSCard {
                 GameKind.entries.forEachIndexed { i, k ->
@@ -61,8 +64,8 @@ fun GamePickerSheet(core: Core, chat: String, onDismiss: () -> Unit) {
                     }
                 }
             }
-            IOSFooter(if (ChatID.gid(chat) == null) "تُرسَل دعوة في المحادثة، وتبدأ اللعبة عند قبولها. كل حركة مشفّرة من طرف لطرف."
-                else "تُرسَل دعوة للمجموعة، وأول عضو يقبلها يلعب معك، ويتابع الباقون. كل حركة مشفّرة من طرف لطرف.")
+            IOSFooter(if (ChatID.gid(chat) == null) L.s(R.string.s0617)
+                else L.s(R.string.s0618))
         }
     }
 }
@@ -97,17 +100,17 @@ fun GameCard(core: Core, chat: String, m: ChatMessage, color: Color) {
     val me = core.me.collectAsStateWithLifecycle().value ?: ""
     val name: (String) -> String = { core.displayName(it) }
     val line = when (s.phase) {
-        GamePhase.invited -> if (s.inviter == me) s.invitee?.let { "بانتظار ${name(it)}…" } ?: "بانتظار من يقبل…"
-            else if (s.invitee == null || s.invitee == me) "${name(s.inviter)} يدعوك للعب" else "دعوة لـ ${name(s.invitee!!)}"
-        GamePhase.starting -> "جارٍ البدء…"
-        GamePhase.declined -> if (s.inviter == me) "رُفضت الدعوة" else "رفضت الدعوة"
-        GamePhase.cancelled -> "أُلغيت الدعوة"
+        GamePhase.invited -> if (s.inviter == me) s.invitee?.let { L.s(R.string.s0454, name(it)) } ?: L.s(R.string.s0457)
+            else if (s.invitee == null || s.invitee == me) L.s(R.string.s0059, name(s.inviter)) else L.s(R.string.s0698, name(s.invitee!!))
+        GamePhase.starting -> L.s(R.string.s0635)
+        GamePhase.declined -> if (s.inviter == me) L.s(R.string.s0725) else L.s(R.string.s0715)
+        GamePhase.cancelled -> L.s(R.string.s0108)
         GamePhase.active -> {
             val g = Rules.replay(s.kind, s.moves)
-            if (g == null || g.turn >= s.players.size) "" else if (s.index(me) == null) "${name(s.players[0])} ضد ${name(s.players.getOrElse(1) { "" })}"
-            else if (s.players[g.turn] == me) "دورك" else "دور ${name(s.players[g.turn])}"
+            if (g == null || g.turn >= s.players.size) "" else if (s.index(me) == null) L.s(R.string.s0050, name(s.players[0]), name(s.players.getOrElse(1) { "" }))
+            else if (s.players[g.turn] == me) L.s(R.string.s0701) else L.s(R.string.s0700, name(s.players[g.turn]))
         }
-        GamePhase.finished -> s.resultText(me, name) ?: "انتهت"
+        GamePhase.finished -> s.resultText(me, name) ?: L.s(R.string.s0444)
     }
     Column(Modifier.width(240.dp).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,12 +122,12 @@ fun GameCard(core: Core, chat: String, m: ChatMessage, color: Color) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (s.phase == GamePhase.invited && s.inviter != me && (s.invitee == null || s.invitee == me)) {
-                if (s.invitee == me) GameButton("رفض", false) { core.declineGame(s.id, chat) }
-                GameButton("قبول", true) { core.acceptGame(s.id, chat) }
+                if (s.invitee == me) GameButton(L.s(R.string.s0714), false) { core.declineGame(s.id, chat) }
+                GameButton(L.s(R.string.s0794), true) { core.acceptGame(s.id, chat) }
             } else if ((s.phase == GamePhase.invited || s.phase == GamePhase.starting) && s.inviter == me) {
-                GameButton("إلغاء الدعوة", false) { core.cancelGame(s.id, chat) }
+                GameButton(L.s(R.string.s0158), false) { core.cancelGame(s.id, chat) }
             } else if (s.phase == GamePhase.active || s.phase == GamePhase.finished) {
-                GameButton(if (s.phase == GamePhase.active) (if (s.index(me) != null) "افتح اللعبة" else "تابع") else "عرض", true) { core.openGame.value = s.id to chat }
+                GameButton(if (s.phase == GamePhase.active) (if (s.index(me) != null) L.s(R.string.s0234) else L.s(R.string.s0476)) else L.s(R.string.s0757), true) { core.openGame.value = s.id to chat }
             }
         }
     }
@@ -148,7 +151,7 @@ fun GameScreen(core: Core, id: String, chat: String, onClose: () -> Unit) {
     LaunchedEffect(id) { core.syncGame(id, chat) }
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().background(PM.bg)) {
-        if (s == null) Text("اللعبة غير متاحة", color = PM.secondary, modifier = Modifier.align(Alignment.Center))
+        if (s == null) Text(L.s(R.string.s0364), color = PM.secondary, modifier = Modifier.align(Alignment.Center))
         else {
             val mine = s.index(me)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(top = 64.dp, bottom = 24.dp),
@@ -166,27 +169,27 @@ fun GameScreen(core: Core, id: String, chat: String, onClose: () -> Unit) {
                     }
                 }
                 if (s.phase == GamePhase.finished) {
-                    Text(s.resultText(me) { core.displayName(it) } ?: "انتهت", fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    Text(s.resultText(me) { core.displayName(it) } ?: L.s(R.string.s0444), fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 10.dp))
                     if (mine != null) {
-                        if (s.rematch == null) GameButton("مباراة جديدة", true) { core.rematchGame(id, chat); onClose() }
-                        else Text("أُرسلت دعوة لمباراة جديدة في المحادثة", fontSize = 13.sp, color = PM.secondary)
+                        if (s.rematch == null) GameButton(L.s(R.string.s0901), true) { core.rematchGame(id, chat); onClose() }
+                        else Text(L.s(R.string.s0104), fontSize = 13.sp, color = PM.secondary)
                     }
                 }
             }
         }
         // toolbar: close on the leading side, title, «انسحاب» on the trailing side (iOS cancellation / primary placements)
         Box(Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = 16.dp)) {
-            Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.close, "إغلاق", onClick = onClose) }
+            Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.close, L.s(R.string.s0150), onClick = onClose) }
             Text(s?.kind?.title ?: "", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
             if (s != null && s.phase == GamePhase.active && s.index(me) != null)
-                Text("انسحاب", color = PM.danger, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterEnd)
+                Text(L.s(R.string.s0449), color = PM.danger, fontSize = 17.sp, modifier = Modifier.align(Alignment.CenterEnd)
                     .glass(RoundedCornerShape(50)).clickable { confirmResign = true }.padding(horizontal = 16.dp, vertical = 11.dp))
         }
     }
-    if (confirmResign) GlassAlertDialog(onDismissRequest = { confirmResign = false }, title = { Text("الانسحاب من هذه اللعبة؟") },
-        confirmButton = { TextButton({ core.resignGame(id, chat); confirmResign = false }) { Text("انسحاب", color = PM.danger) } },
-        dismissButton = { TextButton({ confirmResign = false }) { Text("إلغاء") } })
+    if (confirmResign) GlassAlertDialog(onDismissRequest = { confirmResign = false }, title = { Text(L.s(R.string.s0272)) },
+        confirmButton = { TextButton({ core.resignGame(id, chat); confirmResign = false }) { Text(L.s(R.string.s0449), color = PM.danger) } },
+        dismissButton = { TextButton({ confirmResign = false }) { Text(L.s(R.string.s0152)) } })
 }
 
 @Composable
@@ -198,7 +201,7 @@ private fun PlayersBar(core: Core, s: GameSession, me: String) {
             Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).then(if (active) Modifier.background(PM.accent.copy(alpha = 0.45f)) else Modifier.glass(RoundedCornerShape(50)))
                 .padding(horizontal = 14.dp, vertical = 9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 GameMark(s.kind, i)
-                Text(if (u == me) "أنت" else core.displayName(u), fontSize = 15.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                Text(if (u == me) L.s(R.string.s0099) else core.displayName(u), fontSize = 15.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1, modifier = Modifier.padding(start = 8.dp))
             }
         }
@@ -305,19 +308,19 @@ private fun ChessBoard(moves: List<String>, mine: Int?, flipped: Boolean, play: 
             }
         }
         Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
-            if (g.outcome == null && g.inCheck) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Text("كش", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(50))
+            if (g.outcome == null && g.inCheck) CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
+                Text(L.s(R.string.s0816), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(50))
                     .background(Color.Red.copy(alpha = 0.5f)).padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }
     }
     promoting?.let { (a, b) ->
-        GlassAlertDialog(onDismissRequest = { promoting = null }, title = { Text("ترقية البيدق إلى") }, confirmButton = {
+        GlassAlertDialog(onDismissRequest = { promoting = null }, title = { Text(L.s(R.string.s0489)) }, confirmButton = {
             Column {
-                listOf("وزير" to "q", "طابية" to "r", "فيل" to "b", "حصان" to "n").forEach { (t, c) ->
+                listOf(L.s(R.string.s1034) to "q", L.s(R.string.s0748) to "r", L.s(R.string.s0787) to "b", L.s(R.string.s0673) to "n").forEach { (t, c) ->
                     TextButton({ play(Chess.name(a) + Chess.name(b) + c); promoting = null; selected = null }) { Text(t) }
                 }
-                TextButton({ promoting = null }) { Text("إلغاء") }
+                TextButton({ promoting = null }) { Text(L.s(R.string.s0152)) }
             }
         })
     }

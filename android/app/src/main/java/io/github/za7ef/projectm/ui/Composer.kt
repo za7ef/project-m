@@ -4,6 +4,9 @@
 // slide up to lock (hands-free; the mic becomes a send button and a trash button appears in the strip).
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,10 +66,10 @@ import kotlin.math.roundToInt
 enum class AttachAction { photos, camera, file, location, games }
 
 private val ATTACH_ITEMS = listOf(
-    Triple("الصور والفيديو", PMIcon.photo, AttachAction.photos),
-    Triple("الكاميرا", PMIcon.camera, AttachAction.camera),
-    Triple("ملف", PMIcon.doc, AttachAction.file),
-    Triple("الموقع", PMIcon.location, AttachAction.location),
+    Triple(L.s(R.string.s0342), PMIcon.photo, AttachAction.photos),
+    Triple(L.s(R.string.s0357), PMIcon.camera, AttachAction.camera),
+    Triple(L.s(R.string.s0994), PMIcon.doc, AttachAction.file),
+    Triple(L.s(R.string.s0423), PMIcon.location, AttachAction.location),
 )
 
 private val TRASH_DISTANCE = 120.dp
@@ -124,20 +127,20 @@ fun Composer(
             verticalAlignment = Alignment.Bottom) {
             // «+» and its menu (the menu itself stays Arabic RTL)
             Box(Modifier.alpha(if (recording) 0.4f else 1f)) {
-                GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, "إرفاق", tint = PM.outBubble, size = 48.dp) {
+                GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, L.s(R.string.s0122), tint = PM.outBubble, size = 48.dp) {
                     hideKeyboard()   // 1.8: like iOS, the keyboard goes down when the «+» menu opens
                     if (!preparing && !recording) menu = true
                 }
                 // iOS 2.7 «+» menu: same items and order; the quality toggle sits under a break
                 GlassMenu(menu, { menu = false }, alignLeft = true, items =
                     ATTACH_ITEMS.map { (t, icon, a) -> GlassMenuItem(t, icon) { onAttach(a) } } +
-                    (if (gamesAllowed) listOf(GlassMenuItem("ألعاب", PMIcon.game) { onAttach(AttachAction.games) }) else emptyList()) +
-                    GlassMenuItem("الجودة الأصلية", PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
+                    (if (gamesAllowed) listOf(GlassMenuItem(L.s(R.string.s0094), PMIcon.game) { onAttach(AttachAction.games) }) else emptyList()) +
+                    GlassMenuItem(L.s(R.string.s0301), PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
             }
             // the field stays in place (and keeps focus) while recording; the strip is laid over it
             Box(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)),
                 contentAlignment = Alignment.CenterStart) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
                     BasicTextField(
                         // 1.7: «الإرسال بزر الإدخال»: a typed newline sends instead
                         value = text, onValueChange = { v ->
@@ -150,13 +153,13 @@ fun Composer(
                             .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)
                             .onFocusChanged { if (it.isFocused && stickersOpen) onStickers() },
                         decorationBox = { inner ->
-                            Box { if (text.isEmpty()) Text("رسالة مشفّرة", color = PM.secondary, fontSize = 17.sp); inner() }
+                            Box { if (text.isEmpty()) Text(L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
                         },
                     )
                 }
                 // 1.8 (iOS 2.8.3): smiley toggles the sticker panel in the keyboard's place; keyboard icon while it is open
                 if (!recording && !editing) Box(Modifier.align(Alignment.BottomStart).padding(start = 6.dp).size(36.dp, 48.dp)
-                    .clickable { if (!stickersOpen) hideKeyboard(); onStickers() }.semantics { contentDescription = "الملصقات وGIF" },
+                    .clickable { if (!stickersOpen) hideKeyboard(); onStickers() }.semantics { contentDescription = L.s(R.string.s0409) },
                     contentAlignment = Alignment.Center) {
                     if (stickersOpen) KeyboardGlyph(PM.secondary, Modifier.size(22.dp)) else Glyph(PMIcon.sticker, PM.secondary, Modifier.size(22.dp))
                 }
@@ -168,11 +171,11 @@ fun Composer(
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 val sendAlpha by animateFloatAsState(if (!empty) 1f else 0f, tween(200), label = "send")
                 if (!empty) Box(Modifier.size(48.dp).scale(0.6f + 0.4f * sendAlpha).alpha(sendAlpha).clip(CircleShape).background(PM.outBubble)
-                    .clickable(onClick = onSend).semantics { contentDescription = "إرسال" }, contentAlignment = Alignment.Center) {
+                    .clickable(onClick = onSend).semantics { contentDescription = L.s(R.string.s0112) }, contentAlignment = Alignment.Center) {
                     Glyph(if (editing) PMIcon.check else PMIcon.send, Color.White, Modifier.size(24.dp))
                 }
                 if (locked && recording) Box(Modifier.size(48.dp).clip(CircleShape).background(PM.outBubble)
-                    .clickable { finish(false) }.semantics { contentDescription = "إرسال الرسالة الصوتية" }, contentAlignment = Alignment.Center) {
+                    .clickable { finish(false) }.semantics { contentDescription = L.s(R.string.s0114) }, contentAlignment = Alignment.Center) {
                     Glyph(PMIcon.send, Color.White, Modifier.size(24.dp))
                 }
                 if (empty && !(locked && recording)) {
@@ -183,7 +186,7 @@ fun Composer(
                         .offset { IntOffset(if (locked) 0 else dragX.roundToInt(), if (locked) 0 else maxOf(dragUp, -lockPx).roundToInt()) }
                         .size(48.dp).scale(if (holding) 1.25f else 1f).alpha(if (trashing) 0f else 1f)
                         .then(if (recording) Modifier.clip(CircleShape).background(if (cancelling) PM.surface2 else PM.danger) else Modifier.glass(CircleShape))
-                        .semantics { contentDescription = "اضغط مطولًا لتسجيل رسالة صوتية" }
+                        .semantics { contentDescription = L.s(R.string.s0231) }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()
@@ -260,7 +263,7 @@ private fun RecordingStrip(recorder: VoiceRecorder, cancelling: Boolean, progres
                            onTrash: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (locked) {
-            Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onTrash).semantics { contentDescription = "حذف التسجيل" },
+            Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onTrash).semantics { contentDescription = L.s(R.string.s0656) },
                 contentAlignment = Alignment.Center) {
                 Glyph(PMIcon.trash, if (trashing) PM.danger else PM.secondary, Modifier.size(20.dp).scale(if (trashing) 1.3f else 1f))
             }
@@ -273,7 +276,7 @@ private fun RecordingStrip(recorder: VoiceRecorder, cancelling: Boolean, progres
             Row(Modifier.graphicsLayer { val p = progress(); translationX = -p * 36.dp.toPx(); alpha = if (trashing) 0f else 1f - p * 0.5f },
                 verticalAlignment = Alignment.CenterVertically) {
                 Glyph(PMIcon.chevronBack, if (cancelling) PM.danger else PM.secondary, Modifier.size(13.dp).scale(-1f, 1f))
-                Text(if (cancelling) "أفلِت للإلغاء" else "اسحب للإلغاء", fontSize = 14.sp, maxLines = 1,
+                Text(if (cancelling) L.s(R.string.s0093) else L.s(R.string.s0196), fontSize = 14.sp, maxLines = 1,
                     color = if (cancelling) PM.danger else PM.secondary, modifier = Modifier.padding(start = 4.dp))
             }
             Spacer(Modifier.weight(1f))

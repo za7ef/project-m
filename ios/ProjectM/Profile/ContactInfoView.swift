@@ -26,19 +26,19 @@ struct ContactInfoView: View {
                 Section { header }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 Section {
                     NavigationLink { MediaLinksDocsView(peer: peer) } label: {
-                        row("وسائط وروابط ومستندات", "photo", value: mediaCount == 0 ? "لا شيء" : "\(mediaCount)")
+                        row(String(localized: "وسائط وروابط ومستندات"), "photo", value: mediaCount == 0 ? String(localized: "لا شيء") : "\(mediaCount)")
                     }
                     NavigationLink { StarredMessagesView(peer: peer) } label: {
-                        row("مميزة بنجمة", "star", value: starCount == 0 ? "لا يوجد" : "\(starCount)")
+                        row(String(localized: "مميزة بنجمة"), "star", value: starCount == 0 ? String(localized: "لا يوجد") : "\(starCount)")
                     }
                 }
                 Section {
                     NavigationLink { MuteSettingsView(peer: peer) } label: {
-                        row("الإشعارات", "bell", value: conv.isMuted ? "مكتومة" : "")
+                        row(String(localized: "الإشعارات"), "bell", value: conv.isMuted ? String(localized: "مكتومة") : "")
                     }
-                    NavigationLink { ChatThemeView(peer: peer) } label: { row("سمة الدردشة", "paintpalette", value: "") }
+                    NavigationLink { ChatThemeView(peer: peer) } label: { row(String(localized: "سمة الدردشة"), "paintpalette", value: "") }
                     NavigationLink { SaveMediaView(peer: peer) } label: {
-                        row("حفظ في الصور", "square.and.arrow.down", value: conv.saveMedia?.title ?? "الافتراضي")
+                        row(String(localized: "حفظ في الصور"), "square.and.arrow.down", value: conv.saveMedia?.title ?? String(localized: "الافتراضي"))
                     }
                 }
                 privacySection
@@ -48,7 +48,7 @@ struct ContactInfoView: View {
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 300 } action: { _, v in
                 withAnimation(.smooth(duration: 0.2)) { scrolled = v }
             }
-            .navigationTitle(scrolled ? model.displayName(peer) : "معلومات جهة الاتصال")
+            .navigationTitle(scrolled ? model.displayName(peer) : String(localized: "معلومات جهة الاتصال"))
             .navigationBarTitleDisplayMode(.inline)
             .scrollEdgeEffectStyle(.soft, for: .all)
             .toolbar {
@@ -86,11 +86,11 @@ struct ContactInfoView: View {
                 withAnimation { copied = true }
                 Task { try? await Task.sleep(for: .seconds(1.5)); withAnimation { copied = false } }
             } label: {
-                Text(copied ? "تم النسخ" : "@" + peer).font(Theme.plex("Medium", 17)).foregroundStyle(.secondary)
+                Text(copied ? String(localized: "تم النسخ") : "@" + peer).font(Theme.plex("Medium", 17)).foregroundStyle(.secondary)
                     .environment(\.layoutDirection, .leftToRight)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("اضغط للنسخ")
+            .accessibilityHint(String(localized: "اضغط للنسخ"))
             actionButtons.padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
@@ -101,9 +101,9 @@ struct ContactInfoView: View {
         let canCall = model.isContact(peer) && model.call == nil && model.connected
         return GlassEffectContainer {
             HStack(spacing: 0) {
-                circleButton("مكالمة صوتية", "phone", enabled: canCall) { dismiss(); model.startCall(to: peer) }
-                circleButton("مكالمة فيديو", "video", enabled: canCall) { dismiss(); model.startCall(to: peer, video: true) }
-                circleButton("بحث", "magnifyingglass", enabled: true) { onSearch() }
+                circleButton(String(localized: "مكالمة صوتية"), "phone", enabled: canCall) { dismiss(); model.startCall(to: peer) }
+                circleButton(String(localized: "مكالمة فيديو"), "video", enabled: canCall) { dismiss(); model.startCall(to: peer, video: true) }
+                circleButton(String(localized: "بحث"), "magnifyingglass", enabled: true) { onSearch() }
             }
         }
     }
@@ -136,25 +136,25 @@ struct ContactInfoView: View {
     @ViewBuilder var privacySection: some View {
         Section {
             NavigationLink { DisappearingView(peer: peer) } label: {
-                row("الرسائل ذاتية الاختفاء", "timer", value: DisappearTimer.title(conv.disappear))
+                row(String(localized: "الرسائل ذاتية الاختفاء"), "timer", value: DisappearTimer.title(conv.disappear))
             }
             Toggle(isOn: Binding(get: { conv.locked == true }, set: { v in toggleLock(v) })) {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("قفل الدردشة").font(Theme.plex("Regular", 17))
-                        Text(lockError ?? "اقفل هذه الدردشة وأخفِها على هذا الجهاز.").font(Theme.plex("Regular", 12))
+                        Text(lockError ?? String(localized: "اقفل هذه الدردشة وأخفِها على هذا الجهاز.")).font(Theme.plex("Regular", 12))
                             .foregroundStyle(lockError == nil ? Color.secondary : Color.red)
                     }
                 } icon: { Image(systemName: "lock.rectangle.stack") }
             }
             NavigationLink { RestrictedChatView(peer: peer) } label: {
-                row("دردشة مقيّدة", "checkerboard.shield", value: conv.restricted == true ? "مفعّلة" : "متوقفة")
+                row(String(localized: "دردشة مقيّدة"), "checkerboard.shield", value: conv.restricted == true ? String(localized: "مفعّلة") : String(localized: "متوقفة"))
             }
             NavigationLink { EncryptionView(peer: peer) } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("التشفير").font(Theme.plex("Regular", 17))
-                        Text(conv.verified == true && !conv.keyChanged ? "تم التحقق من رقم الأمان." : "الرسائل والمكالمات مشفّرة تمامًا بين الطرفين. اضغط للتحقق.")
+                        Text(conv.verified == true && !conv.keyChanged ? String(localized: "تم التحقق من رقم الأمان.") : String(localized: "الرسائل والمكالمات مشفّرة تمامًا بين الطرفين. اضغط للتحقق."))
                             .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                     }
                 } icon: { Image(systemName: conv.verified == true && !conv.keyChanged ? "checkmark.seal" : "lock") }
@@ -166,11 +166,11 @@ struct ContactInfoView: View {
     func toggleLock(_ on: Bool) {
         lockError = nil
         Task {
-            if await AppLock.authenticate(reason: on ? "قفل الدردشة" : "إلغاء قفل الدردشة") {
+            if await AppLock.authenticate(reason: on ? String(localized: "قفل الدردشة") : String(localized: "إلغاء قفل الدردشة")) {
                 model.updateChat(peer) { $0.locked = on ? true : nil }
                 if on { dismiss() }
             } else {
-                lockError = "لم يتم التحقق."
+                lockError = String(localized: "لم يتم التحقق.")
             }
         }
     }
@@ -263,7 +263,7 @@ struct MediaLinksDocsView: View {
         case .media:
             let kinds: [AttachmentKind] = [.image, .video, .gif, .sticker]
             let items = messages.filter { m in m.attachment.map { kinds.contains($0.kind) } ?? false }
-            if items.isEmpty { empty("لا توجد وسائط") } else {
+            if items.isEmpty { empty(String(localized: "لا توجد وسائط")) } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
                         ForEach(items) { m in
@@ -274,7 +274,7 @@ struct MediaLinksDocsView: View {
             }
         case .links:
             let items = messages.flatMap { m in LinkScan.links(in: m.text).map { (m.id + $0.absoluteString, $0) } }
-            if items.isEmpty { empty("لا توجد روابط") } else {
+            if items.isEmpty { empty(String(localized: "لا توجد روابط")) } else {
                 List(items, id: \.0) { item in
                     Link(destination: item.1) {
                         Label(item.1.host() ?? item.1.absoluteString, systemImage: "link")
@@ -283,15 +283,15 @@ struct MediaLinksDocsView: View {
             }
         case .docs:
             let items = messages.filter { $0.attachment?.kind == .file }
-            if items.isEmpty { empty("لا توجد مستندات") } else {
+            if items.isEmpty { empty(String(localized: "لا توجد مستندات")) } else {
                 List(items) { m in AttachmentContent(message: m, peer: peer) }
             }
         case .audio:
             let items = messages.filter { $0.attachment?.kind == .voice }
-            if items.isEmpty { empty("لا توجد صوتيات") } else {
+            if items.isEmpty { empty(String(localized: "لا توجد صوتيات")) } else {
                 List(items) { m in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text((m.outgoing ? "أنت" : model.displayName(peer)) + " · " + m.date.formatted(date: .abbreviated, time: .shortened))
+                        Text((m.outgoing ? String(localized: "أنت") : model.displayName(peer)) + " · " + m.date.formatted(date: .abbreviated, time: .shortened))
                             .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                         VoiceNoteView(message: m, peer: peer)
                     }
@@ -315,7 +315,7 @@ struct StarredMessagesView: View {
         List {
             ForEach(items) { m in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text((m.outgoing ? "أنت" : model.displayName(peer)) + " · " + m.date.formatted(date: .abbreviated, time: .shortened))
+                    Text((m.outgoing ? String(localized: "أنت") : model.displayName(peer)) + " · " + m.date.formatted(date: .abbreviated, time: .shortened))
                         .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                     if m.attachment != nil { AttachmentContent(message: m, peer: peer) }
                     else { Text(m.text).font(Theme.plex("Regular", 16)) }
@@ -345,7 +345,7 @@ struct MuteSettingsView: View {
         List {
             Section {
                 if conv.isMuted {
-                    LabeledContent("مكتومة حتى", value: conv.mutedUntil == .distantFuture ? "دائمًا" : (conv.mutedUntil ?? Date()).formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent("مكتومة حتى", value: conv.mutedUntil == .distantFuture ? String(localized: "دائمًا") : (conv.mutedUntil ?? Date()).formatted(date: .abbreviated, time: .shortened))
                     Button("إلغاء الكتم") { set(nil) }
                 } else {
                     Button("كتم 8 ساعات") { set(Date().addingTimeInterval(8 * 3600)) }
@@ -353,7 +353,7 @@ struct MuteSettingsView: View {
                     Button("كتم دائمًا") { set(.distantFuture) }
                     Button("مدة مخصّصة…") { showCustom.toggle() }
                     if showCustom {
-                        DatePicker("حتى", selection: $custom, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                        DatePicker(String(localized: "حتى"), selection: $custom, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                         Button("كتم") { set(custom) }
                     }
                 }
@@ -445,8 +445,8 @@ struct SaveMediaView: View {
         List {
             Section {
                 choice("الافتراضي (\(model.settings.saveToPhotos ? "تشغيل" : "إيقاف"))", cur == nil) { model.updateChat(peer) { $0.saveMedia = nil } }
-                choice("دائمًا", cur == .always) { model.updateChat(peer) { $0.saveMedia = .always } }
-                choice("أبدًا", cur == .never) { model.updateChat(peer) { $0.saveMedia = .never } }
+                choice(String(localized: "دائمًا"), cur == .always) { model.updateChat(peer) { $0.saveMedia = .always } }
+                choice(String(localized: "أبدًا"), cur == .never) { model.updateChat(peer) { $0.saveMedia = .never } }
             } footer: { Text("يحفظ الصور والفيديو الواردة في تطبيق الصور تلقائيًا بعد تنزيلها. لا يعمل في الدردشات المقيّدة.") }
         }
         .navigationTitle("حفظ في الصور")
@@ -565,10 +565,10 @@ struct EncryptionView: View {
                 guard let n = model.safetyNumber(for: peer) else { return }
                 if code == SafetyQR.payload(number: n) {
                     model.updateChat(peer) { $0.verified = true }
-                    result = "✓ تطابق الرمز. تم التحقق."
+                    result = String(localized: "✓ تطابق الرمز. تم التحقق.")
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 } else {
-                    result = "الرمز لا يطابق. لا تعتبر المحادثة متحقَّقًا منها."
+                    result = String(localized: "الرمز لا يطابق. لا تعتبر المحادثة متحقَّقًا منها.")
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
                 }
             }

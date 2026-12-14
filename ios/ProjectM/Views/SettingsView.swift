@@ -21,7 +21,7 @@ struct SettingsView: View {
                                 if let st = model.status(s.username) {
                                     Text(st).font(Theme.plex("Regular", 13)).foregroundStyle(.secondary).lineLimit(1)
                                 }
-                                Label(model.connected ? "متصل" : "غير متصل", systemImage: model.connected ? "checkmark.circle.fill" : "xmark.circle")
+                                Label(model.connected ? String(localized: "متصل") : String(localized: "غير متصل"), systemImage: model.connected ? "checkmark.circle.fill" : "xmark.circle")
                                     .font(Theme.plex("Regular", 13)).foregroundStyle(model.connected ? .green : .secondary)
                             }
                         }.padding(.vertical, 6)
@@ -57,7 +57,7 @@ struct SettingsView: View {
                     NavigationLink { BackupView() } label: { Label("النسخ الاحتياطي", systemImage: "externaldrive.badge.icloud") }
                         .disabled(model.secrets?.vaultKey == nil)
                     Button { showPassword = true } label: {
-                        Label(model.secrets?.vaultKey == nil ? "تعيين كلمة مرور" : "تغيير كلمة المرور", systemImage: "key.horizontal")
+                        Label(model.secrets?.vaultKey == nil ? String(localized: "تعيين كلمة مرور") : String(localized: "تغيير كلمة المرور"), systemImage: "key.horizontal")
                     }
                 } header: { Text("الحساب") } footer: {
                     if model.secrets?.vaultKey == nil {
@@ -104,8 +104,8 @@ struct SettingsView: View {
                 Button("تسجيل الخروج", role: .destructive) { Task { await model.logout() } }
             } message: {
                 Text(model.backupEnabled
-                     ? "تُرفع نسخة احتياطية مشفّرة أخيرة، ثم تُمسح البيانات من هذا الجهاز. يعيدها تسجيل الدخول بكلمة المرور."
-                     : "النسخ الاحتياطي متوقف: ستُحذف المحادثات من هذا الجهاز ولن تعود. جهات الاتصال تعود عند تسجيل الدخول.")
+                     ? String(localized: "تُرفع نسخة احتياطية مشفّرة أخيرة، ثم تُمسح البيانات من هذا الجهاز. يعيدها تسجيل الدخول بكلمة المرور.")
+                     : String(localized: "النسخ الاحتياطي متوقف: ستُحذف المحادثات من هذا الجهاز ولن تعود. جهات الاتصال تعود عند تسجيل الدخول."))
             }
             .confirmationDialog("حذف الحساب نهائيًا؟", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("حذف", role: .destructive) { Task { await model.deleteAccount() } }
@@ -145,8 +145,8 @@ struct PasswordSheet: View {
                     }
                 }
             }
-            .environment(\.layoutDirection, .rightToLeft)
-            .navigationTitle(hasPassword ? "تغيير كلمة المرور" : "تعيين كلمة مرور")
+            .environment(\.layoutDirection, L10n.direction)
+            .navigationTitle(hasPassword ? String(localized: "تغيير كلمة المرور") : String(localized: "تعيين كلمة مرور"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }

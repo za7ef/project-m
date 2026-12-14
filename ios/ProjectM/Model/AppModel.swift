@@ -181,7 +181,7 @@ final class AppModel {
 
     private func reachableClient() async -> APIClient? {
         let client = APIClient(base: URL(string: Self.defaultServer)!, token: nil)
-        guard await client.health() else { lastError = "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."; return nil }
+        guard await client.health() else { lastError = String(localized: "تعذّر الوصول إلى الخادم. تحقّق من الاتصال بالإنترنت."); return nil }
         return client
     }
 
@@ -221,9 +221,9 @@ final class AppModel {
             let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
             if !nick.isEmpty { _ = await saveProfile(Profile(name: nick)) }
         } catch let e as APIError where e.code == "login_taken" {
-            lastError = "اسم الدخول مستخدم. اختر اسم دخول آخر."
+            lastError = String(localized: "اسم الدخول مستخدم. اختر اسم دخول آخر.")
         } catch let e as APIError where e.code == "username_taken" {
-            lastError = "هذا المعرّف محجوز أو مستخدم. اختر معرّفًا آخر."
+            lastError = String(localized: "هذا المعرّف محجوز أو مستخدم. اختر معرّفًا آخر.")
         } catch let e as APIError where e.code == "invite_required" || e.code == "bad_invite" {
             inviteNeeded = true
             lastError = e.localizedDescription
@@ -259,12 +259,12 @@ final class AppModel {
             var backup: BackupPayload?
             if let file = restoreFile {
                 // a chosen local file wins over the server copy
-                guard let parsed = BackupFile.unwrap(file) else { lastError = "الملف ليس نسخة احتياطية من Project M."; return }
+                guard let parsed = BackupFile.unwrap(file) else { lastError = String(localized: "الملف ليس نسخة احتياطية من Project M."); return }
                 let (fileUser, sealed) = parsed
                 // a file made before a handle change carries the old handle; the vault key still proves it's this account
                 guard let b = (try? Self.openBackup(sealed, key: keys.vault, username: user))
                         ?? (try? Self.openBackup(sealed, key: keys.vault, username: fileUser)) else {
-                    lastError = "تعذّر فك النسخة. ربما هي لحساب آخر أو أُنشئت قبل تغيير كلمة المرور."; return
+                    lastError = String(localized: "تعذّر فك النسخة. ربما هي لحساب آخر أو أُنشئت قبل تغيير كلمة المرور."); return
                 }
                 backup = b
             } else if lj?["hasBackup"] as? Bool == true {
@@ -306,9 +306,9 @@ final class AppModel {
             // contacts without a restored session get a fresh one, so their next message decrypts
             for peer in contacts.contacts where s.sessions[peer] == nil { await resync(peer) }
         } catch let e as APIError where e.code == "bad_credentials" {
-            lastError = "اسم الدخول أو كلمة المرور غير صحيحة."
+            lastError = String(localized: "اسم الدخول أو كلمة المرور غير صحيحة.")
         } catch is CryptoKitError {
-            lastError = "تعذّر فك مفاتيح الحساب."
+            lastError = String(localized: "تعذّر فك مفاتيح الحساب.")
         } catch {
             lastError = error.localizedDescription
         }
@@ -352,13 +352,13 @@ final class AppModel {
 
     /// Change the password, or set one for an account created before 1.2.
     func changePassword(old: String?, new: String) async -> String? {
-        guard var s = secrets, let api else { return "غير متصل." }
+        guard var s = secrets, let api else { return String(localized: "غير متصل.") }
         do {
             var oldAuth: String?
             if let old, s.vaultKey != nil {
                 let pj = try JSONSerialization.jsonObject(with: await api.request("POST", "v1/login/params", body: ["login": s.loginName ?? s.username], auth: false)) as? [String: Any]
                 guard let salt = (pj?["salt"] as? String).flatMap({ Data(base64Encoded: $0) }), let iter = pj?["iterations"] as? Int
-                else { return "تعذّر الاتصال بالخادم." }
+                else { return String(localized: "تعذّر الاتصال بالخادم.") }
                 oldAuth = try await Self.deriveKeys(old, salt: salt, iterations: iter).auth.base64EncodedString()
             }
             let salt = PM1Vault.newSalt()
@@ -375,7 +375,7 @@ final class AppModel {
             await uploadBackupNow()
             return nil
         } catch let e as APIError where e.code == "bad_credentials" {
-            return "كلمة المرور الحالية غير صحيحة."
+            return String(localized: "كلمة المرور الحالية غير صحيحة.")
         } catch {
             return error.localizedDescription
         }
@@ -427,9 +427,9 @@ final class AppModel {
         do {
             guard let sealed = try makeSealedBackup() else { return }
             _ = try await api.request("PUT", "v1/backup", body: ["blob": sealed.base64EncodedString()])
-            backupStatus = "آخر نسخة: " + Date().formatted(date: .omitted, time: .shortened)
+            backupStatus = String(localized: "آخر نسخة: ") + Date().formatted(date: .omitted, time: .shortened)
         } catch {
-            backupStatus = "تعذّر رفع النسخة الاحتياطية."
+            backupStatus = String(localized: "تعذّر رفع النسخة الاحتياطية.")
         }
     }
 
@@ -456,7 +456,7 @@ final class AppModel {
 
     /// Saves the folder picked with fileImporter for daily automatic backups.
     func setLocalFolder(_ url: URL) -> String? {
-        guard url.startAccessingSecurityScopedResource() else { return "تعذّر الوصول إلى المجلد." }
+        guard url.startAccessingSecurityScopedResource() else { return String(localized: "تعذّر الوصول إلى المجلد.") }
         defer { url.stopAccessingSecurityScopedResource() }
         do {
             secrets?.localFolderBookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -464,7 +464,7 @@ final class AppModel {
             if let secrets { LocalStore.saveSecrets(secrets) }
             return writeLocalBackupToFolder()
         } catch {
-            return "تعذّر حفظ المجلد."
+            return String(localized: "تعذّر حفظ المجلد.")
         }
     }
 
@@ -477,21 +477,21 @@ final class AppModel {
     /// Overwrites ProjectM-<user>.pmbackup in the chosen folder. Returns an Arabic error or nil.
     @discardableResult
     func writeLocalBackupToFolder() -> String? {
-        guard let b = secrets?.localFolderBookmark else { return "لم يُختر مجلد." }
+        guard let b = secrets?.localFolderBookmark else { return String(localized: "لم يُختر مجلد.") }
         var stale = false
-        guard let folder = try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale) else { return "المجلد لم يعد متاحًا. اختره من جديد." }
-        guard folder.startAccessingSecurityScopedResource() else { return "تعذّر الوصول إلى المجلد. اختره من جديد." }
+        guard let folder = try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale) else { return String(localized: "المجلد لم يعد متاحًا. اختره من جديد.") }
+        guard folder.startAccessingSecurityScopedResource() else { return String(localized: "تعذّر الوصول إلى المجلد. اختره من جديد.") }
         defer { folder.stopAccessingSecurityScopedResource() }
         if stale, let nb = try? folder.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
             secrets?.localFolderBookmark = nb
         }
-        guard let data = localBackupData() else { return "تعذّر إنشاء النسخة." }
+        guard let data = localBackupData() else { return String(localized: "تعذّر إنشاء النسخة.") }
         do {
             try data.write(to: folder.appendingPathComponent(localBackupFileName), options: .atomic)
             markLocalBackupDone()
             return nil
         } catch {
-            return "تعذّر الكتابة في المجلد."
+            return String(localized: "تعذّر الكتابة في المجلد.")
         }
     }
 
@@ -556,7 +556,7 @@ final class AppModel {
     /// Returns an Arabic error message, or nil on success.
     @discardableResult
     func contact(_ action: ContactAction, _ username: String) async -> String? {
-        guard let api else { return "غير متصل." }
+        guard let api else { return String(localized: "غير متصل.") }
         let user = username.lowercased()
         do {
             _ = try await api.request("POST", "v1/contacts/\(action.rawValue)", body: ["username": user])
@@ -666,7 +666,7 @@ final class AppModel {
         } catch let e as APIError where e.code == "unauthorized" {
             // session ended elsewhere (password changed on another device): back to the login screen
             resetLocal()
-            lastError = "انتهت الجلسة. سجّل الدخول من جديد."
+            lastError = String(localized: "انتهت الجلسة. سجّل الدخول من جديد.")
         } catch {}
     }
 
@@ -756,7 +756,7 @@ final class AppModel {
             } else {
                 // type 2: our session is out of date; type 3: the PreKey refers to a key that is gone
                 // (for example a one-time key already used by a deleted session). Either way start fresh.
-                appendSystem(to: sender, "تعذّر فك تشفير رسالة.", date: ts)
+                appendSystem(to: sender, String(localized: "تعذّر فك تشفير رسالة."), date: ts)
                 secrets?.sessions.removeValue(forKey: sender)
                 Task { await resync(sender) }
             }
@@ -1092,7 +1092,7 @@ final class AppModel {
         lastResync[peer] = nil
         persist()
         await resync(peer)
-        addNote(peer, "أُعيد ضبط التشفير", date: Date())
+        addNote(peer, String(localized: "أُعيد ضبط التشفير"), date: Date())
         persist()
     }
 

@@ -17,44 +17,44 @@ struct StatsView: View {
                 ErrorRow()
                 Section {
                     HStack(spacing: 12) {
-                        big("متصل الآن", n("online"), .green, "dot.radiowaves.left.and.right")
-                        big("الحسابات المسجّلة", n("accounts"), .indigo, "person.3.fill")
+                        big(String(localized: "متصل الآن"), n("online"), .green, "dot.radiowaves.left.and.right")
+                        big(String(localized: "الحسابات المسجّلة"), n("accounts"), .indigo, "person.3.fill")
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 } footer: { Text("تتحدّث تلقائيًا كل 10 ثوانٍ").frame(maxWidth: .infinity) }
                 Section("الحسابات") {
-                    tile("كل الحسابات", n("accounts"), "person.3.fill")
-                    tile("متصل الآن", n("online"), "dot.radiowaves.left.and.right", note: "\(n("connections")) اتصال")
-                    tile("نشِط آخر 24 ساعة", n("activeToday"), "clock")
-                    tile("جديد اليوم / الأسبوع", n("newToday"), "person.badge.plus", note: "\(n("newWeek")) هذا الأسبوع")
-                    tile("موقوف / محظور", n("suspended"), "hand.raised", note: "\(n("banned")) محظور")
-                    tile("المجموعات", n("groups"), "person.3.sequence")
-                    tile("رسائل بانتظار التسليم", n("pendingMessages"), "tray.full")
+                    tile(String(localized: "كل الحسابات"), n("accounts"), "person.3.fill")
+                    tile(String(localized: "متصل الآن"), n("online"), "dot.radiowaves.left.and.right", note: "\(n("connections")) اتصال")
+                    tile(String(localized: "نشِط آخر 24 ساعة"), n("activeToday"), "clock")
+                    tile(String(localized: "جديد اليوم / الأسبوع"), n("newToday"), "person.badge.plus", note: "\(n("newWeek")) هذا الأسبوع")
+                    tile(String(localized: "موقوف / محظور"), n("suspended"), "hand.raised", note: "\(n("banned")) محظور")
+                    tile(String(localized: "المجموعات"), n("groups"), "person.3.sequence")
+                    tile(String(localized: "رسائل بانتظار التسليم"), n("pendingMessages"), "tray.full")
                 }
                 Section("المساحة") {
-                    row("قاعدة البيانات", n("db", storage).bytes)
-                    row("المرفقات المعلّقة", "\(n("blobs", storage).bytes) · \(n("blobFiles", storage)) ملف")
-                    row("ملفات المرفقات على القرص", n("blobDir", storage).bytes)
-                    row("نسخ المستخدمين الاحتياطية", n("backups", storage).bytes)
-                    row("التحديثات (الحالات)", n("statuses", storage).bytes)
+                    row(String(localized: "قاعدة البيانات"), n("db", storage).bytes)
+                    row(String(localized: "المرفقات المعلّقة"), "\(n("blobs", storage).bytes) · \(n("blobFiles", storage)) ملف")
+                    row(String(localized: "ملفات المرفقات على القرص"), n("blobDir", storage).bytes)
+                    row(String(localized: "نسخ المستخدمين الاحتياطية"), n("backups", storage).bytes)
+                    row(String(localized: "التحديثات (الحالات)"), n("statuses", storage).bytes)
                     if let d = storage["disk"] as? [String: Any], let t = d["total"] as? Int, let f = d["free"] as? Int, t > 0 {
                         VStack(alignment: .leading) {
-                            row("قرص السيرفر", "\((t - f).bytes) من \(t.bytes)")
+                            row(String(localized: "قرص السيرفر"), "\((t - f).bytes) من \(t.bytes)")
                             ProgressView(value: Double(t - f), total: Double(t)).tint(Double(t - f) / Double(t) > 0.85 ? .red : .indigo)
                         }
                     }
                 }
                 Section("حالة السيرفر") {
                     LabeledContent("الاستجابة") {
-                        Label(health == nil ? "…" : health! ? "يعمل" : "لا يستجيب", systemImage: health == true ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        Label(health == nil ? "…" : health! ? String(localized: "يعمل") : String(localized: "لا يستجيب"), systemImage: health == true ? "checkmark.circle.fill" : "xmark.octagon.fill")
                             .foregroundStyle(health == true ? .green : .red)
                     }
-                    row("مدة التشغيل", Duration.milliseconds(n("uptime", server)).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated)))
-                    row("ذاكرة الخادم", n("rss", server).bytes)
-                    if let mt = server["memTotal"] as? Int, let mf = server["memFree"] as? Int { row("ذاكرة الجهاز", "\((mt - mf).bytes) من \(mt.bytes)") }
-                    if let l = server["load"] as? [Double], l.count == 3 { row("الحِمل (1/5/15 د)", l.map { String(format: "%.2f", $0) }.joined(separator: " · ")) }
+                    row(String(localized: "مدة التشغيل"), Duration.milliseconds(n("uptime", server)).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated)))
+                    row(String(localized: "ذاكرة الخادم"), n("rss", server).bytes)
+                    if let mt = server["memTotal"] as? Int, let mf = server["memFree"] as? Int { row(String(localized: "ذاكرة الجهاز"), "\((mt - mf).bytes) من \(mt.bytes)") }
+                    if let l = server["load"] as? [Double], l.count == 3 { row(String(localized: "الحِمل (1/5/15 د)"), l.map { String(format: "%.2f", $0) }.joined(separator: " · ")) }
                     row("Bun", server["bun"] as? String ?? "—")
-                    row("التسجيل", ["open": "مفتوح للكل", "invite": "بدعوة فقط", "closed": "مغلق"][s["registration"] as? String ?? ""] ?? "—")
+                    row(String(localized: "التسجيل"), ["open": String(localized: "مفتوح للكل"), "invite": String(localized: "بدعوة فقط"), "closed": String(localized: "مغلق")][s["registration"] as? String ?? ""] ?? "—")
                 }
                 BackupSection(b: backup)
             }
@@ -105,7 +105,7 @@ struct BackupSection: View {
                 Label("لا تصل معلومات النسخ من السيرفر بعد. تظهر بعد نشر الخادم بعشر دقائق.", systemImage: "questionmark.circle").foregroundStyle(.secondary)
             } else {
                 let healthy = b["healthy"] as? Bool == true
-                Label(healthy ? "النسخ اليومية تعمل" : "لا يوجد نشاط نسخ خلال آخر 26 ساعة",
+                Label(healthy ? String(localized: "النسخ اليومية تعمل") : String(localized: "لا يوجد نشاط نسخ خلال آخر 26 ساعة"),
                       systemImage: healthy ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                     .foregroundStyle(healthy ? .green : .orange)
                 LabeledContent("آخر نشاط نسخ") { Text(relText(b["lastBackupActivity"])) }
@@ -128,7 +128,7 @@ struct BackupSection: View {
                     }
                 }
                 if let log = b["log"] as? [String], !log.isEmpty {
-                    DisclosureGroup("آخر سجل النسخ") {
+                    DisclosureGroup(String(localized: "آخر سجل النسخ")) {
                         ForEach(log.indices, id: \.self) { Text(log[$0]).font(.caption2.monospaced()).environment(\.layoutDirection, .leftToRight) }
                     }
                 }

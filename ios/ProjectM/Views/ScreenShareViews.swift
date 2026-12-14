@@ -49,16 +49,16 @@ struct ScreenShareButton: View {
     var body: some View {
         let active = call.phase == .active
         if call.sharing {
-            RoundButton(icon: "rectangle.on.rectangle.slash", title: "إيقاف المشاركة", on: true) { model.stopScreenShare() }
+            RoundButton(icon: "rectangle.on.rectangle.slash", title: String(localized: "إيقاف المشاركة"), on: true) { model.stopScreenShare() }
         } else if let ext, active {
-            RoundButton(icon: "rectangle.on.rectangle", title: "مشاركة الشاشة") {}
+            RoundButton(icon: "rectangle.on.rectangle", title: String(localized: "مشاركة الشاشة")) {}
                 .overlay(alignment: .top) {
                     BroadcastPickerOverlay(bundleId: ext).frame(width: 72, height: 72)
                         .accessibilityLabel("مشاركة الشاشة")
                 }
         } else {
             // no extension in this build/sideload: share Project M's own screen only
-            RoundButton(icon: "rectangle.on.rectangle", title: "مشاركة الشاشة", disabled: !active) { askInApp = true }
+            RoundButton(icon: "rectangle.on.rectangle", title: String(localized: "مشاركة الشاشة"), disabled: !active) { askInApp = true }
                 .confirmationDialog("مشاركة شاشة التطبيق فقط؟", isPresented: $askInApp, titleVisibility: .visible) {
                     Button("مشاركة") { model.startInAppScreenShare() }
                 } message: {

@@ -22,7 +22,7 @@ extension AppModel {
 
     /// Saves, encrypts, uploads and tells every contact. Returns an Arabic error or nil.
     func saveProfile(_ p: Profile) async -> String? {
-        guard var s = secrets, let api else { return "غير متصل." }
+        guard var s = secrets, let api else { return String(localized: "غير متصل.") }
         var clean = p
         clean.name = p.trimmedName; clean.status = p.trimmedStatus
         if s.profileKey == nil { s.profileKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }; s.profileKeySentTo = []; secrets = s; persist() }
@@ -30,7 +30,7 @@ extension AppModel {
             let blob = try ProfileCrypto.seal(clean, key: s.profileKey!, username: s.username)
             _ = try await api.putRaw("v1/profile", blob)
         } catch {
-            return (error as? APIError)?.errorDescription ?? "تعذّر حفظ الملف الشخصي."
+            return (error as? APIError)?.errorDescription ?? String(localized: "تعذّر حفظ الملف الشخصي.")
         }
         profiles[s.username] = clean
         profileImageCache.drop(s.username)

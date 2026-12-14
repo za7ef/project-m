@@ -4,6 +4,7 @@
 // kind of service; the user can hide that one channel from system settings.
 package io.github.za7ef.projectm.core
 
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -35,12 +36,12 @@ class MessagingService : Service() {
 
         fun createChannels(c: Context) {
             val nm = c.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "الاتصال بالخادم", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "إشعار ثابت يُبقي الاتصال مفتوحًا لاستلام الرسائل. يمكن إخفاؤه من هنا."
+            nm.createNotificationChannel(NotificationChannel(CH_SERVICE, L.s(R.string.s0265), NotificationManager.IMPORTANCE_MIN).apply {
+                description = L.s(R.string.s0132)
                 setShowBadge(false)
             })
-            nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "الرسائل", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "الرسائل الجديدة وطلبات الإضافة."
+            nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, L.s(R.string.s0326), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = L.s(R.string.s0327)
             })
         }
 
@@ -104,7 +105,7 @@ class MessagingService : Service() {
         Notification.Builder(this, CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Project M")
-            .setContentText(if (connected) "متصل لاستلام الرسائل" else "جارٍ الاتصال…")
+            .setContentText(if (connected) L.s(R.string.s0907) else L.s(R.string.s0634))
             .setOngoing(true)
             .setContentIntent(openChatIntent(this, null))
             .build()

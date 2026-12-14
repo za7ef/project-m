@@ -20,7 +20,7 @@ struct GroupMember: Codable, Equatable, Hashable {
 struct GroupInfo: Codable, Equatable, Identifiable {
     var id: String { gid }
     var gid: String
-    var name: String = "مجموعة"
+    var name: String = String(localized: "مجموعة")
     var photo: Data?
     var about: String?
     var members: [GroupMember] = []

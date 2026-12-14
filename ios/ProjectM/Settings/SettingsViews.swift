@@ -104,8 +104,8 @@ struct BubblePreview: View {
     var body: some View {
         let s = model.settings
         VStack(spacing: 8) {
-            bubble("مرحبًا! كيف الحال؟", out: false, s: s)
-            bubble("تمام، أجرّب الألوان الجديدة 🎨", out: true, s: s)
+            bubble(String(localized: "مرحبًا! كيف الحال؟"), out: false, s: s)
+            bubble(String(localized: "تمام، أجرّب الألوان الجديدة 🎨"), out: true, s: s)
         }
         .padding(16)
         .frame(maxWidth: .infinity)
@@ -199,7 +199,7 @@ struct WallpaperPicker: View {
                     Button("بدون خلفية", role: .destructive) { apply(Wallpaper()) }
                 }
             }
-            .navigationTitle(chat == nil ? "خلفية المحادثات" : "خلفية هذه المحادثة")
+            .navigationTitle(chat == nil ? String(localized: "خلفية المحادثات") : String(localized: "خلفية هذه المحادثة"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
             .photosPicker(isPresented: $showPicker, selection: $item, matching: .images)
@@ -312,10 +312,10 @@ struct PrivacySettingsView: View {
     func toggleLock(_ on: Bool) {
         bioError = nil
         Task {
-            if await AppLock.authenticate(reason: on ? "تفعيل قفل التطبيق" : "إيقاف قفل التطبيق") {
+            if await AppLock.authenticate(reason: on ? String(localized: "تفعيل قفل التطبيق") : String(localized: "إيقاف قفل التطبيق")) {
                 model.settings.appLock = on
             } else {
-                bioError = "لم يتم التحقق."
+                bioError = String(localized: "لم يتم التحقق.")
             }
         }
     }
@@ -338,10 +338,10 @@ struct ChatsSettingsView: View {
                 Toggle("أصوات الإرسال والاستلام", isOn: $m.settings.chatSounds)
             } footer: { Text("الإعداد الافتراضي لكل المحادثات، ويمكن تغييره لكل محادثة من معلومات جهة الاتصال. لا يُحفظ شيء من الدردشات المقيّدة.") }
             Section("التنزيل التلقائي") {
-                autoRow("الصور", $m.settings.autoPhoto)
-                autoRow("الرسائل الصوتية", $m.settings.autoVoice)
-                autoRow("الفيديو", $m.settings.autoVideo)
-                autoRow("الملفات", $m.settings.autoFile)
+                autoRow(String(localized: "الصور"), $m.settings.autoPhoto)
+                autoRow(String(localized: "الرسائل الصوتية"), $m.settings.autoVoice)
+                autoRow(String(localized: "الفيديو"), $m.settings.autoVideo)
+                autoRow(String(localized: "الملفات"), $m.settings.autoFile)
             }
             Section {
                 LabeledContent("مساحة الوسائط", value: ByteCountFormatter.string(fromByteCount: Int64(MediaStore.totalBytes), countStyle: .file))
@@ -378,7 +378,7 @@ enum AppLock {
     /// Face ID / Touch ID, falling back to the device passcode.
     @MainActor static func authenticate(reason: String) async -> Bool {
         let c = LAContext()
-        c.localizedFallbackTitle = "رمز الجهاز"
+        c.localizedFallbackTitle = String(localized: "رمز الجهاز")
         var err: NSError?
         guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { return false }
         return (try? await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
@@ -407,7 +407,7 @@ struct LockScreen: View {
         guard !trying else { return }
         trying = true
         Task {
-            if await AppLock.authenticate(reason: "فتح Project M") { model.locked = false }
+            if await AppLock.authenticate(reason: String(localized: "فتح Project M")) { model.locked = false }
             trying = false
         }
     }

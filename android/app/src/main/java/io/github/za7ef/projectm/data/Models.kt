@@ -2,6 +2,9 @@
 // Chat data, the account secrets and the encrypted backup. JSON shapes match the iOS client (see SwiftJson.kt).
 package io.github.za7ef.projectm.data
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import io.github.za7ef.projectm.crypto.PM1Identity
 import io.github.za7ef.projectm.crypto.PM1Session
 import io.github.za7ef.projectm.data.SwiftJson.bool
@@ -114,7 +117,7 @@ data class Profile(val name: String = "", val status: String = "", val photo: By
     companion object {
         const val MAX_NAME = 32
         const val MAX_STATUS = 140
-        val PRESETS = listOf("متاح", "مشغول", "في العمل", "لا أستطيع الكلام، راسلني", "في اجتماع", "نائم 😴")
+        val PRESETS: List<String> get() = listOf(L.s(R.string.s0904), L.s(R.string.s0947), L.s(R.string.s0785), L.s(R.string.s0828), L.s(R.string.s0784), L.s(R.string.s1007))
         fun from(o: JsonObject?) = o?.let { Profile(it.str("name") ?: "", it.str("status") ?: "", SwiftJson.data(it["photo"])) }
     }
 }
