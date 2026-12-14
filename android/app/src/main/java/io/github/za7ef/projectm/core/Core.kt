@@ -50,6 +50,11 @@ class Core(private val context: Context) {
     val backupStatus = MutableStateFlow<String?>(null)
     /** message ids whose attachment is downloading */
     val downloading = MutableStateFlow<Set<String>>(emptySet())
+    /** 1.7.2: live transfer progress per message id (0..1); the ring's stop button cancels the job */
+    val transfer = MutableStateFlow<Map<String, Double>>(emptyMap())
+    private val transferJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private fun setProgress(cid: String, p: Double) { transfer.value = transfer.value + (cid to p) }
+    fun cancelTransfer(cid: String) { transferJobs.remove(cid)?.cancel(); transfer.value = transfer.value - cid }
     /** 2.4 groups (server roster + sealed name/photo) and local broadcast lists */
     val groups = MutableStateFlow<Map<String, GroupInfo>>(emptyMap())
     val lists = MutableStateFlow<Map<String, BroadcastList>>(emptyMap())
@@ -964,8 +969,16 @@ class Core(private val context: Context) {
                 val data = plain ?: withContext(Dispatchers.IO) { MediaFiles.existing(context, a.localFile)?.readBytes() }
                     ?: throw ApiException("no_file", 0)
                 val key = Prim.random(32)
-                val blob = withContext(Dispatchers.Default) { AttachmentSeal.seal(key, data) }
-                val id = ap.uploadBlob(blob, recipients(chat), ChatID.gid(chat))
+                // 1.7.2: ring = encryption (first 5 %) + real upload bytes; stop cancels this job
+                setProgress(cid, 0.0)
+                val to = recipients(chat); val gid = ChatID.gid(chat)
+                val job = scope.async(Dispatchers.IO) {
+                    val blob = withContext(Dispatchers.Default) { AttachmentSeal.seal(key, data) }
+                    setProgress(cid, 0.05)
+                    blob to ap.uploadBlob(blob, to, gid) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.05 + 0.95 * f) }
+                }
+                transferJobs[cid] = job
+                val (blob, id) = try { job.await() } finally { transferJobs.remove(cid); transfer.value = transfer.value - cid }
                 a = a.copy(blobId = id, key = key, sha256 = Prim.sha256(blob).toHex())
                 updateMessage(chat, cid) { it.withAttachment(a) }
                 persist()
@@ -975,6 +988,7 @@ class Core(private val context: Context) {
             }, cid)
             setStatus(chat, cid, ChatStatus.sent)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) { setStatus(chat, cid, ChatStatus.failed); return }   // 1.7.2: stopped by the user
             if (!connected.value) { setStatus(chat, cid, ChatStatus.queued); return }
             setStatus(chat, cid, ChatStatus.failed)
             val ae = e as? ApiException
@@ -1009,18 +1023,25 @@ class Core(private val context: Context) {
         val id = a.blobId ?: return; val key = a.key ?: return; val sha = a.sha256 ?: return
         if (cid in downloading.value) return
         downloading.value = downloading.value + cid
+        setProgress(cid, 0.0)
         try {
-            val blob = ap.downloadBlob(id)
+            // 1.7.2: real download progress; stop cancels
+            val job = scope.async(Dispatchers.IO) { ap.downloadBlob(id) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.95 * f) } }
+            transferJobs[cid] = job
+            val blob = job.await()
             val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
             val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, cid, Attachment.ext(a.mime, a.name)) }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(localFile = name, failed = null)) } ?: m }
             persist()
             runCatching { ap.request("POST", "v1/blobs/$id/done") }   // lets the server delete it
         } catch (e: Exception) {
-            updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(failed = true)) } ?: m }
-            persist()
+            if (e !is kotlinx.coroutines.CancellationException) {
+                updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(failed = true)) } ?: m }
+                persist()
+            }
         } finally {
             downloading.value = downloading.value - cid
+            transferJobs.remove(cid); transfer.value = transfer.value - cid
         }
     }
 

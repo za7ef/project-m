@@ -93,6 +93,8 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, A
     val ctx = LocalContext.current
     val downloading by core.downloading.collectAsStateWithLifecycle()
     val busy = m.id in downloading
+    val transfers by core.transfer.collectAsStateWithLifecycle()
+    val prog = transfers[m.id]   // 1.7.2: live upload/download progress
     val local = remember(a.localFile, busy) { core.localFile(m) }
     val fg = Color.White
     when (a.kind) {
@@ -100,15 +102,28 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, A
             if (local != null) onOpen(local, a.kind) else core.download(m.id, peer)
         }
         AttachmentKind.file -> Row(Modifier.widthIn(max = 250.dp).clip(RoundedCornerShape(12.dp)).clickable {
-            if (local != null) openExternally(ctx, local, a.mime) else core.download(m.id, peer)
+            when {
+                prog != null -> core.cancelTransfer(m.id)
+                local != null -> openExternally(ctx, local, a.mime)
+                else -> core.download(m.id, peer)
+            }
         }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 1.7.2: WhatsApp-style. A real progress ring with a stop square while uploading/downloading
             Box(Modifier.size(44.dp).glass(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = fg, strokeWidth = 2.dp)
-                else Glyph(if (local == null) PMIcon.download else PMIcon.doc, fg, Modifier.size(24.dp))
+                if (prog != null) {
+                    CircularProgressIndicator(progress = { prog.toFloat().coerceAtLeast(0.03f) }, modifier = Modifier.size(32.dp),
+                        color = fg, strokeWidth = 3.dp, trackColor = fg.copy(alpha = 0.25f))
+                    Box(Modifier.size(10.dp).background(fg, RoundedCornerShape(2.dp)))
+                } else if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = fg, strokeWidth = 2.dp)
+                else if (local == null) Glyph(PMIcon.download, fg, Modifier.size(24.dp))
+                else Text(fileEmoji(a.name, a.mime), fontSize = 22.sp)
             }
             Column(Modifier.padding(start = 10.dp)) {
                 Text(a.name ?: "ملف", color = fg, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(byteCount(a.size) + if (a.failed == true) " · تعذّر التنزيل" else "", color = fg.copy(alpha = 0.75f), fontSize = 12.sp)
+                val ext = (a.name ?: "").substringAfterLast('.', "").uppercase()
+                val line = if (prog != null) byteCount((a.size * prog).toLong().toInt()) + " من " + byteCount(a.size)
+                    else byteCount(a.size) + (if (ext.isNotEmpty()) " · $ext" else "") + (if (a.failed == true) " · تعذّر التنزيل" else "")
+                Text(line, color = fg.copy(alpha = 0.75f), fontSize = 12.sp)
             }
         }
         AttachmentKind.voice -> VoiceNote(core, peer, m, a, local, busy)
@@ -377,5 +392,22 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
             if (state == "off" || state == "denied") Text("إعادة المحاولة", color = PM.accent, fontSize = 15.sp,
                 modifier = Modifier.padding(top = 14.dp).clickable { if (state == "denied") perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) else attempt++ })
         }
+    }
+}
+
+/** 1.7.2: file-type icon, like WhatsApp's document icons. */
+fun fileEmoji(name: String?, mime: String?): String {
+    val ext = (name ?: "").substringAfterLast('.', "").lowercase(); val m = (mime ?: "").lowercase()
+    return when {
+        ext == "pdf" || "pdf" in m -> "📕"
+        ext in setOf("zip", "rar", "7z", "tar", "gz") -> "🗜️"
+        ext in setOf("ipa", "apk") -> "📦"
+        m.startsWith("audio") -> "🎵"
+        m.startsWith("video") -> "🎬"
+        m.startsWith("image") -> "🖼️"
+        ext in setOf("xls", "xlsx", "csv") -> "📊"
+        ext in setOf("ppt", "pptx") -> "📽️"
+        ext in setOf("doc", "docx", "txt", "rtf") -> "📝"
+        else -> "📄"
     }
 }

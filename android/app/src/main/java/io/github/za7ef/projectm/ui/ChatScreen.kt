@@ -370,7 +370,7 @@ private fun buildRows(messages: List<ChatMessage>, isList: Boolean = false): Lis
 }
 
 private fun receipt(m: ChatMessage, isList: Boolean): Row_.Receipt? = when (m.status) {
-    ChatStatus.sending, ChatStatus.queued -> Row_.Receipt("جارٍ الإرسال…", false)
+    ChatStatus.sending, ChatStatus.queued -> Row_.Receipt("🕓 جارٍ الإرسال…", false)
     // groups and lists: who read it (pairwise receipts); lists also say how many it reached
     ChatStatus.sent -> when {
         m.readBy.isNotEmpty() -> Row_.Receipt("قرأها ${m.readBy.size}", false)

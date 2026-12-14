@@ -3,6 +3,9 @@
 package io.github.za7ef.projectm.net
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.io.ByteArrayOutputStream
@@ -44,11 +47,20 @@ class Api(val base: String, @Volatile var token: String?) {
         return c
     }
 
-    private fun readAll(c: HttpURLConnection): Pair<Int, ByteArray> {
+    private fun readAll(c: HttpURLConnection, progress: ((Double) -> Unit)? = null, alive: () -> Boolean = { true }): Pair<Int, ByteArray> {
         val status = c.responseCode
         val stream = if (status >= 400) c.errorStream else c.inputStream
         val out = ByteArrayOutputStream()
-        stream?.use { it.copyTo(out) }
+        // 1.7.2: chunked read so a download reports real progress and can be stopped
+        val total = c.contentLengthLong
+        stream?.use { s ->
+            val buf = ByteArray(64 * 1024); var n: Int; var got = 0L
+            while (s.read(buf).also { n = it } >= 0) {
+                if (!alive()) throw java.io.InterruptedIOException("cancelled")
+                out.write(buf, 0, n); got += n
+                if (progress != null && total > 0 && status < 400) progress(got.toDouble() / total)
+            }
+        }
         return status to out.toByteArray()
     }
 
@@ -73,13 +85,23 @@ class Api(val base: String, @Volatile var token: String?) {
         } finally { c.disconnect() }
     }
 
-    suspend fun putRaw(path: String, data: ByteArray, timeoutMs: Int = 600_000): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun putRaw(path: String, data: ByteArray, timeoutMs: Int = 600_000, progress: ((Double) -> Unit)? = null): JsonObject = withContext(Dispatchers.IO) {
+        val ctx = coroutineContext
         val c = open(path, "PUT", timeoutMs)
         try {
             c.doOutput = true
             c.setRequestProperty("content-type", "application/octet-stream")
             c.setFixedLengthStreamingMode(data.size)
-            c.outputStream.use { it.write(data) }
+            // 1.7.2: write in 64 KB chunks: real upload progress, and the stop button cancels between chunks
+            c.outputStream.use { o ->
+                var off = 0
+                while (off < data.size) {
+                    ctx.ensureActive()
+                    val n = minOf(64 * 1024, data.size - off)
+                    o.write(data, off, n); off += n
+                    progress?.invoke(off.toDouble() / data.size)
+                }
+            }
             val (status, d) = readAll(c)
             if (status >= 400) fail(status, d)
             if (d.isEmpty()) JsonObject(emptyMap()) else Json.parseToJsonElement(String(d)).jsonObject
@@ -88,10 +110,11 @@ class Api(val base: String, @Volatile var token: String?) {
         } finally { c.disconnect() }
     }
 
-    suspend fun getRaw(path: String, timeoutMs: Int = 600_000): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun getRaw(path: String, timeoutMs: Int = 600_000, progress: ((Double) -> Unit)? = null): ByteArray = withContext(Dispatchers.IO) {
+        val ctx = coroutineContext
         val c = open(path, "GET", timeoutMs)
         try {
-            val (status, d) = readAll(c)
+            val (status, d) = readAll(c, progress) { ctx.isActive }
             if (status >= 400) throw ApiException(if (status == 404) "blob_gone" else "http_$status", status)
             d
         } catch (e: java.io.IOException) {
@@ -106,13 +129,13 @@ class Api(val base: String, @Volatile var token: String?) {
     suspend fun preKeyCount(): Int = request("GET", "v1/keys/count")["preKeyCount"]?.jsonPrimitive?.intOrNull ?: 0
 
     /** One upload for every recipient (a chat, a group or a broadcast list); returns the blob id. */
-    suspend fun uploadBlob(data: ByteArray, to: List<String>, gid: String? = null): String {
+    suspend fun uploadBlob(data: ByteArray, to: List<String>, gid: String? = null, progress: ((Double) -> Unit)? = null): String {
         val q = "v1/blobs?to=" + URLEncoder.encode(to.joinToString(","), "UTF-8") +
             (gid?.let { "&gid=" + URLEncoder.encode(it, "UTF-8") } ?: "")
-        return putRaw(q, data)["id"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
+        return putRaw(q, data, progress = progress)["id"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
     }
 
-    suspend fun downloadBlob(id: String): ByteArray = getRaw("v1/blobs/$id")
+    suspend fun downloadBlob(id: String, progress: ((Double) -> Unit)? = null): ByteArray = getRaw("v1/blobs/$id", progress = progress)
 
     fun webSocketUrl(): URL = URL(base.trimEnd('/') + "/v1/ws")
 }

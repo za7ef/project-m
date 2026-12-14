@@ -45,6 +45,9 @@ final class AppModel {
     var screenViewerHidden = false
     var openGame: GameRef?                 // 2.7: the game shown full screen
     var downloading: Set<String> = []
+    /// 2.8.6: live transfer progress per message id (0…1), and the running upload/download to cancel
+    var transfer: [String: Double] = [:]
+    var transferCancel: [String: () -> Void] = [:]
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
     // 2.4

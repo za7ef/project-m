@@ -151,18 +151,39 @@ struct AttachmentContent: View {
         .accessibilityLabel("صورة متحركة")
     }
 
+    /// 2.8.6: «1.2 MB من 4 MB» while transferring, then size · type
+    var sizeLine: String {
+        let total = ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)
+        if let p = model.transfer[message.id] {
+            return ByteCountFormatter.string(fromByteCount: Int64(Double(a.size) * p), countStyle: .file) + " من " + total
+        }
+        let ext = ((a.name ?? "") as NSString).pathExtension.uppercased()
+        return total + (ext.isEmpty ? "" : " · " + ext) + (a.failed == true ? " · تعذّر التنزيل" : "")
+    }
+
     var file: some View {
         HStack(spacing: 10) {
+            // 2.8.6: WhatsApp-style. A progress ring with a stop button while uploading/downloading; the file-type icon otherwise.
             ZStack {
-                if busy { ProgressView() } else {
-                    Image(systemName: local == nil ? "arrow.down.doc.fill" : "doc.fill").font(.system(size: 24))
+                if let p = model.transfer[message.id] {
+                    Circle().stroke(.white.opacity(0.25), lineWidth: 3)
+                    Circle().trim(from: 0, to: max(0.03, p)).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).animation(.linear(duration: 0.2), value: p)
+                    Image(systemName: "stop.fill").font(.system(size: 13))
+                } else if busy { ProgressView() } else {
+                    Image(systemName: local == nil ? "arrow.down.circle" : FileIcon.symbol(name: a.name, mime: a.mime)).font(.system(size: 24))
                 }
             }
+            .padding(4)
             .frame(width: 44, height: 44)
             .glassEffect(.regular, in: .rect(cornerRadius: 10))
+            .contentShape(.rect)
+            .onTapGesture {
+                if model.transfer[message.id] != nil { model.cancelTransfer(message.id) } else { openOrDownload { quickLook = $0 } }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(a.name ?? "ملف").font(Theme.plex("Medium", 15)).lineLimit(2)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file) + (a.failed == true ? " · تعذّر التنزيل" : ""))
+                Text(sizeLine)
                     .font(Theme.plex("Regular", 12)).opacity(0.75)
             }
         }
@@ -373,5 +394,24 @@ struct AnimatedGifView: UIViewRepresentable {
         }
         if frames.count <= 1 { return frames.first }
         return UIImage.animatedImage(with: frames, duration: total)
+    }
+}
+
+/// 2.8.6: SF Symbol per file type, like WhatsApp's document icons.
+enum FileIcon {
+    static func symbol(name: String?, mime: String?) -> String {
+        let ext = ((name ?? "") as NSString).pathExtension.lowercased(), m = (mime ?? "").lowercased()
+        switch true {
+        case ext == "pdf" || m.contains("pdf"): return "doc.richtext.fill"
+        case ["zip", "rar", "7z", "tar", "gz"].contains(ext): return "doc.zipper"
+        case ["ipa", "apk"].contains(ext): return "app.badge.fill"
+        case m.hasPrefix("audio") || ["mp3", "m4a", "wav", "aac"].contains(ext): return "music.note"
+        case m.hasPrefix("video"): return "film.fill"
+        case m.hasPrefix("image"): return "photo.fill"
+        case ["doc", "docx", "txt", "rtf", "pages"].contains(ext): return "doc.text.fill"
+        case ["xls", "xlsx", "csv", "numbers"].contains(ext): return "tablecells.fill"
+        case ["ppt", "pptx", "key"].contains(ext): return "rectangle.on.rectangle.angled.fill"
+        default: return "doc.fill"
+        }
     }
 }

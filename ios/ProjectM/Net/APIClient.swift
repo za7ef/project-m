@@ -67,7 +67,7 @@ final class APIClient {
     }
 
     /// Raw upload/download for encrypted attachments (long timeouts, ciphertext only).
-    func uploadBlob(_ data: Data, to recipients: [String], gid: String? = nil) async throws -> String {
+    func uploadBlob(_ data: Data, to recipients: [String], gid: String? = nil, progress: (@Sendable (Double) -> Void)? = nil) async throws -> String {
         var comps = URLComponents(url: base.appendingPathComponent("v1/blobs"), resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "to", value: recipients.joined(separator: ","))]
         if let gid { comps.queryItems?.append(URLQueryItem(name: "gid", value: gid)) }
@@ -75,7 +75,8 @@ final class APIClient {
         req.httpMethod = "PUT"
         req.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
-        let (d, resp) = try await session.upload(for: req, from: data)
+        // 2.8.6: real upload progress (the task's own Progress, observed per task)
+        let (d, resp) = try await session.upload(for: req, from: data, delegate: progress.map { TaskProgress($0) })
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
         if status >= 400 { throw APIError(code: j?["error"] as? String ?? "http_\(status)", status: status) }
@@ -83,10 +84,13 @@ final class APIClient {
         return id
     }
 
-    func downloadBlob(_ id: String) async throws -> Data {
+    func downloadBlob(_ id: String, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
         var req = URLRequest(url: base.appendingPathComponent("v1/blobs/\(id)"), timeoutInterval: 600)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
-        let (d, resp) = try await session.data(for: req)
+        // 2.8.6: a download task so its Progress reports real bytes
+        let (file, resp) = try await session.download(for: req, delegate: progress.map { TaskProgress($0) })
+        defer { try? FileManager.default.removeItem(at: file) }
+        let d = try Data(contentsOf: file)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status >= 400 { throw APIError(code: status == 404 ? "blob_gone" : "http_\(status)", status: status) }
         return d
@@ -136,5 +140,18 @@ final class APIClient {
         var req = URLRequest(url: comps.url!)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         return session.webSocketTask(with: req)
+    }
+}
+
+/// 2.8.6: per-task delegate that forwards the task's fractionCompleted (upload or download).
+final class TaskProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let report: @Sendable (Double) -> Void
+    private var observation: NSKeyValueObservation?
+    init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        observation = task.progress.observe(\.fractionCompleted, options: [.new]) { [report] p, _ in report(p.fractionCompleted) }
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        if totalBytesExpectedToSend > 0 { report(Double(totalBytesSent) / Double(totalBytesExpectedToSend)) }
     }
 }

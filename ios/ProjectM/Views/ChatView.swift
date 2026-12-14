@@ -1180,7 +1180,7 @@ struct StatusLine: View {
                 } else if message.status == .read && !model.settings.readReceipts {
                     Text("تم الإرسال")
                 } else { switch message.status {
-                case .sending: Text("جارٍ الإرسال…")
+                case .sending: Text(Image(systemName: "clock")) + Text(" جارٍ الإرسال…")   // 2.8.6: clock until sent
                 case .queued: Text("بانتظار الاتصال")
                 case .sent: Text("تم الإرسال")
                 case .read: Text("تمت القراءة")

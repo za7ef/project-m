@@ -41,17 +41,31 @@ extension AppModel {
         setStatus(cid, peer, .sending)
         do {
             if a.kind != .location && a.blobId == nil {
-                let data = try plain ?? Data(contentsOf: MediaStore.url(a.localFile ?? ""), options: .mappedIfSafe)
-                let (blob, key, sha) = try AttachmentCrypto.seal(data)
-                // one upload for every recipient (a group or a broadcast list)
-                a.blobId = try await api.uploadBlob(blob, to: recipients(of: peer), gid: ChatID.gid(peer))
-                a.key = key; a.sha256 = sha
+                // 2.8.6: progress ring: encryption is the first 5 %, the upload the rest; the ring's stop button cancels the task
+                transfer[cid] = 0
+                defer { transfer[cid] = nil; transferCancel[cid] = nil }
+                let localName = a.localFile ?? ""
+                let to = recipients(of: peer), gid = ChatID.gid(peer)
+                let job = Task { @MainActor [weak self] () throws -> (String, Data, String) in
+                    let data = try plain ?? Data(contentsOf: MediaStore.url(localName), options: .mappedIfSafe)
+                    let s = try await Task.detached { try AttachmentCrypto.seal(data) }.value
+                    try Task.checkCancellation()
+                    self?.transfer[cid] = 0.05
+                    let id = try await api.uploadBlob(s.0, to: to, gid: gid) { f in
+                        Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.05 + 0.95 * f } }
+                    }
+                    return (id, s.1, s.2)
+                }
+                transferCancel[cid] = { job.cancel() }
+                let (bid, key, sha) = try await job.value
+                a.blobId = bid; a.key = key; a.sha256 = sha
                 m.attachment = a
                 updateMessage(cid, peer) { $0.attachment = a }
             }
             try await transmit(chat: peer, payload: ["kind": "attachment", "cid": cid, "text": m.text, "att": a.wire, "v": 1], cid: cid)
             setStatus(cid, peer, .sent)
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { setStatus(cid, peer, .failed); return }   // 2.8.6: stopped by the user
             if !connected { setStatus(cid, peer, .queued); return }
             setStatus(cid, peer, .failed)
             if let e = error as? APIError { lastError = e.errorDescription }
@@ -106,15 +120,22 @@ extension AppModel {
               let id = a.blobId, let key = a.key, let sha = a.sha256 else { return }
         guard !downloading.contains(cid) else { return }
         downloading.insert(cid)
-        defer { downloading.remove(cid) }
+        transfer[cid] = 0
+        defer { downloading.remove(cid); transfer[cid] = nil; transferCancel[cid] = nil }
         do {
-            let blob = try await api.downloadBlob(id)
+            // 2.8.6: real download progress; the ring's stop button cancels it
+            let job = Task { @MainActor [weak self] () throws -> Data in
+                try await api.downloadBlob(id) { f in Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.95 * f } } }
+            }
+            transferCancel[cid] = { job.cancel() }
+            let blob = try await job.value
             let plain = try AttachmentCrypto.open(blob, key: key, sha256: sha)
             let name = try MediaStore.save(plain, id: cid, ext: MediaPrep.ext(for: a.mime, name: a.name))
             updateMessage(cid, peer) { $0.attachment?.localFile = name; $0.attachment?.failed = nil }
             autoSaveIfNeeded(cid: cid, chat: peer)   // 2.8 «حفظ في الصور»
             _ = try? await api.request("POST", "v1/blobs/\(id)/done")   // lets the server delete it
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }   // stopped: tap to download again
             updateMessage(cid, peer) { $0.attachment?.failed = true }
         }
     }
@@ -137,5 +158,14 @@ extension AppModel {
 
     func setStatus(_ cid: String, _ peer: String, _ s: ChatStatus) {
         updateMessage(cid, peer) { if $0.status != .read { $0.status = s } }
+    }
+}
+
+extension AppModel {
+    /// 2.8.6: the stop button in the progress ring.
+    func cancelTransfer(_ cid: String) {
+        transferCancel[cid]?()
+        transferCancel[cid] = nil
+        transfer[cid] = nil
     }
 }
