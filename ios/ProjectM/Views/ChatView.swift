@@ -1014,7 +1014,7 @@ struct BubbleRow: View {
 
     var body: some View {
         if message.system == true {
-            Text(message.keyNote == true ? Text(Image(systemName: "lock.rotation")) + Text(" " + message.text) : Text(message.text))
+            (message.keyNote == true ? Text(Image(systemName: "lock.rotation")) + Text(" " + message.text) : Text(message.text))
                 .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 5)
                 .glassEffect(.regular, in: .capsule)
