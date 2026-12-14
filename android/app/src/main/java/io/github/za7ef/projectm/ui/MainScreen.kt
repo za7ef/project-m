@@ -125,18 +125,22 @@ private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> U
                 Column(Modifier.weight(1f).fillMaxHeight().clip(shape)
                     .clickable(remember { MutableInteractionSource() }, indication = null) { select(t) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box {
-                        Glyph(t.icon(), color, Modifier.size(25.dp))
+                    // 1.7.3: a wider box so the badge sits on the icon's top corner (end side, RTL-aware) without covering it
+                    Box(Modifier.width(48.dp).height(28.dp)) {
+                        Glyph(t.icon(), color, Modifier.size(25.dp).align(Alignment.Center))
                         val b = badges[t] ?: 0
-                        if (b > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-5).dp).clip(RoundedCornerShape(50))
-                            .background(PM.danger).padding(horizontal = 5.dp)) {
-                            Text(if (b > 99) "99+" else "$b", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        if (b > 0) Box(Modifier.align(Alignment.TopEnd).defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(RoundedCornerShape(50))
+                            .background(PM.accent).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                            Text(if (b > 99) "99+" else "$b", color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                         // update available: a plain dot on «الإعدادات»
                         else if (t == dot) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(10.dp)
                             .clip(RoundedCornerShape(50)).background(PM.danger))
                     }
-                    Text(t.title, color = color, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                    // 1.7.3: «جهات الاتصال» in full: no wrap, smaller size for long titles, overflow visible
+                    Text(t.title, color = color, fontSize = if (t.title.length > 9) 9.sp else 10.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
+                        modifier = Modifier.padding(top = 1.dp).wrapContentWidth(unbounded = true))
                 }
             }
         }
