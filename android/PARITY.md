@@ -14,8 +14,8 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | Voice calls (2.0) | ✅ 1.5 (CI pending) |
 | Screen share (2.6) | ✅ 1.5 send + view (CI pending) |
 | Games in «+»: XO, Connect 4, chess (2.7) | ✅ 1.7.4 |
-| In-app camera + editor (text, filters, drawing, emoji, crop) | ⏳ A6 |
-| Map location sheet | ⚠️ drawn card + geo: (no map SDK) |
+| In-app camera + editor (text, filters, drawing, emoji, crop) | ✅ 1.7.7 CameraX; video: caption only (no burn-in) |
+| Map location sheet + viewer | ✅ 1.7.7 own OSM tile map, Geocoder search, Overpass nearby |
 | Typing indicator (3-dot bubble) | ✅ 1.7.4 |
 | Settings: المظهر / الخصوصية / المحادثات | ⏳ 2.8 pass (partial) |
 | Wallpaper (default + per chat, iOS JSON) / chat theme | ✅ 1.7.6 |
@@ -23,11 +23,11 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | Media / links / docs / audio browser | ✅ 1.7.6 |
 | Starred messages | ✅ 1.7.4 |
 | Mute chat | ✅ 1.7.4 |
-| Save to photos | ⏳ 2.8 pass |
+| Save to photos (viewer, auto-save, per chat) | ✅ 1.7.7 |
 | Disappearing messages | ✅ 1.7.4 |
 | Chat lock + hidden chats | ✅ 1.7.4 |
 | Restricted chat | ✅ 1.7.4 |
-| Clear / block / delete chat | ⏳ 2.8 pass (delete ✅) |
+| Clear / block / delete chat | ✅ 1.7.7 |
 | Presence (متصل الآن / last seen) | ✅ 1.7.4 |
 | Stickers + GIF; subject cut-out (in-house), GIF from video (own encoder), tag search/edit, library in backup | ✅ 1.7.6 |
 | Video calls | ✅ 1.7.4 |
@@ -39,3 +39,4 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | 2.8 1:1 video calls (invite media, started source byte, camera 720×1280 portrait 24 fps unmirrored, PiP preview drag/snap/swap, voice↔video, Android PiP, camera FGS) | ✅ 1.5 |
 | In-app updater (GitHub releases android-vX-bN, sha256 digest + signing-cert check, PackageInstaller) | Android-only ✅ 1.6 |
 | 1.6.1: camera rotation fix (ST matrix first, no double sensor rotation), reliable hangup + 10 s media watchdog | Android ✅ 1.6.1 |
+| New-call sheet (searchable, voice/video per row) | ✅ 1.7.7 / iOS 2.8.8 |

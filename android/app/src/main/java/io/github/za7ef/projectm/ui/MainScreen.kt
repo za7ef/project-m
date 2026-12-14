@@ -253,9 +253,8 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
     }
     deleteAsk?.let { p ->
         GlassAlertDialog(onDismissRequest = { deleteAsk = null },
-            title = { Text("حذف المحادثة مع ${core.chatTitle(p)}؟") },
-            text = { Text("تُحذف الرسائل والوسائط من هذا الجهاز، وتبدأ جلسة تشفير جديدة مع الرسالة التالية.", color = PM.secondary) },
-            confirmButton = { TextButton({ core.deleteChat(p); deleteAsk = null }) { Text("حذف", color = PM.danger) } },
+            title = { Text("مغادرة المجموعة وحذف المحادثة؟") },
+            confirmButton = { TextButton({ io.github.za7ef.projectm.data.ChatID.gid(p)?.let { core.leaveGroup(it) }; core.deleteChat(p); deleteAsk = null }) { Text("مغادرة وحذف", color = PM.danger) } },
             dismissButton = { TextButton({ deleteAsk = null }) { Text("إلغاء") } })
     }
     if (newGroup) NewGroupFlow(core, onDismiss = { newGroup = false }) { chat -> newGroup = false; open(chat) }

@@ -93,6 +93,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
                 IOSCard {
                     IOSRow("الإشعارات", PMIcon.bell, value = if (core.isMuted(peer)) "مكتومة" else null, chevron = true) { sub = "mute" }
                     IOSRow("سمة الدردشة", PMIcon.palette, chevron = true) { sub = "theme" }
+                    IOSRow("حفظ في الصور", PMIcon.save, value = when (core.saveMedia(peer)) { "always" -> "دائمًا"; "never" -> "أبدًا"; else -> "الافتراضي" }, chevron = true) { sub = "save" }
                 }
             }
             item {
@@ -142,6 +143,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
             "media" -> MediaLinksDocsPage(core, peer) { sub = null }
             "wallpaper" -> Box(Modifier.fillMaxSize().background(PM.bg)) { WallpaperPage(core, peer) { sub = "theme" } }
             "starred" -> Box(Modifier.fillMaxSize().background(PM.bg)) { StarredPage(core, peer) { sub = null } }
+            "save" -> Box(Modifier.fillMaxSize().background(PM.bg)) { SaveMediaPage(core, peer) { sub = null } }
             "mute" -> Box(Modifier.fillMaxSize().background(PM.bg)) { MutePage(core, peer) { sub = null } }
             "theme" -> Box(Modifier.fillMaxSize().background(PM.bg)) { ChatThemePage(core, peer, onWallpaper = { sub = "wallpaper" }) { sub = null } }
             "disappear" -> Box(Modifier.fillMaxSize().background(PM.bg)) { DisappearingPage(core, peer) { sub = null } }

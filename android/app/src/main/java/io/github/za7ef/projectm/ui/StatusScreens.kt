@@ -119,6 +119,7 @@ fun UpdatesScreen(core: Core) {
         val f = shot
         if (ok && f != null) pending = contentUri(ctx, f) to false else f?.delete()
     }
+    var camera by remember { mutableStateOf(false) }
     var showMuted by remember { mutableStateOf(false) }
 
     // iOS StatusTabView: insetGrouped List; sections = my row, «آخر التحديثات», muted (collapsed), footer label
@@ -180,13 +181,7 @@ fun UpdatesScreen(core: Core) {
         SoftTopBar("", leading = { GlassCircleButton(PMIcon.eyeSlash, "خصوصية التحديثات", tint = PM.accent) { privacy = true } }) {
             GlassCapsule(
                 Triple<PMIcon, String, () -> Unit>(PMIcon.pencil, "تحديث نصي") { writing = true },
-                Triple<PMIcon, String, () -> Unit>(PMIcon.cameraFill, "الكاميرا") {
-                    val dir = java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }
-                    val f = java.io.File(dir, java.util.UUID.randomUUID().toString() + ".jpg")
-                    shot = f
-                    runCatching { takePhoto.launch(contentUri(ctx, f)) }
-                        .onFailure { shot = null; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
-                })
+                Triple<PMIcon, String, () -> Unit>(PMIcon.cameraFill, "الكاميرا") { camera = true })
         }
     }
 
@@ -203,6 +198,16 @@ fun UpdatesScreen(core: Core) {
         }
     }
     if (privacy) StatusPrivacyPage(core) { privacy = false }
+    if (camera) CameraCapture("إرسال كتحديث", onDismiss = { camera = false }) { m, cap ->
+        posting = true
+        when (m) {
+            is CapturedMedia.Photo -> {
+                val f = java.io.File(java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }, java.util.UUID.randomUUID().toString() + ".jpg").apply { writeBytes(m.data) }
+                core.postImageStatus(contentUri(ctx, f), cap) { done(it) }
+            }
+            is CapturedMedia.Video -> core.postVideoStatus(contentUri(ctx, m.file), cap) { done(it) }
+        }
+    }
 }
 
 /** iOS StatusPrivacyView: every contact with an eye; tap to hide/show. */

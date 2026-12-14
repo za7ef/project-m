@@ -322,3 +322,23 @@ private fun QRScanner(onCode: (String) -> Unit, close: () -> Unit) {
         Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)) { GlassCircleButton(PMIcon.close, "إغلاق", tint = Color.White, onClick = close) }
     }
 }
+
+/** iOS SaveMediaView. */
+@Composable
+fun SaveMediaPage(core: Core, peer: String, back: () -> Unit) {
+    var tick by remember { mutableStateOf(0) }
+    val cur = remember(tick) { core.saveMedia(peer) }
+    fun set(v: String?) { core.setSaveMedia(peer, v); tick++ }
+    @Composable fun choice(t: String, on: Boolean, v: String?) =
+        IOSRow(t, value = if (on) "✓" else null) { set(v) }
+    ListPage("حفظ في الصور", back) {
+        item {
+            IOSCard {
+                choice("الافتراضي (${if (core.saveToPhotos()) "تشغيل" else "إيقاف"})", cur == null, null)
+                choice("دائمًا", cur == "always", "always")
+                choice("أبدًا", cur == "never", "never")
+            }
+            IOSFooter("يحفظ الصور والفيديو الواردة في تطبيق الصور تلقائيًا بعد تنزيلها. لا يعمل في الدردشات المقيّدة.")
+        }
+    }
+}

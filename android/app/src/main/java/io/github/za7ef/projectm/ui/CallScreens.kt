@@ -442,12 +442,50 @@ fun CallsScreen(core: Core) {
                 Box(Modifier.alpha(if (call == null && contacts.contacts.isNotEmpty()) 1f else 0.4f)) {
                     GlassCircleButton(PMIcon.phonePlus, "مكالمة جديدة", tint = PM.accent, size = 48.dp) { if (call == null && contacts.contacts.isNotEmpty()) newCall = true }
                 }
-                GlassMenu(newCall, { newCall = false }, alignLeft = true, preferAbove = false, width = 280.dp,
-                    items = contacts.contacts.map { c -> GlassMenuItem(core.displayName(c) + "  @" + c) { startCall(c, false) } })
             }
         }
+        if (newCall) NewCallSheet(core, contacts.contacts, { newCall = false }) { c, v -> startCall(c, v) }
         Segmented(listOf("الكل", "الفائتة"), if (missedOnly) 1 else 0, { missedOnly = it == 1 },
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).width(180.dp))
+    }
+}
+
+/** «+» in Calls: a sliding sheet with a searchable contact list; each row has voice and video buttons. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun NewCallSheet(core: Core, contacts: List<String>, onDismiss: () -> Unit, onCall: (String, Boolean) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val list = contacts.filter { q.isBlank() || it.contains(q.trim(), true) || core.displayName(it).contains(q.trim(), true) }
+        .sortedBy { core.displayName(it).lowercase() }
+    androidx.compose.material3.ModalBottomSheet(onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = GlassSheet.color, shape = GlassSheet.shape) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
+            Text("مكالمة جديدة", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(PM.surface2).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Glyph(PMIcon.search, PM.secondary, Modifier.size(16.dp))
+                Box(Modifier.weight(1f).padding(start = 8.dp)) {
+                    if (q.isEmpty()) Text("بحث", color = PM.tertiary, fontSize = 17.sp)
+                    androidx.compose.foundation.text.BasicTextField(q, { q = it }, singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = PM.text, fontSize = 17.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.accent), modifier = Modifier.fillMaxWidth())
+                }
+            }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (list.isEmpty()) item { Text("لا نتائج", color = PM.secondary, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                items(list.size) { i -> val c = list[i]
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(core, c, 40.dp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(core.displayName(c), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("@$c", fontSize = 12.sp, color = PM.secondary, maxLines = 1)
+                        }
+                        Box(Modifier.size(40.dp).clip(CircleShape).clickable { onDismiss(); onCall(c, false) }, contentAlignment = Alignment.Center) { Glyph(PMIcon.phone, PM.accent, Modifier.size(22.dp)) }
+                        Box(Modifier.size(40.dp).clip(CircleShape).clickable { onDismiss(); onCall(c, true) }, contentAlignment = Alignment.Center) { Glyph(PMIcon.video, PM.accent, Modifier.size(22.dp)) }
+                    }
+                }
+            }
+        }
     }
 }
 

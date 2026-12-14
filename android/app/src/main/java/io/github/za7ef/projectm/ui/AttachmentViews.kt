@@ -239,30 +239,17 @@ private fun VoiceNote(core: Core, peer: String, m: ChatMessage, a: Attachment, l
     }
 }
 
-/** Drawn map card (no map SDK): soft streets, the pin, and the place under it. Tap opens the phone's map app. */
+/** 1.7.7: real OpenStreetMap snapshot (own tile code), like the iOS map card. Tap opens the full-screen map. */
 @Composable
 private fun LocationCard(a: Attachment) {
-    val ctx = LocalContext.current
     val lat = a.lat ?: return; val lon = a.lon ?: return
+    var open by remember { mutableStateOf(false) }
+    if (open) LocationViewer(lat, lon, a.place) { open = false }
     // 2.8: map exactly 240×150 like photos, clipped to 15 (bubble 18 − 3 dp border)
-    Column(Modifier.width(240.dp).clip(RoundedCornerShape(15.dp)).clickable { openMap(ctx, lat, lon, a.place) }) {
-        Box(Modifier.size(240.dp, 150.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF242A33)), contentAlignment = Alignment.Center) {
-            // seeded by the point, so each place gets its own street pattern
-            val seed = ((lat * 1000).toLong() * 31 + (lon * 1000).toLong())
-            Canvas(Modifier.fillMaxSize()) {
-                val rnd = java.util.Random(seed)
-                val road = Color(0xFF3A4350); val major = Color(0xFF55606F)
-                repeat(7) { i ->
-                    val y = rnd.nextFloat() * size.height
-                    drawLine(if (i % 3 == 0) major else road, Offset(0f, y), Offset(size.width, y + (rnd.nextFloat() - 0.5f) * 60f), if (i % 3 == 0) 7f else 4f)
-                }
-                repeat(6) { i ->
-                    val x = rnd.nextFloat() * size.width
-                    drawLine(if (i % 3 == 0) major else road, Offset(x, 0f), Offset(x + (rnd.nextFloat() - 0.5f) * 60f, size.height), if (i % 3 == 0) 7f else 4f)
-                }
-                drawCircle(Color(0xFF2E5E3E).copy(alpha = 0.6f), 26f, Offset(size.width * rnd.nextFloat(), size.height * rnd.nextFloat()))
-            }
-            Glyph(PMIcon.pin, PM.danger, Modifier.size(30.dp).offset(y = (-14).dp))
+    Column(Modifier.width(240.dp).clip(RoundedCornerShape(15.dp)).clickable { open = true }) {
+        val cam = remember(lat, lon) { MapCamera(lat, lon, 15.0) }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            OsmMap(cam, Modifier.size(240.dp, 150.dp).clip(RoundedCornerShape(15.dp)), interactive = false, pin = lat to lon)
         }
         Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(PMIcon.pin, Color.White, Modifier.size(14.dp))
@@ -393,55 +380,6 @@ suspend fun placeName(ctx: Context, lat: Double, lon: Double): String? = withCon
         val a = Geocoder(ctx, Locale("ar")).getFromLocation(lat, lon, 1)?.firstOrNull() ?: return@runCatching null
         listOfNotNull(a.thoroughfare ?: a.featureName, a.subLocality ?: a.locality).distinct().joinToString("، ").ifEmpty { null }
     }.getOrNull()
-}
-
-/** Like the iOS location sheet: find the current location, show its accuracy, send it. */
-@Composable
-fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    var loc by remember { mutableStateOf<Location?>(null) }
-    var place by remember { mutableStateOf<String?>(null) }
-    var state by remember { mutableStateOf("finding") }   // finding · ready · denied · off
-    var attempt by remember { mutableIntStateOf(0) }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) attempt++ else state = "denied"
-    }
-    LaunchedEffect(attempt) {
-        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!granted) { if (attempt == 0) perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) else state = "denied"; return@LaunchedEffect }
-        state = "finding"
-        val l = currentLocation(ctx)
-        if (l == null) { state = "off"; return@LaunchedEffect }
-        loc = l; state = "ready"
-        place = placeName(ctx, l.latitude, l.longitude)
-    }
-    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = GlassSheet.color, shape = GlassSheet.shape) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text("إرسال الموقع", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("يُرسَل موقعك مشفّرًا إلى $peerName فقط.", color = PM.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
-            val l = loc
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(PM.surface2)
-                .clickable(enabled = l != null) { l?.let { onSend(it.latitude, it.longitude, place); onDismiss() } }
-                .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(PM.accent), contentAlignment = Alignment.Center) {
-                    if (state == "finding") CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                    else Glyph(PMIcon.location, Color.White, Modifier.size(20.dp))
-                }
-                Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text("إرسال موقعك الحالي", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (l != null) PM.text else PM.secondary)
-                    Text(when (state) {
-                        "finding" -> "جارٍ تحديد موقعك…"
-                        "denied" -> "اسمح بالوصول إلى الموقع من إعدادات الجهاز."
-                        "off" -> "تعذّر تحديد الموقع. شغّل خدمة الموقع وحاول مجددًا."
-                        else -> (place?.let { "$it · " } ?: "") + "الدقة ${l?.accuracy?.toInt() ?: 0} م"
-                    }, color = PM.secondary, fontSize = 13.sp)
-                }
-            }
-            if (state == "off" || state == "denied") Text("إعادة المحاولة", color = PM.accent, fontSize = 15.sp,
-                modifier = Modifier.padding(top = 14.dp).clickable { if (state == "denied") perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) else attempt++ })
-        }
-    }
 }
 
 /** 1.7.2: file-type icon, like WhatsApp's document icons. */

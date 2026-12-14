@@ -1051,6 +1051,7 @@ class Core(private val context: Context) {
             val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, cid, Attachment.ext(a.mime, a.name)) }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(localFile = name, failed = null)) } ?: m }
             persist()
+            autoSaveIfNeeded(cid, chat)   // iOS 2.8 «حفظ في الصور»
             runCatching { ap.request("POST", "v1/blobs/$id/done") }   // lets the server delete it
         } catch (e: Exception) {
             if (e !is kotlinx.coroutines.CancellationException) {
@@ -1876,6 +1877,24 @@ class Core(private val context: Context) {
     fun wallpaper(chat: String?): JsonObject? = (chat?.let { chats.value[it]?.extra?.get("wallpaper") as? JsonObject }) ?: defaultWallpaper()
     fun chatHasWallpaper(chat: String) = chats.value[chat]?.extra?.get("wallpaper") is JsonObject
     /** [w] null on a chat = use the default. Old photo files are deleted when nothing uses them. */
+    // MARK: «حفظ في الصور» (iOS SaveMedia: conversation "saveMedia" = always | never, missing = app default)
+    fun saveMedia(chat: String): String? = (chats.value[chat]?.extra?.get("saveMedia") as? JsonPrimitive)?.contentOrNull
+    fun setSaveMedia(chat: String, v: String?) { updateChat(chat) { it.copy(extra = it.extra.with("saveMedia", v?.let { JsonPrimitive(it) })) }; persist(false) }
+    private fun autoSaveIfNeeded(cid: String, chat: String) {
+        val c = chats.value[chat] ?: return
+        if (!canExport(chat)) return
+        val on = saveMedia(chat)?.let { it == "always" } ?: saveToPhotos()
+        if (!on) return
+        val m = c.messages.firstOrNull { it.id == cid } ?: return
+        if (m.outgoing) return
+        val a = m.attachment ?: return
+        if (a.kind != AttachmentKind.image && a.kind != AttachmentKind.video) return
+        val f = MediaFiles.existing(context, a.localFile) ?: return
+        scope.launch(Dispatchers.IO) {
+            io.github.za7ef.projectm.ui.saveToGallery(context, f, a.mime ?: if (a.kind == AttachmentKind.video) "video/mp4" else "image/jpeg", a.kind == AttachmentKind.video)
+        }
+    }
+
     fun setWallpaper(chat: String?, w: JsonObject?) {
         val old = if (chat == null) defaultWallpaper() else chats.value[chat]?.extra?.get("wallpaper") as? JsonObject
         if (chat == null) uiPrefs.edit().apply { if (w == null) remove("wallpaper") else putString("wallpaper", w.toString()) }.apply()

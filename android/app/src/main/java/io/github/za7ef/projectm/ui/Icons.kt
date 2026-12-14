@@ -26,7 +26,8 @@ import kotlin.math.sin
 enum class PMIcon { chats, contacts, calls, updates, settings, compose, chevronBack, chevronSmall, phone, plus, mic, send, lock,
     photo, camera, doc, location, pin, trash, lockOpen, chevronUp, play, pause, download, close, share, save, hourglass, original, check,
     cameraFill, pencil, eyeSlash, chevronDown, wifiOff, megaphone, phonePlus, arrowOut, arrowIn, eye, video, videoSlash, flipCamera,
-    search, star, bell, palette, at, idCard, hand, key, info, drive, qr, faceId, sticker, block, personMinus, refresh, bubbles, keyFill, gif, game, clock }
+    search, star, bell, palette, at, idCard, hand, key, info, drive, qr, faceId, sticker, block, personMinus, refresh, bubbles, keyFill, gif, game, clock,
+    flashOn, flashOff, textFormat, scribble, cropRotate, undo, smile }
 
 private fun svg(d: String): Path = PathParser().parsePathString(d).toPath()
 
@@ -175,6 +176,37 @@ private fun DrawScope.drawGlyph(icon: PMIcon, color: Color) {
             drawLine(color, Offset(12f, 4f), Offset(12f, 18f), 2.4f, StrokeCap.Round)
             drawPath(Path().apply { moveTo(6f, 12.5f); lineTo(12f, 18.5f); lineTo(18f, 12.5f) }, color,
                 style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        PMIcon.flashOn, PMIcon.flashOff -> {
+            val bolt = Path().apply { moveTo(13.5f, 2.5f); lineTo(5.5f, 13.5f); lineTo(11.5f, 13.5f); lineTo(10.5f, 21.5f); lineTo(18.5f, 10.5f); lineTo(12.5f, 10.5f); close() }
+            if (icon == PMIcon.flashOn) drawPath(bolt, color) else {
+                drawPath(bolt, color, style = Stroke(1.8f, join = StrokeJoin.Round))
+                drawLine(color, Offset(4f, 4f), Offset(20f, 20f), 2.2f, StrokeCap.Round)
+            }
+        }
+        PMIcon.textFormat -> {
+            drawLine(color, Offset(3.5f, 6f), Offset(13.5f, 6f), 2.4f, StrokeCap.Round)
+            drawLine(color, Offset(8.5f, 6f), Offset(8.5f, 19f), 2.4f, StrokeCap.Round)
+            drawLine(color, Offset(13f, 11f), Offset(20.5f, 11f), 2.0f, StrokeCap.Round)
+            drawLine(color, Offset(16.75f, 11f), Offset(16.75f, 19f), 2.0f, StrokeCap.Round)
+        }
+        PMIcon.scribble -> drawPath(Path().apply {
+            moveTo(3f, 15f); cubicTo(6f, 6f, 9f, 5f, 9.5f, 9f); cubicTo(10f, 13f, 6f, 19f, 9f, 19f)
+            cubicTo(12f, 19f, 13f, 8f, 16f, 8f); cubicTo(19f, 8f, 15f, 17f, 18f, 17f); lineTo(21f, 15f)
+        }, color, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        PMIcon.cropRotate -> {
+            drawPath(Path().apply { moveTo(6.5f, 2.5f); lineTo(6.5f, 17.5f); lineTo(21.5f, 17.5f) }, color, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(Path().apply { moveTo(2.5f, 6.5f); lineTo(17.5f, 6.5f); lineTo(17.5f, 21.5f) }, color, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        PMIcon.undo -> {
+            drawPath(Path().apply { moveTo(9f, 5f); lineTo(4.5f, 9.5f); lineTo(9f, 14f) }, color, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(Path().apply { moveTo(4.5f, 9.5f); lineTo(14f, 9.5f); cubicTo(18f, 9.5f, 20f, 12f, 20f, 14.5f); cubicTo(20f, 17f, 18f, 19.5f, 14f, 19.5f); lineTo(10f, 19.5f) },
+                color, style = Stroke(2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        PMIcon.smile -> {
+            drawCircle(color, 9f, Offset(12f, 12f), style = Stroke(2f))
+            drawCircle(color, 1.3f, Offset(9f, 10f)); drawCircle(color, 1.3f, Offset(15f, 10f))
+            drawArc(color, 20f, 140f, false, Offset(7.5f, 8.5f), Size(9f, 8f), style = Stroke(2f, cap = StrokeCap.Round))
         }
         PMIcon.close -> {
             drawLine(color, Offset(6f, 6f), Offset(18f, 18f), 2.4f, StrokeCap.Round)

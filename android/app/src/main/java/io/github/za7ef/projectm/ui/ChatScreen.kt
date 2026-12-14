@@ -115,6 +115,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     val recorder = remember { VoiceRecorder(ctx.applicationContext) }
     var preparing by remember { mutableStateOf(false) }
     var sendOriginal by rememberSaveable { mutableStateOf(false) }
+    var showCamera by remember { mutableStateOf(false) }
     var showLocation by remember { mutableStateOf(false) }
     var showGames by remember { mutableStateOf(false) }
     var showStickers by remember { mutableStateOf(false) }
@@ -253,13 +254,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 onAttach = { act ->
                     when (act) {
                         AttachAction.photos -> pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                        AttachAction.camera -> {
-                            val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
-                            val f = File(dir, UUID.randomUUID().toString() + ".jpg")
-                            cameraFile = f
-                            runCatching { takePhoto.launch(contentUri(ctx, f)) }
-                                .onFailure { cameraFile = null; Toast.makeText(ctx, "لا توجد كاميرا متاحة.", Toast.LENGTH_SHORT).show() }
-                        }
+                        AttachAction.camera -> showCamera = true
                         AttachAction.file -> pickFile.launch(arrayOf("*/*"))
                         AttachAction.location -> showLocation = true
                         AttachAction.games -> showGames = true
@@ -295,6 +290,20 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         onEncryption = { showContact = false; showSafety = true }, onReset = { showContact = false; confirmResetGlobal.value = true },
         onCleared = { showContact = false })
     if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })
+    if (showCamera) CameraCapture("إرسال", onDismiss = { showCamera = false }) { m, cap ->
+        val original = sendOriginal
+        when (m) {
+            is CapturedMedia.Photo -> scope.launch {
+                val item = withContext(Dispatchers.IO) { MediaPrep.image(m.data, original) }
+                if (item == null) Toast.makeText(ctx, "تعذّر تجهيز الملف.", Toast.LENGTH_SHORT).show() else core.sendAttachment(item.first, item.second, cap, peer)
+            }
+            is CapturedMedia.Video -> scope.launch {
+                val item = withContext(Dispatchers.IO) { MediaPrep.video(ctx, contentUri(ctx, m.file)) }
+                m.file.delete()
+                if (item == null) Toast.makeText(ctx, "تعذّر تجهيز الملف.", Toast.LENGTH_SHORT).show() else core.sendAttachment(item.first, item.second.copy(mime = "video/mp4"), cap, peer)
+            }
+        }
+    }
     if (showLocation) LocationSheet(core.chatTitle(peer), onSend = { lat, lon, place -> core.sendLocation(lat, lon, place, peer) },
         onDismiss = { showLocation = false })
     viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime, allowExport = core.canExport(peer)) { viewer = null } }
