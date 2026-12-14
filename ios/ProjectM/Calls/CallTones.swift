@@ -4,6 +4,10 @@
 // It plays inside the call's audio session (.playAndRecord / .voiceChat, activated by CallKit), so it follows the
 // call route (earpiece, or the loudspeaker for video) and is heard with the silent switch on, like a phone call.
 import AVFoundation
+import os
+
+/// 2.10.6: call-audio diagnostics (Console.app, subsystem io.github.za7ef.projectm, category calls)
+let pmCallLog = Logger(subsystem: "io.github.za7ef.projectm", category: "calls")
 
 @MainActor
 final class CallTones {
@@ -12,17 +16,61 @@ final class CallTones {
     private var engine: AVAudioEngine?
     private var observer: NSObjectProtocol?
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
-    private lazy var ringback: AVAudioPCMBuffer? = Self.tone(format, f1: 440, f2: 480, on: 1, period: 4)
+    private lazy var ringback: AVAudioPCMBuffer? = Self.tone(format, f1: 440, f2: 480, on: 1, period: 4, level: 0.5)
+    /// 2.10.6: the outgoing call's ringback is wanted (checked before each retry, so a retry never outlives the ringing)
+    var ringbackWanted: () -> Bool = { true }
 
     var isPlaying: Bool { engine != nil }
 
-    func startRingback() {
-        guard engine == nil, let buf = ringback else { return }
+    /// 2.10.6: true when the ringback activated the audio session itself because CallKit had not (yet). CallKit only
+    /// activates an outgoing call's session late (in practice once the call is reported connecting, i.e. after the
+    /// answer), so the old start point, didActivate while still ringing, never came and the caller heard nothing.
+    private(set) var ownsSession = false
+
+    /// Activates the (already .playAndRecord/.voiceChat) session for the ringback when CallKit hasn't.
+    func activateSessionForRingback() -> Bool {
+        do {
+            try CallAudio.configureSession()
+            try AVAudioSession.sharedInstance().setActive(true)
+            ownsSession = true
+            pmCallLog.info("ringback: session activated by the app")
+            return true
+        } catch {
+            pmCallLog.error("ringback: session activation failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    /// CallKit took the session over (didActivate): it is no longer ours to deactivate.
+    func sessionTakenByCallKit() { ownsSession = false }
+
+    /// At the end of a call CallKit never activated: give the session back (music resumes).
+    func releaseOwnedSession() {
+        guard ownsSession else { return }
+        ownsSession = false
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    func startRingback(attempt: Int = 0) {
+        guard engine == nil, pendingEnd == nil, ringbackWanted(), let buf = ringback else { return }
         let e = AVAudioEngine(), p = AVAudioPlayerNode()
         e.attach(p)
         e.connect(p, to: e.mainMixerNode, format: format)
-        e.mainMixerNode.outputVolume = 0.6
-        do { e.prepare(); try e.start() } catch { return }
+        e.mainMixerNode.outputVolume = 1.0      // 2.10.6: was 0.6 × 0.22 peak ≈ −18 dBFS, too quiet in the earpiece
+        do { e.prepare(); try e.start(); pmCallLog.info("ringback: playing (attempt \(attempt))") } catch {
+            pmCallLog.error("ringback: engine start failed (attempt \(attempt)): \(error.localizedDescription, privacy: .public)")
+            // 2.10.6: right after CallKit activates the session the engine can fail to start once; retry instead of
+            // silently giving up (which left the caller with no ringback at all)
+            if attempt < 4 {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    CallTones.shared.startRingback(attempt: attempt + 1)
+                }
+            }
+            return
+        }
         p.scheduleBuffer(buf, at: nil, options: .loops)
         p.play()
         engine = e
@@ -85,7 +133,7 @@ final class CallTones {
     }
 
     /// `on` seconds of the two summed sines (20 ms fades, no clicks), then silence up to `period`.
-    nonisolated static func tone(_ f: AVAudioFormat, f1: Double, f2: Double, on: Double, period: Double, reps: Int = 1, trimLast: Bool = false) -> AVAudioPCMBuffer? {
+    nonisolated static func tone(_ f: AVAudioFormat, f1: Double, f2: Double, on: Double, period: Double, reps: Int = 1, trimLast: Bool = false, level: Double = 0.22) -> AVAudioPCMBuffer? {
         let sr = f.sampleRate, per = Int(sr * period), m = Int(sr * on), fade = sr * 0.02
         let n = per * reps - (trimLast ? per - m : 0)
         guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)), let out = b.floatChannelData?[0] else { return nil }
@@ -95,7 +143,7 @@ final class CallTones {
             guard i < m else { out[j] = 0; continue }
             let t = Double(i) / sr
             let env = min(1, min(Double(i) / fade, Double(m - i) / fade))
-            out[j] = Float((sin(2 * .pi * f1 * t) + sin(2 * .pi * f2 * t)) * 0.5 * 0.22 * env)
+            out[j] = Float((sin(2 * .pi * f1 * t) + sin(2 * .pi * f2 * t)) * 0.5 * level * env)
         }
         return b
     }

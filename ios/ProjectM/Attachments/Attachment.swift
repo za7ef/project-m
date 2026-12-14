@@ -22,6 +22,8 @@ struct Attachment: Codable, Equatable {
     var lat: Double?
     var lon: Double?
     var place: String?
+    var album: String?           // 2.10.6: photos/videos sent together share it (shown as a stack); older apps ignore it
+    var live: LivePart?          // 2.10.6: Live Photo motion (its own encrypted blob); older apps show only the still
     // local only (not sent)
     var localFile: String?       // file name inside MediaStore when the plaintext is on this phone
     var failed: Bool?
@@ -40,6 +42,10 @@ struct Attachment: Codable, Equatable {
         if let waveform { d["wave"] = Data(waveform).base64EncodedString() }
         if let lat, let lon { d["lat"] = lat; d["lon"] = lon }
         if let place { d["place"] = String(place.prefix(200)) }
+        if let album { d["album"] = String(album.prefix(64)) }
+        if let live, let id = live.blobId, let k = live.key, let sha = live.sha256 {
+            d["live"] = ["id": id, "key": k.base64EncodedString(), "sha256": sha, "size": live.size]
+        }
         return d
     }
 
@@ -56,6 +62,13 @@ struct Attachment: Codable, Equatable {
         waveform = (d["wave"] as? String).flatMap { Data(base64Encoded: $0) }.map { Array($0.prefix(200)) }
         lat = d["lat"] as? Double; lon = d["lon"] as? Double
         place = (d["place"] as? String).map { String($0.prefix(200)) }
+        album = (d["album"] as? String).map { String($0.prefix(64)) }
+        if k == .image, let l = d["live"] as? [String: Any], let id = l["id"] as? String, id.count == 32, id.allSatisfy(\.isHexDigit),
+           let kb = l["key"] as? String, let lk = Data(base64Encoded: kb), lk.count == 32,
+           let sha = l["sha256"] as? String, sha.count == 64 {
+            var p = LivePart(); p.blobId = id; p.key = lk; p.sha256 = sha; p.size = min(l["size"] as? Int ?? 0, 30_000_000)
+            live = p
+        }
         if k != .location {
             guard let id = d["id"] as? String, id.count == 32, id.allSatisfy(\.isHexDigit),
                   let kb = d["key"] as? String, let key = Data(base64Encoded: kb), key.count == 32,
@@ -65,6 +78,15 @@ struct Attachment: Codable, Equatable {
             guard let lat, let lon, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
         }
     }
+}
+
+/// 2.10.6: the short video of a Live Photo, sealed with its own key like any attachment.
+struct LivePart: Codable, Equatable {
+    var blobId: String?
+    var key: Data?
+    var sha256: String?
+    var size: Int = 0
+    var localFile: String?       // local only
 }
 
 enum AttachmentCrypto {

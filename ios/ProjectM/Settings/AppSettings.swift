@@ -31,7 +31,7 @@ struct RGBA: Codable, Equatable, Hashable {
 }
 
 struct Wallpaper: Codable, Equatable {
-    enum Kind: String, Codable { case none, solid, gradient, photo }
+    enum Kind: String, Codable { case none, solid, gradient, photo, aurora, mesh }   // 2.10.6: aurora, mesh = animated
     var kind: Kind = .none
     var colors: [RGBA] = []
     var photoFile: String?        // in MediaStore
@@ -45,6 +45,15 @@ struct Wallpaper: Codable, Equatable {
         [RGBA(1.0, 0.62, 0.25), RGBA(0.95, 0.30, 0.35)],
         [RGBA(0.10, 0.12, 0.20), RGBA(0.25, 0.30, 0.45)],
         [RGBA(0.75, 0.90, 0.70), RGBA(0.35, 0.65, 0.55)],
+    ]
+    /// 2.10.6: animated backgrounds. aurora: [night base, ray color 1, ray color 2]; mesh: three flowing colors.
+    static let animated: [Wallpaper] = [
+        Wallpaper(kind: .aurora, colors: [RGBA(0.03, 0.02, 0.10), RGBA(0.55, 0.25, 1.0), RGBA(0.30, 0.20, 0.95)], dim: 0),
+        Wallpaper(kind: .aurora, colors: [RGBA(0.01, 0.05, 0.08), RGBA(0.20, 0.95, 0.60), RGBA(0.10, 0.60, 0.85)], dim: 0),
+        Wallpaper(kind: .aurora, colors: [RGBA(0.06, 0.02, 0.06), RGBA(1.0, 0.35, 0.55), RGBA(0.95, 0.60, 0.25)], dim: 0),
+        Wallpaper(kind: .mesh, colors: [RGBA(0.55, 0.85, 0.30), RGBA(0.98, 0.85, 0.25), RGBA(0.20, 0.60, 0.35)], dim: 0.1),
+        Wallpaper(kind: .mesh, colors: [RGBA(0.10, 0.40, 0.90), RGBA(0.25, 0.85, 0.90), RGBA(0.05, 0.15, 0.45)], dim: 0.1),
+        Wallpaper(kind: .mesh, colors: [RGBA(0.95, 0.45, 0.30), RGBA(0.98, 0.75, 0.40), RGBA(0.70, 0.20, 0.50)], dim: 0.1),
     ]
 }
 

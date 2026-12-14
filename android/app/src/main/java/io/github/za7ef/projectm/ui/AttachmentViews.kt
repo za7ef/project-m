@@ -91,7 +91,7 @@ fun durationText(sec: Double): String { val s = sec.toInt(); return "%d:%02d".fo
 
 /** Content of a bubble that carries an attachment (the caption is drawn by the bubble below it). */
 @Composable
-fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, AttachmentKind) -> Unit) {
+fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, AttachmentKind) -> Unit, flush: Boolean = false) {
     val a = m.attachment ?: return
     val ctx = LocalContext.current
     val downloading by core.downloading.collectAsStateWithLifecycle()
@@ -101,7 +101,8 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, A
     val local = remember(a.localFile, busy) { core.localFile(m) }
     val fg = Color.White
     when (a.kind) {
-        AttachmentKind.image, AttachmentKind.video -> MediaTile(a, local, busy) {
+        AttachmentKind.image, AttachmentKind.video -> MediaTile(a, local, busy, flush,
+            time = if (flush && m.text.isEmpty()) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.date)) else null) {
             if (local != null) onOpen(local, a.kind) else core.download(m.id, peer)
         }
         AttachmentKind.file -> Row(Modifier.widthIn(max = 250.dp).clip(RoundedCornerShape(12.dp)).clickable {
@@ -131,7 +132,14 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, A
         }
         AttachmentKind.voice -> VoiceNote(core, peer, m, a, local, busy)
         AttachmentKind.location -> LocationCard(a)
-        AttachmentKind.sticker -> StickerTile(local) { if (local == null && !busy) core.download(m.id, peer) }
+        AttachmentKind.sticker -> if (local == null && !busy && a.failed == true) {
+            // 1.9.5: failed / gone from the server: a retry tile instead of an endless spinner
+            Column(Modifier.size(width = 130.dp, height = 110.dp).glass(RoundedCornerShape(18.dp)).clickable { core.download(m.id, peer) },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Glyph(PMIcon.refresh, PM.secondary, Modifier.size(26.dp))
+                Text("تعذّر تحميل الملصق", color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        } else StickerTile(local) { if (local == null && !busy && a.failed != true) core.download(m.id, peer) }
         AttachmentKind.gif -> GifTile(a, local, busy) { if (local == null) core.download(m.id, peer) }
     }
 }
@@ -184,7 +192,7 @@ fun AnimatedGif(file: File, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MediaTile(a: Attachment, local: File?, busy: Boolean, onTap: () -> Unit) {
+private fun MediaTile(a: Attachment, local: File?, busy: Boolean, flush: Boolean = false, time: String? = null, onTap: () -> Unit) {
     val aspect = if ((a.width ?: 0) > 0 && (a.height ?: 0) > 0) (a.width!!.toFloat() / a.height!!).coerceIn(0.5f, 2f) else 4f / 3f
     val full: ImageBitmap? by produceState<ImageBitmap?>(null, local, a.kind) {
         value = if (a.kind == AttachmentKind.image && local != null) withContext(Dispatchers.IO) {
@@ -192,11 +200,24 @@ private fun MediaTile(a: Attachment, local: File?, busy: Boolean, onTap: () -> U
         } else null
     }
     val thumb = remember(a.thumb) { a.thumb?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
-    Box(Modifier.width(240.dp).height(240.dp / aspect).clip(RoundedCornerShape(15.dp)).background(PM.surface2).clickable(onClick = onTap),
+    // 1.9.5: flush = the photo is the bubble (edge to edge, the bubble shape clips it), like WhatsApp
+    val w = if (flush) 256.dp else 240.dp
+    Box(Modifier.width(w).height(w / aspect).then(if (flush) Modifier else Modifier.clip(RoundedCornerShape(15.dp))).background(PM.surface2).clickable(onClick = onTap),
         contentAlignment = Alignment.Center) {
+        // the time on the photo, over a soft shadow (physical right; a video's duration sits on the left)
+        if (time != null) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)))))
+        if (time != null) Text(time, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 4f)),
+            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 6.dp))
         val img = full
         when {
-            img != null -> Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            img != null -> {
+                Image(img, null, Modifier.fillMaxSize().tiltParallax(), contentScale = ContentScale.Crop)
+                val ctx = LocalContext.current
+                val live = remember(a.liveLocal) { io.github.za7ef.projectm.data.MediaFiles.existing(ctx, a.liveLocal) }
+                if (live != null) LiveOverlay(a.liveId ?: live.name, live)
+            }
             thumb != null -> Image(thumb, null, Modifier.fillMaxSize().then(if (a.kind == AttachmentKind.image) Modifier.blur(8.dp) else Modifier),
                 contentScale = ContentScale.Crop)
         }

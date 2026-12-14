@@ -197,6 +197,14 @@ private val GRADIENTS = listOf(
     listOf(Color(0.36f, 0.25f, 0.85f), Color(0.95f, 0.40f, 0.60f)), listOf(Color(0.05f, 0.45f, 0.85f), Color(0.20f, 0.85f, 0.75f)),
     listOf(Color(1f, 0.62f, 0.25f), Color(0.95f, 0.30f, 0.35f)), listOf(Color(0.10f, 0.12f, 0.20f), Color(0.25f, 0.30f, 0.45f)),
     listOf(Color(0.75f, 0.90f, 0.70f), Color(0.35f, 0.65f, 0.55f)))
+// 1.9.5: animated (same presets as iOS 2.10.6)
+private val ANIMATED = listOf(
+    "aurora" to listOf(Color(0.03f, 0.02f, 0.10f), Color(0.55f, 0.25f, 1f), Color(0.30f, 0.20f, 0.95f)),
+    "aurora" to listOf(Color(0.01f, 0.05f, 0.08f), Color(0.20f, 0.95f, 0.60f), Color(0.10f, 0.60f, 0.85f)),
+    "aurora" to listOf(Color(0.06f, 0.02f, 0.06f), Color(1f, 0.35f, 0.55f), Color(0.95f, 0.60f, 0.25f)),
+    "mesh" to listOf(Color(0.55f, 0.85f, 0.30f), Color(0.98f, 0.85f, 0.25f), Color(0.20f, 0.60f, 0.35f)),
+    "mesh" to listOf(Color(0.10f, 0.40f, 0.90f), Color(0.25f, 0.85f, 0.90f), Color(0.05f, 0.15f, 0.45f)),
+    "mesh" to listOf(Color(0.95f, 0.45f, 0.30f), Color(0.98f, 0.75f, 0.40f), Color(0.70f, 0.20f, 0.50f)))
 
 /** Draws a wallpaper; «none» = the app's normal chat background. */
 @Composable
@@ -211,6 +219,7 @@ fun WallpaperView(w: JsonObject?, modifier: Modifier = Modifier) {
         when (k) {
             "solid" -> Box(Modifier.fillMaxSize().background(cs.firstOrNull() ?: Color.LightGray))
             "gradient" -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(cs.ifEmpty { listOf(PM.chatTop, PM.chatBottom) }.let { if (it.size == 1) it + it else it })))
+            "aurora", "mesh" -> AnimatedWallpaper(k, cs)
             "photo" -> img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 ?: Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))))
             else -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))))
@@ -260,6 +269,11 @@ fun WallpaperPage(core: Core, chat: String?, back: () -> Unit) {
         item {
             IOSHeader(L.s(R.string.s0486))
             Swatch(GRADIENTS.map { wp("gradient", it) }, ::same) { core.setWallpaper(chat, it) }
+        }
+        item {
+            IOSHeader("متحركة")
+            Swatch(ANIMATED.map { (k, c) -> wp(k, c) }, ::same) { core.setWallpaper(chat, it) }
+            IOSFooter("تتحرك عند فتح المحادثة وعند ظهور لوحة المفاتيح أو اختفائها، ثم تهدأ وتتوقف. الحركة في أندرويد 13 فأحدث.")
         }
         item {
             IOSCard {

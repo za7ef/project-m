@@ -1,5 +1,7 @@
 // Copyright © 2026 za7ef
+import AVFoundation
 import CoreLocation
+import Photos
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -22,6 +24,9 @@ struct ChatView: View {
     // 2.7 WhatsApp-style hold-to-record: slide toward the trash to delete, slide up to lock
     @State private var dragX: CGFloat = 0          // ≤ 0: toward the leading end, where the trash is
     @State private var dragUp: CGFloat = 0
+    // 2.10.6: kept and prepared, so the press/release taps fire without the generator's spin-up delay
+    @State private var pressHaptic = UIImpactFeedbackGenerator(style: .medium)
+    @State private var releaseHaptic = UIImpactFeedbackGenerator(style: .light)
     @State private var lockedRecording = false
     @State private var trashing = false
     static let trashDistance: CGFloat = 120
@@ -42,8 +47,19 @@ struct ChatView: View {
     @State private var pinnedOnce = false     // 2.7 open-at-bottom
     @State private var scrollPos = ScrollPosition(edge: .bottom)
     @State private var settling = true
+    // 2.10.6 fix: once the reader touches the list, the opening auto-pin stops for good (it used to jump back down)
+    @State private var userScrolled = false
+    @State private var dragging = false
     @State private var atBottom = true
+    // 2.10.6: «N رسالة غير مقروءة» bar (fixed when the chat opens) and the scroll-to-bottom button's badge
+    @State private var firstUnreadID: String?
+    @State private var unreadAtOpen = 0
+    @State private var newWhileUp = 0
     @State private var editingPick: EditorItem?   // 2.7: a single picked photo/video opens the editor
+    // 2.10.6 (iMessage): picked photos/videos wait in the composer; tap = editor, ✕ = remove, send = all (album when 2+)
+    @State private var staged: [StagedMedia] = []
+    @State private var jelly = JellyScroll()   // 2.10.6: iMessage springy rows while scrolling (own observable, the chat body never re-renders per frame)
+    @State private var editingStaged: StagedMedia?
     // 2.8 in-chat search (from the contact info page)
     @State private var searching = false
     @State private var query = ""
@@ -65,7 +81,10 @@ struct ChatView: View {
 
     var body: some View {
         messageScroller
-            .safeAreaInset(edge: .bottom) { bottomBar }
+            .safeAreaInset(edge: .bottom) {
+                // 2.10.6: the scroll-to-bottom button floats just above the composer
+                bottomBar.overlay(alignment: .topTrailing) { scrollDownButton.offset(y: -52) }   // RTL: the left side, like WhatsApp in Arabic
+            }
             .overlay { ghostLayer }
             .navigationBarTitleDisplayMode(.inline)
             // the chat owns the bottom edge (input bar): hide the tab bar for chats opened from any tab
@@ -85,6 +104,16 @@ struct ChatView: View {
             .sheet(isPresented: $showGroupInfo) { if let gid { GroupInfoView(gid: gid).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
+            .fullScreenCover(item: $editingStaged) { st in
+                MediaEditor(media: st.media, sendTitle: String(localized: "تم"), onRetake: { editingStaged = nil }) { result, caption in
+                    editingStaged = nil
+                    if !caption.isEmpty { draft = caption }
+                    if let i = staged.firstIndex(where: { $0.id == st.id }) {
+                        Task { let n = await StagedMedia.make(result, id: st.id); if let i2 = staged.firstIndex(where: { $0.id == st.id }), let n { staged[i2] = n } }
+                        _ = i
+                    }
+                }
+            }
             .fullScreenCover(item: $editingPick) { item in
                 MediaEditor(media: item.media, sendTitle: String(localized: "إرسال"), onRetake: { editingPick = nil }) { result, caption in
                     editingPick = nil
@@ -99,7 +128,16 @@ struct ChatView: View {
             .background { ChatWallpaper(chat: peer).ignoresSafeArea() }
             .modifier(DeleteDialog(message: $deleting, chat: peer))
             .modifier(attachmentPickers)
-            .onAppear { model.open(peer: peer) }
+            .onAppear {
+                // 2.10.6: remember where the unread messages start before opening marks them read
+                let msgs = conversation.messages
+                let unread = msgs.filter { !$0.outgoing && $0.status == .received && $0.system != true && $0.call == nil }
+                if firstUnreadID == nil, let f = unread.first {
+                    firstUnreadID = f.id; unreadAtOpen = unread.count
+                }
+                model.open(peer: peer)
+            }
+
             .onDisappear {
                 if model.activePeer == peer { model.activePeer = nil; model.watchPresence(nil) }
             }
@@ -127,21 +165,40 @@ struct ChatView: View {
                           nearBottom: g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 120)
         } action: { _, m in
             atBottom = m.nearBottom
+            if atBottom && newWhileUp > 0 { newWhileUp = 0 }
             guard !conversation.messages.isEmpty, m.content > 0 else { return }
             // until settled (and later while the reader is at the bottom), any height change re-pins instantly:
             // LazyVStack estimates, images, map snapshots and voice bubbles all change heights after layout
-            if settling || atBottom || !pinnedOnce { jumpToBottom() }
-            if !pinnedOnce {
+            if !dragging && ((!userScrolled && (settling || !pinnedOnce)) || (atBottom && pinnedOnce)) { jumpToBottom() }
+            if !pinnedOnce && !userScrolled {
                 Task { @MainActor in
                     await Task.yield()
+                    if userScrolled { pinnedOnce = true; settling = false; return }
                     jumpToBottom()
+                    // 2.10.6: open at the first unread message (its bar at the top) instead of the very bottom
+                    if let id = firstUnreadID, unreadAtOpen > 0 {
+                        settling = false
+                        scrollPos.scrollTo(id: id, anchor: .top)
+                        pinnedOnce = true
+                        try? await Task.sleep(for: .milliseconds(150))
+                        if !userScrolled { scrollPos.scrollTo(id: id, anchor: .top) }   // again once the lazy rows have real heights
+                        return
+                    }
                     pinnedOnce = true
                     try? await Task.sleep(for: .milliseconds(1200))
                     settling = false
                 }
             }
         }
-        .task { await recorder.prewarm() }   // 2.8: mic permission + a prepared recorder before the first press
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
+            if !reduceMotion && pinnedOnce { jelly.push(new - old) }
+        }
+        .onScrollPhaseChange { _, phase in
+            // a finger on the list cancels every pending opening pin; only new messages at the bottom follow after this
+            dragging = phase == .interacting || phase == .tracking
+            if dragging { userScrolled = true; settling = false; if !pinnedOnce { pinnedOnce = true } }
+        }
+        .task { pressHaptic.prepare(); releaseHaptic.prepare(); await recorder.prewarm() }   // 2.8: mic permission + a prepared recorder before the first press
         .task {
             // empty chat: nothing to pin, just show it
             try? await Task.sleep(for: .milliseconds(400))
@@ -150,6 +207,7 @@ struct ChatView: View {
         .onChange(of: conversation.messages.count) { old, new in
             guard new > old, pinnedOnce else { return }
             let mine = conversation.messages.last?.outgoing ?? false
+            if !atBottom && !mine && !settling { newWhileUp += new - old }   // 2.10.6: badge on the scroll-down button
             if let g = ghost, conversation.messages.last?.id == g.id {
                 jumpToBottom()       // the ghost needs a still target: the list jumps, the ghost does the motion
                 return
@@ -161,9 +219,14 @@ struct ChatView: View {
                 // safety for every kind: nothing stays offset or scaled
                 Task { try? await Task.sleep(for: .milliseconds(900)); if flyingID == id { flyingID = nil } }
             }
-            if settling { jumpToBottom() }
+            if settling && !userScrolled { jumpToBottom() }
             else if atBottom || mine { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
         }
+        // 2.10.6: animated backgrounds get a push when the keyboard shows/hides (up on show), a soft one on open
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in BackgroundMotion.shared.kick(1, push: 0.10) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in BackgroundMotion.shared.kick(0.8, push: -0.07) }
+        .onAppear { BackgroundMotion.shared.kick(0.6) }
+        .onChange(of: conversation.messages.count) { o, n in if n > o { BackgroundMotion.shared.kick(0.35) } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
             // remember the keyboard height so the sticker panel opens at the same size
             if let r = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, r.height > 100 {
@@ -190,13 +253,14 @@ struct ChatView: View {
 
     var messageStack: some View {
         let messages = conversation.messages
-        let lastOutgoing = messages.lastIndex(where: { $0.outgoing })
+        let lastOutgoing = messages.lastIndex(where: { $0.outgoing && $0.call == nil })
         return LazyVStack(spacing: 4) {
             // only in a new/empty chat; gone once the first message is sent or received
             if messages.isEmpty { encryptionCapsule }
             if conversation.keyChanged && isDirect { KeyChangedCard(peer: peer) }
             ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
                 messageRow(i, m, messages: messages, lastOutgoing: lastOutgoing)
+                    .modifier(JellyRow(jelly: jelly))
             }
             if model.isTyping(peer) {
                 TypingBubble(chat: peer)
@@ -209,6 +273,20 @@ struct ChatView: View {
         .animation(.smooth(duration: 0.3), value: messages.count)
     }
 
+    /// 2.10.6: nil = not part of an album; [] = a later member (drawn by the first); [..] = the whole run (2+).
+    func albumRun(_ i: Int, _ messages: [ChatMessage]) -> [ChatMessage]? {
+        func key(_ m: ChatMessage) -> String? {
+            guard m.deleted != true, let a = m.attachment, a.kind == .image || a.kind == .video, let al = a.album else { return nil }
+            return al + (m.outgoing ? "o" : "i") + (m.sender ?? "")
+        }
+        guard let k = key(messages[i]) else { return nil }
+        if i > 0, key(messages[i - 1]) == k { return [] }
+        var run = [messages[i]]
+        var j = i + 1
+        while j < messages.count, key(messages[j]) == k { run.append(messages[j]); j += 1 }
+        return run.count > 1 ? run : nil
+    }
+
     @ViewBuilder
     func messageRow(_ i: Int, _ m: ChatMessage, messages: [ChatMessage], lastOutgoing: Int?) -> some View {
         // exactly ONE view per message: a LazyVStack row whose child count changes (date header, status line
@@ -216,12 +294,20 @@ struct ChatView: View {
         let prev: ChatMessage? = i > 0 && i - 1 < messages.count ? messages[i - 1] : nil
         let next: ChatMessage? = i + 1 < messages.count ? messages[i + 1] : nil
         let last = next == nil || next?.outgoing != m.outgoing || next?.sender != m.sender
-        let first = prev == nil || prev?.outgoing != m.outgoing || prev?.sender != m.sender || prev?.system == true
+        let first = prev == nil || prev?.outgoing != m.outgoing || prev?.sender != m.sender || prev?.system == true || prev?.call != nil
         VStack(spacing: 4) {
+            if m.id == firstUnreadID && unreadAtOpen > 0 {
+                UnreadBar(count: unreadAtOpen)
+            }
             if prev == nil || m.date.timeIntervalSince(prev?.date ?? m.date) > 3600 {
                 Text(m.date.formatted(date: .abbreviated, time: .shortened))
                     .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary).padding(.top, 10)
             }
+            if let run = albumRun(i, messages) {
+                // 2.10.6: photos sent together = one iMessage-style stack on the first row; the others are empty rows
+                if run.isEmpty { Color.clear.frame(height: 0) }
+                else { PhotoStackRow(items: run, peer: peer) }
+            } else {
             BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
                       highlight: searching ? query : "", current: searching && currentHit == m.id,
                       onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 },
@@ -231,6 +317,7 @@ struct ChatView: View {
                 .modifier(SendFlight(active: flyingID == m.id && !flyingText, fromY: fieldTop, text: flyingText) {
                     if flyingID == m.id { flyingID = nil }
                 })
+            }
             if m.outgoing && (i == lastOutgoing || listId != nil) && m.system != true {
                 StatusLine(message: m, peer: peer)
             }
@@ -269,7 +356,8 @@ struct ChatView: View {
                 var t = Transaction(); t.disablesAnimations = true
                 withTransaction(t) { if ghost?.id == id { ghost = nil } }
             }
-        } else if g.to != ghost?.to {
+        } else if let old = ghost?.to, abs(old.minX - r.minX) > 1 || abs(old.minY - r.minY) > 1 || abs(old.width - r.width) > 1 {
+            // 2.10.6: ignore sub-point layout jitter; each retarget restarted the spring and caused a visible hitch
             // later layout passes (keyboard, scroll pin) retarget inside the same flight without a second spring
             withAnimation(.spring(duration: 0.38, bounce: 0)) { ghost?.to = r }
         }
@@ -394,7 +482,7 @@ struct ChatView: View {
     var hits: [String] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
-        return conversation.messages.filter { $0.system != true && $0.deleted != true && $0.text.localizedCaseInsensitiveContains(q) }.map(\.id)
+        return conversation.messages.filter { $0.system != true && $0.call == nil && $0.deleted != true && $0.text.localizedCaseInsensitiveContains(q) }.map(\.id)
     }
     var currentHit: String? {
         let h = hits
@@ -462,7 +550,7 @@ struct ChatView: View {
 
     /// iMessage-style composer: "+" for attachments, then one glass field with send (or hold-to-record mic) inside its trailing end.
     var inputBar: some View {
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (staged.isEmpty || editing != nil)
         return HStack(alignment: .bottom, spacing: 8) {
             Menu {
                 Button("الصور والفيديو", systemImage: "photo.on.rectangle") { showPhotos = true }
@@ -487,11 +575,15 @@ struct ChatView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 // 2.7: the field always stays in the hierarchy (and keeps focus, so the keyboard stays up like WhatsApp);
                 // while recording it is only hidden and the strip is laid over it, inside the same bar
-                composerField
+                VStack(alignment: .leading, spacing: 4) {
+                    if !staged.isEmpty && editing == nil { stagedStrip }
+                    composerField
+                }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.layoutDirection, L10n.direction)   // Arabic text stays right-aligned inside the field
-                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
                     .padding(.leading, 22)          // room for the sticker button (physical left, the field's trailing end in Arabic)
+                    .padding(.trailing, 30)         // 2.10.6: room for the in-field mic / send
                     .overlay(alignment: .bottomLeading) {
                         if !recorder.recording && editing == nil {
                             Button {
@@ -505,7 +597,7 @@ struct ChatView: View {
                                 }
                             } label: {
                                 Image(systemName: showStickers ? "keyboard" : "face.smiling").font(.system(size: 20)).foregroundStyle(.secondary)
-                                    .frame(width: 36, height: 44).contentShape(.rect)
+                                    .frame(width: 32, height: 38).contentShape(.rect)
                             }
                             .buttonStyle(.plain)
                             .padding(.leading, 6)
@@ -518,105 +610,109 @@ struct ChatView: View {
                         if recorder.recording {
                             RecordingStrip(recorder: recorder, cancelling: cancelRecording, progress: min(1, -dragX / Self.trashDistance),
                                            locked: lockedRecording, trashing: trashing, onTrash: { trashRecording() })
-                                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+                                .padding(.trailing, 36)
+                                .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
                                 .transition(.opacity)
                         }
                     }
-                    .frame(minHeight: 44)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldFrame = $0; fieldTop = $0.minY }
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
-                // send / mic: its own round button outside the field, on the right (like WhatsApp in Arabic)
-                ZStack {
-                    // send (when there is text)
-                    Button { submit() } label: {
-                        Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill")
-                            .font(.system(size: 30))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Theme.accent)
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(empty ? 0 : 1).scaleEffect(empty ? 0.6 : 1)
-                    .disabled(empty)
-                    .accessibilityLabel("إرسال")
-                    // locked (hands-free) recording: the mic becomes «إرسال»
-                    if lockedRecording && recorder.recording {
-                        Button { lockedRecording = false; finishRecording() } label: {
-                            Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
-                                .symbolRenderingMode(.palette).foregroundStyle(.white, Theme.accent)
+                    .overlay(alignment: .bottomTrailing) {
+                        ZStack {
+                // 2.10.6 (iMessage iOS 26): mic and send live INSIDE the field at its trailing end; the mic morphs into the send circle
+                        // send (when there is text)
+                        Button { submit() } label: {
+                            Image(systemName: editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill")
+                                .font(.system(size: 29))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Theme.accent)
                         }
                         .buttonStyle(.plain)
-                        .transition(.scale.combined(with: .opacity))
-                        .accessibilityLabel("إرسال الرسالة الصوتية")
-                    }
-                    // hold to record (when empty)
-                    Image(systemName: recorder.recording ? "mic.circle.fill" : "mic")
-                        .font(.system(size: recorder.recording ? 30 : 20, weight: .medium))
-                        .foregroundStyle(recorder.recording ? (cancelRecording ? Color.secondary : Color.red) : Color.secondary)
-                        .frame(width: 34, height: 34)
-                        .contentShape(.rect)
-                        .scaleEffect(holding ? 1.25 : 1)
-                        .offset(x: lockedRecording ? 0 : dragX, y: lockedRecording ? 0 : max(dragUp, -Self.lockDistance))
-                        .opacity(empty && !lockedRecording && !trashing ? 1 : 0).scaleEffect(empty ? 1 : 0.6)
-                        .allowsHitTesting(empty && model.call == nil && !lockedRecording)
-                        .overlay(alignment: .bottom) {
-                            // slide-up-to-lock hint above the finger
-                            if recorder.recording && !lockedRecording && !cancelRecording {
-                                // tall glass pill rising above the mic: open lock on top, chevron.up below
-                                VStack(spacing: 16) {
-                                    Image(systemName: dragUp < -Self.lockDistance * 0.6 ? "lock.fill" : "lock.open")
-                                        .font(.system(size: 22, weight: .regular))
-                                    LockHintArrow()
-                                }
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 16).padding(.bottom, 52)
-                                .frame(width: 52)
-                                .glassEffect(.regular, in: .capsule)
-                                .offset(y: -44 + max(dragUp, -Self.lockDistance) * 0.4)
-                                .allowsHitTesting(false)
+                        .opacity(empty ? 0 : 1).scaleEffect(empty ? 0.6 : 1)
+                        .disabled(empty)
+                        .accessibilityLabel("إرسال")
+                        // locked (hands-free) recording: the mic becomes «إرسال»
+                        if lockedRecording && recorder.recording {
+                            Button { lockedRecording = false; finishRecording() } label: {
+                                Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
+                                    .symbolRenderingMode(.palette).foregroundStyle(.white, Theme.accent)
                             }
+                            .buttonStyle(.plain)
+                            .transition(.scale.combined(with: .opacity))
+                            .accessibilityLabel("إرسال الرسالة الصوتية")
                         }
-                        .gesture(DragGesture(minimumDistance: 0)
-                            .onChanged { v in
-                                // 2.8: touch-down → haptic + recording UI (and the lock pill) in this same frame;
-                                // the audio session and record() come up off the main thread
-                                if pressStart == nil {
-                                    pressStart = Date()
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    if !recorder.startNow() { pressStart = nil; model.lastError = String(localized: "اسمح للتطبيق باستخدام المايكروفون من الإعدادات.") }
-                                }
-                                guard !lockedRecording, recorder.recording else { return }
-                                // offsets and translations share the layout direction, so "negative" is toward the trash in LTR and RTL
-                                let x = min(0, max(-Self.trashDistance * 1.3, v.translation.width))
-                                let up = min(0, v.translation.height)
-                                // whichever way the finger goes first wins: sideways to delete, up to lock
-                                if abs(up) > abs(x) { dragUp = up; dragX = 0 } else { dragX = x; dragUp = 0 }
-                                let over = -dragX >= Self.trashDistance
-                                if over != cancelRecording { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
-                                cancelRecording = over
-                                if -dragUp >= Self.lockDistance, recorder.recording {
-                                    lockedRecording = true
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                    withAnimation(.smooth) { dragX = 0; dragUp = 0 }
+                        // hold to record (when empty)
+                        Image(systemName: recorder.recording ? "mic.circle.fill" : "mic")   // idle: the app's own mic glyph, bare and subtle, no circle
+                            .font(.system(size: recorder.recording ? 30 : 19, weight: .medium))
+                            .foregroundStyle(recorder.recording ? (cancelRecording ? Color.secondary : Color.red) : Color.secondary.opacity(0.75))
+                            .frame(width: 34, height: 34)
+                            .contentShape(.rect)
+                            .scaleEffect(holding ? 1.25 : 1)
+                            .offset(x: lockedRecording ? 0 : dragX, y: lockedRecording ? 0 : max(dragUp, -Self.lockDistance))
+                            .opacity(empty && !lockedRecording && !trashing ? 1 : 0).scaleEffect(empty ? 1 : 0.6)
+                            .allowsHitTesting(empty && model.call == nil && !lockedRecording)
+                            .overlay(alignment: .bottom) {
+                                // slide-up-to-lock hint above the finger
+                                if recorder.recording && !lockedRecording && !cancelRecording {
+                                    // tall glass pill rising above the mic: open lock on top, chevron.up below
+                                    VStack(spacing: 16) {
+                                        Image(systemName: dragUp < -Self.lockDistance * 0.6 ? "lock.fill" : "lock.open")
+                                            .font(.system(size: 22, weight: .regular))
+                                        LockHintArrow()
+                                    }
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 16).padding(.bottom, 52)
+                                    .frame(width: 52)
+                                    .glassEffect(.regular, in: .capsule)
+                                    .offset(y: -44 + max(dragUp, -Self.lockDistance) * 0.4)
+                                    .allowsHitTesting(false)
                                 }
                             }
-                            .onEnded { _ in
-                                let quick = pressStart.map { Date().timeIntervalSince($0) < 0.25 } ?? false
-                                pressStart = nil
-                                guard recorder.recording else { resetDrag(); return }
-                                if lockedRecording { return }                     // hands-free: keeps recording
-                                if quick && !cancelRecording {
-                                    // single tap = hands-free recording (locked bar: bin · pause · send)
-                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                    withAnimation(.smooth(duration: 0.2)) { lockedRecording = true; dragX = 0; dragUp = 0 }
-                                    return
+                            .gesture(DragGesture(minimumDistance: 0)
+                                .onChanged { v in
+                                    // 2.8: touch-down → haptic + recording UI (and the lock pill) in this same frame;
+                                    // the audio session and record() come up off the main thread
+                                    if pressStart == nil {
+                                        pressStart = Date()
+                                        pressHaptic.impactOccurred()   // 2.10.6: prepared generator, no first-use delay
+                                        releaseHaptic.prepare()
+                                        if !recorder.startNow() { pressStart = nil; model.lastError = String(localized: "اسمح للتطبيق باستخدام المايكروفون من الإعدادات.") }
+                                    }
+                                    guard !lockedRecording, recorder.recording else { return }
+                                    // offsets and translations share the layout direction, so "negative" is toward the trash in LTR and RTL
+                                    let x = min(0, max(-Self.trashDistance * 1.3, v.translation.width))
+                                    let up = min(0, v.translation.height)
+                                    // whichever way the finger goes first wins: sideways to delete, up to lock
+                                    if abs(up) > abs(x) { dragUp = up; dragX = 0 } else { dragX = x; dragUp = 0 }
+                                    let over = -dragX >= Self.trashDistance
+                                    if over != cancelRecording { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+                                    cancelRecording = over
+                                    if -dragUp >= Self.lockDistance, recorder.recording {
+                                        lockedRecording = true
+                                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                        withAnimation(.smooth) { dragX = 0; dragUp = 0 }
+                                    }
                                 }
-                                if cancelRecording { trashRecording() } else { finishRecording(); resetDrag() }
-                            })
-                        .accessibilityLabel("اضغط للتسجيل، أو اضغط مطولًا للتسجيل أثناء الضغط")
-                }
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .animation(.smooth(duration: 0.2), value: empty)
+                                .onEnded { _ in
+                                    let quick = pressStart.map { Date().timeIntervalSince($0) < 0.25 } ?? false
+                                    pressStart = nil
+                                    guard recorder.recording else { resetDrag(); return }
+                                    if lockedRecording { return }                     // hands-free: keeps recording
+                                    if quick && !cancelRecording {
+                                        // single tap = hands-free recording (locked bar: bin · pause · send)
+                                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                        withAnimation(.smooth(duration: 0.2)) { lockedRecording = true; dragX = 0; dragUp = 0 }
+                                        return
+                                    }
+                                    if cancelRecording { trashRecording() } else { finishRecording(); resetDrag() }
+                                })
+                            .accessibilityLabel("اضغط للتسجيل، أو اضغط مطولًا للتسجيل أثناء الضغط")
+                    }
+                    .frame(width: 34, height: 34)
+                    .animation(.smooth(duration: 0.2), value: empty)
+                        .padding(.trailing, 3).padding(.bottom, 2)
+                    }
+                    .frame(minHeight: 38)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldFrame = $0; fieldTop = $0.minY }
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 19))
             }
             .frame(maxWidth: .infinity)
         }
@@ -665,6 +761,7 @@ struct ChatView: View {
     }
 
     func submit() {
+        if editing == nil && !staged.isEmpty { sendStaged(); return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let link = linkPreview.flatMap { $0.url == previewURL ? $0 : nil }
@@ -700,7 +797,7 @@ struct ChatView: View {
         withAnimation(.spring(duration: 0.35)) { trashing = true }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(650))   // let the mic-into-bin animation play
-            _ = recorder.stop(cancel: true)
+            _ = await recorder.finish(cancel: true)
             trashing = false; cancelRecording = false; lockedRecording = false
             resetDrag()
         }
@@ -711,16 +808,17 @@ struct ChatView: View {
         cancelRecording = false
         lockedRecording = false
         guard recorder.recording else { return }
-        guard case let (url, meta)? = recorder.stop(cancel: cancel) else { return }
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
-            try? FileManager.default.removeItem(at: url)
-            model.lastError = String(localized: "تعذّر حفظ الرسالة الصوتية.")
-            return
-        }
-        try? FileManager.default.removeItem(at: url)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // 2.10.6: haptic and UI first; stopping, file read and send happen off the touch path
+        if !cancel { releaseHaptic.impactOccurred() }
         let chat = peer
-        Task { await model.sendAttachment(data, meta, to: chat) }
+        Task {
+            guard let res = await recorder.finish(cancel: cancel) else { return }
+            guard let data = res.data, !data.isEmpty else {
+                model.lastError = String(localized: "تعذّر حفظ الرسالة الصوتية.")
+                return
+            }
+            await model.sendAttachment(data, res.meta, to: chat)
+        }
     }
 
     /// Takes the typed text as the caption, like iMessage.
@@ -732,43 +830,60 @@ struct ChatView: View {
 
     func sendPicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
-        // 2.7: one item → the editor first; several → sent as they are
-        if items.count == 1, let item = items.first {
-            preparing = true
-            Task {
-                defer { preparing = false; pickedItems = [] }
-                // 2.8: a GIF goes byte-for-byte (the editor would flatten it to a still JPEG)
-                if item.supportedContentTypes.contains(where: { $0.conforms(to: .gif) }),
-                   let d = try? await item.loadTransferable(type: Data.self), GifTools.isGif(d) {
-                    await model.sendGif(d, ref: nil, to: peer)
-                    return
-                }
-                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                    if let m = try? await item.loadTransferable(type: PickedMovie.self) { editingPick = EditorItem(media: .video(m.url)) }
-                } else if let d = try? await item.loadTransferable(type: Data.self) {
-                    editingPick = EditorItem(media: .photo(d))
-                }
-            }
-            return
-        }
-        let original = sendOriginal
-        var caption = takeCaption()
+        // 2.10.6 (iMessage): picked photos/videos go into the composer as thumbnails, not straight to the editor;
+        // GIFs still go byte-for-byte right away (the editor would flatten them)
         preparing = true
         Task {
             defer { preparing = false; pickedItems = [] }
             for item in items {
+                if item.supportedContentTypes.contains(where: { $0.conforms(to: .gif) }),
+                   let d = try? await item.loadTransferable(type: Data.self), GifTools.isGif(d) {
+                    await model.sendGif(d, ref: nil, to: peer); continue
+                }
+                var media: CapturedMedia?
+                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                    if let m = try? await item.loadTransferable(type: PickedMovie.self) { media = .video(m.url) }
+                } else if let d = try? await item.loadTransferable(type: Data.self) { media = .photo(d) }
+                // 2.10.6: a Live Photo keeps its paired video (sent as a second encrypted blob)
+                var live: URL?
+                if case .photo = media, item.supportedContentTypes.contains(where: { $0.conforms(to: .livePhoto) }),
+                   let lp = try? await item.loadTransferable(type: PHLivePhoto.self) {
+                    live = await LivePhotoTools.pairedVideo(lp)
+                }
+                if let media, var s = await StagedMedia.make(media) {
+                    s.liveVideo = live
+                    withAnimation(.spring(duration: 0.3)) { staged.append(s) }
+                } else { model.lastError = String(localized: "تعذّر تجهيز أحد الملفات.") }
+            }
+            focused = true
+        }
+    }
+
+    func sendStaged() {
+        let items = staged
+        withAnimation(.spring(duration: 0.3)) { staged = [] }
+        let original = sendOriginal
+        var caption = takeCaption()
+        let album: String? = items.count > 1 ? UUID().uuidString : nil
+        preparing = true
+        Task {
+            defer { preparing = false }
+            for it in items {
                 do {
-                    if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }),
-                       let movie = try await item.loadTransferable(type: PickedMovie.self) {
-                        let (url, meta) = try await MediaPrep.video(movie.url, original: original)
+                    switch it.media {
+                    case .video(let src):
+                        var (url, meta) = try await MediaPrep.video(src, original: original)
+                        meta.album = album
                         let data = try Data(contentsOf: url, options: .mappedIfSafe)
                         await model.sendAttachment(data, meta, caption: caption, to: peer)
-                        try? FileManager.default.removeItem(at: movie.url)
-                        if url != movie.url { try? FileManager.default.removeItem(at: url) }
-                    } else if let d = try await item.loadTransferable(type: Data.self) {
-                        if GifTools.isGif(d) { await model.sendGif(d, ref: nil, to: peer); continue }
-                        let (data, meta) = try MediaPrep.image(d, original: original)
-                        await model.sendAttachment(data, meta, caption: caption, to: peer)
+                        try? FileManager.default.removeItem(at: src)
+                        if url != src { try? FileManager.default.removeItem(at: url) }
+                    case .photo(let d):
+                        var (data, meta) = try MediaPrep.image(d, original: original)
+                        meta.album = album
+                        let live = it.liveVideo.flatMap { try? Data(contentsOf: $0) }
+                        await model.sendAttachment(data, meta, caption: caption, liveVideo: live, to: peer)
+                        if let u = it.liveVideo { try? FileManager.default.removeItem(at: u) }
                     }
                     caption = ""   // caption goes on the first item only
                 } catch {
@@ -776,6 +891,43 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    /// Thumbnails above the text field, inside the same glass box (horizontal scroll); ✕ removes, tap edits.
+    var stagedStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(staged) { s in
+                    ZStack(alignment: .topTrailing) {
+                        Button { editingStaged = s } label: {
+                            ZStack {
+                                if let t = s.thumb { Image(uiImage: t).resizable().scaledToFill() } else { Rectangle().fill(.quaternary) }
+                                if s.isVideo {
+                                    Image(systemName: "play.fill").font(.system(size: 12)).foregroundStyle(.white)
+                                        .frame(width: 28, height: 28).background(.black.opacity(0.45), in: Circle())
+                                }
+                            }
+                            .frame(width: 88, height: 110)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(s.isVideo ? String(localized: "تعديل الفيديو") : String(localized: "تعديل الصورة"))
+                        Button {
+                            withAnimation(.spring(duration: 0.3)) { staged.removeAll { $0.id == s.id } }
+                        } label: {
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 22, height: 22).background(.black.opacity(0.6), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(5)
+                        .accessibilityLabel(String(localized: "إزالة"))
+                    }
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .padding(.top, 2)
+        }
+        .frame(height: 112)
     }
 
     func sendCamera(_ image: UIImage?, _ movie: URL?) {
@@ -925,31 +1077,38 @@ struct BubbleShape: Shape {
         let w = Self.tailWidth
         let body = tailOnRight ? CGRect(x: rect.minX, y: rect.minY, width: rect.width - w, height: rect.height)
                                : CGRect(x: rect.minX + w, y: rect.minY, width: rect.width - w, height: rect.height)
-        let r = min(18, body.height / 2, body.width / 2)
+        // 2.10.6: iMessage-soft corners (continuous / squircle-like: the curve starts further out and eases in,
+        // no visible joint), and the iMessage tail that grows out of the side and melts into the bottom edge
+        let s = min(18 * 1.28, body.height / 2, body.width / 2)   // where each corner curve starts
+        let c = s * 0.2                                           // control points close to the corner = soft, not circular
         var p = Path()
-        // draw for a right-side tail, then mirror the points for the left side
         let minX = tailOnRight ? body.minX : rect.maxX - body.maxX + rect.minX
         let maxX = minX + body.width
         let minY = body.minY, maxY = body.maxY
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { tailOnRight ? CGPoint(x: x, y: y) : CGPoint(x: rect.minX + rect.maxX - x, y: y) }
-
-        p.move(to: pt(minX + r, minY))
-        p.addLine(to: pt(maxX - r, minY))
-        p.addQuadCurve(to: pt(maxX, minY + r), control: pt(maxX, minY))
-        if tail {
-            p.addLine(to: pt(maxX, maxY - 12))
-            // sweep out to the tip on the outer edge, then back along the bottom
-            p.addCurve(to: pt(maxX + w, maxY), control1: pt(maxX, maxY - 4), control2: pt(maxX + w * 0.5, maxY - 0.5))
-            p.addCurve(to: pt(maxX - 10, maxY - 3), control1: pt(maxX + w * 0.2 - 4, maxY + 0.5), control2: pt(maxX - 5, maxY - 1))
-            p.addQuadCurve(to: pt(maxX - r - 4, maxY), control: pt(maxX - 14, maxY))
-        } else {
-            p.addLine(to: pt(maxX, maxY - r))
-            p.addQuadCurve(to: pt(maxX - r, maxY), control: pt(maxX, maxY))
+        func corner(_ from: CGPoint, _ k: CGPoint, _ to: CGPoint) {
+            // from/to are `s` away from the corner k; controls sit `c` away from it on each edge
+            let c1 = CGPoint(x: k.x + (from.x - k.x) * c / s, y: k.y + (from.y - k.y) * c / s)
+            let c2 = CGPoint(x: k.x + (to.x - k.x) * c / s, y: k.y + (to.y - k.y) * c / s)
+            p.addCurve(to: pt(to.x, to.y), control1: pt(c1.x, c1.y), control2: pt(c2.x, c2.y))
         }
-        p.addLine(to: pt(minX + r, maxY))
-        p.addQuadCurve(to: pt(minX, maxY - r), control: pt(minX, maxY))
-        p.addLine(to: pt(minX, minY + r))
-        p.addQuadCurve(to: pt(minX + r, minY), control: pt(minX, minY))
+
+        p.move(to: pt(minX + s, minY))
+        p.addLine(to: pt(maxX - s, minY))
+        corner(CGPoint(x: maxX - s, y: minY), CGPoint(x: maxX, y: minY), CGPoint(x: maxX, y: minY + s))
+        if tail && body.height >= 28 {
+            p.addLine(to: pt(maxX, maxY - 11))
+            p.addCurve(to: pt(maxX + w, maxY), control1: pt(maxX, maxY - 1), control2: pt(maxX + w, maxY))
+            p.addCurve(to: pt(maxX - 7, maxY - 4), control1: pt(maxX + w - 4, maxY + 0.5), control2: pt(maxX - 3.5, maxY - 1))
+            p.addCurve(to: pt(maxX - 16, maxY), control1: pt(maxX - 11, maxY), control2: pt(maxX - 16, maxY))
+        } else {
+            p.addLine(to: pt(maxX, maxY - s))
+            corner(CGPoint(x: maxX, y: maxY - s), CGPoint(x: maxX, y: maxY), CGPoint(x: maxX - s, y: maxY))
+        }
+        p.addLine(to: pt(minX + s, maxY))
+        corner(CGPoint(x: minX + s, y: maxY), CGPoint(x: minX, y: maxY), CGPoint(x: minX, y: maxY - s))
+        p.addLine(to: pt(minX, minY + s))
+        corner(CGPoint(x: minX, y: minY + s), CGPoint(x: minX, y: minY), CGPoint(x: minX + s, y: minY))
         p.closeSubpath()
         return p
     }
@@ -966,7 +1125,11 @@ struct BubbleRow: View {
     var onEdit: (ChatMessage) -> Void = { _ in }
     var onDelete: (ChatMessage) -> Void = { _ in }
     var onBubbleFrame: ((CGRect) -> Void)? = nil       // 2.8 send ghost target
-    @State private var bubbleFrame: CGRect = .zero     // 2.8.1 long-press menu
+    /// 2.10.6: the bubble's frame for the long-press menu, kept in a plain box (not @State): writing it on every
+    /// scroll frame used to re-render every visible row each frame (attributed text, mentions, links), which made
+    /// sending and scrolling stutter. It is only read when the menu opens.
+    @State private var frameBox = BubbleFrameBox()
+    var bubbleFrame: CGRect { frameBox.rect }
     @State private var showMenu = false
     @State private var showInfo = false
     @State private var showSafetyNote = false   // 2.8.4
@@ -980,17 +1143,43 @@ struct BubbleRow: View {
     }
     var textColor: Color {
         if message.outgoing { return model.sentRGBA(peer).textColor }
-        return model.receivedRGBA(peer)?.textColor ?? .primary
+        return model.receivedRGBA(peer)?.textColor ?? (glassIncoming ? .white : .primary)
+    }
+    /// 2.10.6: incoming bubbles are iMessage glass (blurred, ~45 % dark-gray tint) unless a custom color is set.
+    var glassIncoming: Bool { !message.outgoing && model.receivedRGBA(peer) == nil && model.settings.receivedColor == nil }
+
+    /// 2.10.6: the preview shown in the bubble, if any (never in a restricted chat).
+    var shownLink: LinkPreview? {
+        guard let lp = message.link, model.chats[peer]?.restricted != true else { return nil }
+        return lp
+    }
+
+    /// 2.10.6: like WhatsApp, the previewed URL is hidden from the text when its card is shown
+    /// (copy and forward still use the full message text).
+    var displayText: String {
+        guard let lp = shownLink, let r = message.text.range(of: lp.url) else { return message.text }
+        var t = message.text; t.removeSubrange(r)
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 2.10.6: links are blue and underlined — light blue on dark bubbles (white text), deep blue on light ones.
+    var linkColor: Color {
+        let lightText: Bool
+        if message.outgoing { lightText = model.sentRGBA(peer).textColor == .white }
+        else if let c = model.receivedRGBA(peer) { lightText = c.textColor == .white }
+        else { lightText = scheme == .dark }
+        return lightText ? Color(red: 0x8F / 255, green: 0xD3 / 255, blue: 1) : Color(red: 0x0A / 255, green: 0x5F / 255, blue: 0xD0 / 255)
     }
 
     /// Search matches get a yellow mark; the current one stronger.
     var bodyText: AttributedString {
-        var a = MentionText.render(message.text, members: model.mentionables(peer), me: model.me, color: textColor)
+        let shown = displayText
+        var a = MentionText.render(shown, members: model.mentionables(peer), me: model.me, color: textColor)
         // 2.10.4: tappable links (the system opens the app that handles them, or Safari)
         var at = a.startIndex
-        for u in LinkPreview.urls(in: message.text) {
+        for u in LinkPreview.urls(in: shown) {
             guard let url = URL(string: u), let r = a[at...].range(of: u) else { continue }
-            a[r].link = url; a[r].foregroundColor = textColor
+            a[r].link = url; a[r].foregroundColor = linkColor; a[r].underlineStyle = .single
             at = r.upperBound
         }
         let q = highlight.trimmingCharacters(in: .whitespaces)
@@ -1009,6 +1198,13 @@ struct BubbleRow: View {
     /// layout direction (the scroller can run LTR, which put the tail and the media inset on opposite sides).
     var tailOnRight: Bool { !message.outgoing }
     var isSticker: Bool { message.attachment?.kind == .sticker && message.deleted != true }
+    /// 2.10.6 WhatsApp style: photos/videos and link previews fill the bubble edge to edge (the bubble shape clips them).
+    var isFlushMedia: Bool {
+        guard message.deleted != true, message.game == nil, message.statusRef == nil else { return false }
+        if let k = message.attachment?.kind { return k == .image || k == .video }
+        return shownLink != nil
+    }
+    var timeText: String { message.date.formatted(date: .omitted, time: .shortened) }
 
     @ViewBuilder var content: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -1029,16 +1225,26 @@ struct BubbleRow: View {
                 GameCard(session: g, chat: peer, color: textColor)
             } else if message.attachment != nil {
                 // uniform 3 pt border around photos, videos and maps (the tail has its own extra inset)
-                AttachmentContent(message: message, peer: peer).padding(isSticker ? 0 : 3)
+                AttachmentContent(message: message, peer: peer, flush: isFlushMedia).padding(isSticker || isFlushMedia ? 0 : 3)
             } else {
                 // 2.10.4: the sender's link preview (never shown in a restricted chat)
-                if let lp = message.link, model.chats[peer]?.restricted != true {
-                    LinkPreviewCard(preview: lp, color: textColor).padding(.horizontal, 6).padding(.top, showSender ? 2 : 6)
+                let shown = displayText
+                if let lp = shownLink {
+                    // 2.10.6: the preview sits flush at the top of the bubble, like WhatsApp
+                    LinkPreviewCard(preview: lp, color: textColor, flush: true).padding(.top, showSender ? 2 : 0)
                 }
-                Text(bodyText)
-                    .font(Theme.plex("Regular", model.settings.textSize))
-                    .foregroundStyle(textColor)
-                    .padding(.horizontal, 14).padding(.top, showSender ? 0 : 9).padding(.bottom, message.edited == true ? 2 : 9)
+                if !shown.isEmpty {
+                    Text(bodyText)
+                        .font(Theme.plex("Regular", model.settings.textSize))
+                        .foregroundStyle(textColor)
+                        .padding(.horizontal, 14).padding(.top, shownLink != nil ? 7 : (showSender ? 0 : 9))
+                        .padding(.bottom, shownLink != nil ? 0 : (message.edited == true ? 2 : 9))
+                }
+                if shownLink != nil {
+                    Text(timeText).font(Theme.plex("Regular", 11)).foregroundStyle(textColor.opacity(0.65))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 6)
+                }
             }
             if (message.edited == true || message.starred == true) && message.deleted != true {
                 HStack(spacing: 4) {
@@ -1052,7 +1258,9 @@ struct BubbleRow: View {
     }
 
     var body: some View {
-        if message.system == true {
+        if let r = message.call {
+            CallLogBubble(record: r, peer: peer)
+        } else if message.system == true {
             (message.keyNote == true ? Text(Image(systemName: "lock.rotation")) + Text(" " + message.text) : Text(message.text))
                 .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 5)
@@ -1073,11 +1281,19 @@ struct BubbleRow: View {
     var styledBubble: some View {
         content
             .environment(\.layoutDirection, L10n.direction)
-            .padding(tailOnRight ? .trailing : .leading, isSticker ? 0 : BubbleShape.tailWidth)
+            .padding(tailOnRight ? .trailing : .leading, isSticker || isFlushMedia ? 0 : BubbleShape.tailWidth)
             .background {
                 if !isSticker {
-                    BubbleShape(tail: tail, tailOnRight: tailOnRight)
-                        .fill(message.outgoing ? AnyShapeStyle(fill.gradient) : AnyShapeStyle(fill))
+                    if glassIncoming {
+                        // iOS 26 iMessage: the wallpaper shows through, blurred, under a soft gray tint
+                        ZStack {
+                            BubbleShape(tail: tail, tailOnRight: tailOnRight).fill(.ultraThinMaterial)
+                            BubbleShape(tail: tail, tailOnRight: tailOnRight).fill(Color(white: 0.32).opacity(0.5))
+                        }
+                    } else {
+                        BubbleShape(tail: tail, tailOnRight: tailOnRight)
+                            .fill(message.outgoing ? AnyShapeStyle(fill.gradient.opacity(0.92)) : AnyShapeStyle(fill))
+                    }
                 }
             }
             // nothing inside (map snapshots, photos) can ever draw past the bubble's outline
@@ -1091,7 +1307,7 @@ struct BubbleRow: View {
             if !message.outgoing { Spacer(minLength: 60) }
             styledBubble
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
-                    bubbleFrame = f
+                    frameBox.rect = f
                     onBubbleFrame?(f)
                 }
                 .overlay {
@@ -1306,9 +1522,11 @@ struct SendFlight: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rowY: CGFloat = 0
     @State private var landed = false
+    @State private var yBox = BubbleFrameBox()
 
     func fly() {
         landed = false
+        rowY = yBox.rect.origin.y
         Task { @MainActor in
             await Task.yield()          // one frame at the composer, then fly
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.18)) { landed = true }
@@ -1321,7 +1539,11 @@ struct SendFlight: ViewModifier {
         let flying = active && !landed
         let dy = flying && !reduceMotion && fromY > 0 && rowY > 0 ? max(0, fromY - rowY) : 0
         content
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { rowY = $0 }
+            // 2.10.6: only while this row flies (every row wrote this on every scroll frame = whole-list re-renders)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
+                yBox.rect.origin.y = y                            // always tracked, never invalidates
+                if active && !landed && y != rowY { rowY = y }    // state only while flying
+            }
             .offset(y: dy)
             .scaleEffect(x: flying && !reduceMotion ? (text ? 1.04 : 0.6) : 1,
                          y: flying && !reduceMotion ? (text ? 0.9 : 0.6) : 1,
@@ -1378,5 +1600,354 @@ struct SendGhostView: View {
             }
             .environment(\.layoutDirection, .leftToRight)
             .clipped()
+    }
+}
+
+/// 2.10.6: a non-observed holder, so frame writes never invalidate the row.
+final class BubbleFrameBox { var rect: CGRect = .zero }
+
+// MARK: 2.10.6 call bubbles, unread bar, scroll-to-bottom
+
+extension ChatView {
+    @ViewBuilder var scrollDownButton: some View {
+        if pinnedOnce && !atBottom && !searching {
+            Button {
+                newWhileUp = 0
+                withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) }
+            } label: {
+                Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .overlay(alignment: .top) {
+                        if newWhileUp > 0 {
+                            Text(newWhileUp > 99 ? "99+" : "\(newWhileUp)")
+                                .font(Theme.plex("SemiBold", 11)).foregroundStyle(.white)
+                                .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                                .background(Theme.accent, in: Capsule())
+                                .offset(y: -9)
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "الانتقال إلى آخر رسالة"))
+            .padding(.horizontal, 12)
+            .transition(.scale.combined(with: .opacity))
+        }
+    }
+}
+
+/// «N رسالة غير مقروءة» above the first unread message, like WhatsApp.
+struct UnreadBar: View {
+    let count: Int
+    var body: some View {
+        Text(count == 1 ? String(localized: "رسالة واحدة غير مقروءة") : String(localized: "\(count) رسالة غير مقروءة"))
+            .font(Theme.plex("Medium", 12)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(.ultraThinMaterial)
+            .padding(.vertical, 6)
+    }
+}
+
+/// A call in the chat: icon, «مكالمة صوتية/فيديو», the outcome or duration, the time. Tap = call back, same type.
+struct CallLogBubble: View {
+    let record: CallRecord
+    let peer: String
+    @Environment(AppModel.self) private var model
+
+    /// Red like WhatsApp: a call to us that wasn't picked up, or any call that failed to connect.
+    var missed: Bool { record.outcome == .failed || (!record.outgoing && record.outcome != .completed) }
+
+    var subtitle: String {
+        switch record.outcome {
+        case .completed:
+            let s = Int(record.duration.rounded())
+            return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+        case .failed: return String(localized: "فشل الاتصال")
+        case .busy where record.outgoing: return String(localized: "مشغول")
+        default: return record.outgoing ? String(localized: "لم يتم الرد عليها") : String(localized: "لم يتم الرد")
+        }
+    }
+
+    var body: some View {
+        HStack {
+            if !record.outgoing { Spacer(minLength: 60) }
+            Button {
+                model.startCall(to: peer, video: record.video)
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: record.video ? "video.fill" : "phone.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(missed ? Color.red : Theme.accent)
+                            .frame(width: 34, height: 34)
+                            .background((missed ? Color.red : Theme.accent).opacity(0.15), in: Circle())
+                        Image(systemName: record.outgoing ? "arrow.up.right" : "arrow.down.left")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(missed ? Color.red : Color.green)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(record.video ? String(localized: "مكالمة فيديو") : String(localized: "مكالمة صوتية"))
+                            .font(Theme.plex("SemiBold", 14)).foregroundStyle(.primary)
+                        Text(subtitle).font(Theme.plex("Regular", 12)).foregroundStyle(missed ? Color.red : Color.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    Text(record.date.formatted(date: .omitted, time: .shortened))
+                        .font(Theme.plex("Regular", 11)).foregroundStyle(.secondary)
+                }
+                .environment(\.layoutDirection, L10n.direction)
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .frame(width: 240)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.call != nil)
+            .accessibilityHint(String(localized: "اضغط لمعاودة الاتصال"))
+            if record.outgoing { Spacer(minLength: 60) }
+        }
+        .environment(\.layoutDirection, .leftToRight)   // physical side like the bubbles: sent left, received right
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+    }
+}
+
+// MARK: 2.10.6 iMessage-style photo stack
+
+struct PhotoStackRow: View {
+    let items: [ChatMessage]
+    let peer: String
+    @Environment(AppModel.self) private var model
+    @State private var top = 0               // 4+: which photo is on top
+    @State private var drag: CGFloat = 0
+    @State private var gallery: Int?
+
+    var outgoing: Bool { items.first?.outgoing ?? false }
+    var n: Int { items.count }
+    var caption: String { items.first(where: { !$0.text.isEmpty })?.text ?? "" }
+
+    func image(_ m: ChatMessage) -> UIImage? {
+        if m.attachment?.kind == .image, let u = model.localURL(m.attachment), let i = UIImage(contentsOfFile: u.path) { return i }
+        return m.attachment?.thumb.flatMap(UIImage.init(data:))
+    }
+
+    func card(_ m: ChatMessage, w: CGFloat, h: CGFloat) -> some View {
+        ZStack {
+            if let img = image(m) { Image(uiImage: img).resizable().scaledToFill().tiltParallax() } else { Rectangle().fill(.quaternary) }
+            if let lu = model.liveURL(m.attachment) { LiveMotionOverlay(id: m.id, url: lu) }
+            if m.attachment?.kind == .video {
+                Image(systemName: "play.fill").font(.system(size: 16)).foregroundStyle(.white)
+                    .frame(width: 38, height: 38).background(.black.opacity(0.4), in: Circle())
+            }
+        }
+        .frame(width: w, height: h)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.9), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+        .task { if model.localURL(m.attachment) == nil { await model.downloadAttachment(cid: m.id, peer: peer) } }
+    }
+
+    /// Like iMessage: 2 = two tilted cards side by side, 3 = a fan, 4+ = a stack you flick through.
+    @ViewBuilder var stack: some View {
+        let dir: CGFloat = outgoing ? -1 : 1   // fan toward the screen's middle
+        switch n {
+        case 2:
+            ZStack {
+                card(items[0], w: 150, h: 195).rotationEffect(.degrees(-6)).offset(x: -42)
+                card(items[1], w: 150, h: 195).rotationEffect(.degrees(6)).offset(x: 42, y: 6)
+            }
+            .frame(width: 250, height: 220)
+            .onTapGesture { gallery = 0 }
+        case 3:
+            ZStack {
+                card(items[0], w: 132, h: 175).rotationEffect(.degrees(-10)).offset(x: -58, y: 10)
+                card(items[2], w: 132, h: 175).rotationEffect(.degrees(10)).offset(x: 58, y: 10)
+                card(items[1], w: 140, h: 185)
+            }
+            .frame(width: 270, height: 215)
+            .onTapGesture { gallery = 1 }
+        default:
+            ZStack {
+                // up to 3 cards peek out behind the top one
+                ForEach((1..<min(4, n)).reversed(), id: \.self) { d in
+                    card(items[(top + d) % n], w: 200, h: 250)
+                        .rotationEffect(.degrees(Double(d) * 4 * (d % 2 == 0 ? -1 : 1)))
+                        .offset(x: CGFloat(d) * 6 * dir, y: CGFloat(d) * -4)
+                }
+                card(items[top], w: 200, h: 250)
+                    .offset(x: drag)
+                    .rotationEffect(.degrees(Double(drag / 20)))
+            }
+            .frame(width: 240, height: 280)
+            .overlay(alignment: .topTrailing) {
+                Text("\(top + 1)/\(n)").font(Theme.plex("SemiBold", 12)).foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.45), in: Capsule())
+                    .padding(14)
+            }
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 12)
+                .onChanged { drag = $0.translation.width }
+                .onEnded { v in
+                    let flick = abs(v.translation.width) > 60 || abs(v.predictedEndTranslation.width) > 160
+                    withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
+                        if flick { top = v.translation.width < 0 ? (top + 1) % n : (top - 1 + n) % n }
+                        drag = 0
+                    }
+                })
+            .onTapGesture { gallery = top }
+        }
+    }
+
+    var body: some View {
+        HStack {
+            if !outgoing { Spacer(minLength: 40) }
+            VStack(alignment: outgoing ? .leading : .trailing, spacing: 6) {
+                stack
+                if !caption.isEmpty {
+                    Text(caption).font(Theme.plex("Regular", model.settings.textSize))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                        .environment(\.layoutDirection, L10n.direction)
+                }
+            }
+            .contextMenu {
+                if items.allSatisfy({ model.canDeleteForEveryone($0, chat: peer) }) {
+                    Button("حذف الصور لدى الجميع", systemImage: "trash", role: .destructive) {
+                        Task { for m in items { await model.deleteForEveryone(cid: m.id, chat: peer) } }
+                    }
+                }
+                Button("حذف الصور لدي", systemImage: "trash", role: .destructive) { for m in items { model.deleteForMe(cid: m.id, chat: peer) } }
+            }
+            if outgoing { Spacer(minLength: 40) }
+        }
+        .environment(\.layoutDirection, .leftToRight)   // physical sides like the bubbles: sent left, received right
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "\(n) صور"))
+        .fullScreenCover(item: Binding(get: { gallery.map(GalleryStart.init) }, set: { gallery = $0?.index })) { g in
+            PhotoGallery(items: items, peer: peer, start: g.index)
+        }
+    }
+}
+
+struct GalleryStart: Identifiable { let index: Int; var id: Int { index } }
+
+/// All photos of a stack, swipe through (each page is the normal viewer with zoom, save and share).
+struct PhotoGallery: View {
+    let items: [ChatMessage]
+    let peer: String
+    @State var start: Int
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        TabView(selection: $start) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
+                Group {
+                    if let u = model.localURL(m.attachment) {
+                        MediaViewer(url: u, isVideo: m.attachment?.kind == .video, allowExport: model.canExport(peer))
+                    } else {
+                        ZStack {
+                            Color.black.ignoresSafeArea()
+                            if let t = m.attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: t).resizable().scaledToFit().blur(radius: 8) }
+                            ProgressView().controlSize(.large).tint(.white)
+                        }
+                        .task { await model.downloadAttachment(cid: m.id, peer: peer) }
+                    }
+                }
+                .tag(i)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .always))
+        .background(Color.black.ignoresSafeArea())
+    }
+}
+
+/// 2.10.6: a photo/video waiting in the composer, with its thumbnail.
+struct StagedMedia: Identifiable {
+    let id: String
+    let media: CapturedMedia
+    let thumb: UIImage?
+    var liveVideo: URL? = nil      // 2.10.6: Live Photo motion (dropped when the photo is edited)
+    var isVideo: Bool { if case .video = media { return true }; return false }
+
+    static func make(_ m: CapturedMedia, id: String = UUID().uuidString) async -> StagedMedia? {
+        switch m {
+        case .photo(let d):
+            let t = await Task.detached { UIImage(data: d)?.preparingThumbnail(of: CGSize(width: 220, height: 280)) }.value
+            return t == nil ? nil : StagedMedia(id: id, media: m, thumb: t)
+        case .video(let u):
+            let g = AVAssetImageGenerator(asset: AVURLAsset(url: u))
+            g.appliesPreferredTrackTransform = true
+            g.maximumSize = CGSize(width: 300, height: 300)
+            let cg = try? await g.image(at: .zero).image
+            return StagedMedia(id: id, media: m, thumb: cg.map { UIImage(cgImage: $0) })
+        }
+    }
+}
+
+/// 2.10.6: iMessage-style "jelly" rows. Each scroll delta kicks a damped spring (driven by a display link only while
+/// moving, idle otherwise); rows are shifted against the motion by an amount that grows with their distance from the
+/// middle of the screen, so the list stretches apart and squeezes back together and then settles.
+/// Cost per frame: only the JellyRow modifiers of the visible rows re-evaluate (a single offset in visualEffect,
+/// GPU-side); the chat body and the bubble views themselves are not rebuilt.
+@Observable @MainActor
+final class JellyScroll: NSObject {
+    var lag: CGFloat = 0
+    @ObservationIgnored private var vel: CGFloat = 0
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var last: CFTimeInterval = 0
+
+    func push(_ delta: CGFloat) {
+        guard abs(delta) < 400 else { return }          // programmatic jumps (pin to bottom) don't wobble
+        lag = max(-18, min(18, lag - delta * 0.22))
+        if link == nil {
+            let l = CADisplayLink(target: self, selector: #selector(step))
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            l.add(to: .main, forMode: .common)
+            link = l; last = 0
+        }
+    }
+
+    @objc private func step(_ l: CADisplayLink) {
+        let dt = last == 0 ? 1.0 / 120 : min(1.0 / 30, l.timestamp - last)
+        last = l.timestamp
+        // stiffness 260, damping 22: ~0.3 s settle with a tiny overshoot
+        let a = -260 * lag - 22 * vel
+        vel += a * dt
+        let next = lag + vel * dt
+        if abs(next) < 0.05 && abs(vel) < 0.5 {
+            lag = 0; vel = 0
+            l.invalidate(); link = nil
+        } else { lag = next }
+    }
+}
+
+struct JellyRow: ViewModifier {
+    let jelly: JellyScroll
+    func body(content: Content) -> some View {
+        let lag = jelly.lag
+        content.visualEffect { c, proxy in
+            let h = proxy.bounds(of: .scrollView)?.height ?? 800
+            let y = proxy.frame(in: .scrollView).midY
+            let k = min(1, abs(y - h / 2) / max(1, h / 2))   // far from the middle (the finger) = more lag
+            return c.offset(y: lag * (0.25 + 0.75 * k))
+        }
+    }
+}
+
+/// 2.10.6: Live Photo helpers.
+enum LivePhotoTools {
+    /// Writes the paired video of a picked Live Photo to a temp file (≤ ~30 MB), nil when there is none.
+    static func pairedVideo(_ lp: PHLivePhoto) async -> URL? {
+        guard let res = PHAssetResource.assetResources(for: lp).first(where: { $0.type == .pairedVideo }) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        let opts = PHAssetResourceRequestOptions(); opts.isNetworkAccessAllowed = true
+        do {
+            try await PHAssetResourceManager.default().writeData(for: res, toFile: url, options: opts)
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if size > 30_000_000 { try? FileManager.default.removeItem(at: url); return nil }
+            return url
+        } catch { return nil }
     }
 }

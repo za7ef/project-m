@@ -12,6 +12,7 @@ struct AttachmentContent: View {
     let message: ChatMessage
     let peer: String
     var gridThumb = false          // 2.8: square tile for «الوسائط والروابط والمستندات»
+    var flush = false              // 2.10.6: photo/video fills the bubble edge to edge (the bubble shape clips it)
     @State private var viewer: URL?
     @State private var quickLook: URL?
 
@@ -50,7 +51,7 @@ struct AttachmentContent: View {
     }
 
     var full: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: flush ? 0 : 6) {
             switch a.kind {
             case .image, .video: media
             case .file: file
@@ -62,7 +63,13 @@ struct AttachmentContent: View {
             if !message.text.isEmpty {
                 Text(message.text).font(Theme.plex("Regular", 17))
                     .foregroundStyle(message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary))
-                    .padding(.horizontal, 8).padding(.bottom, 4)
+                    .padding(.horizontal, flush ? 12 : 8).padding(.top, flush ? 6 : 0).padding(.bottom, flush ? 0 : 4)
+                if flush {
+                    Text(message.date.formatted(date: .omitted, time: .shortened)).font(Theme.plex("Regular", 11))
+                        .foregroundStyle((message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary)).opacity(0.65))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 6)
+                }
             }
         }
         .fullScreenCover(item: $viewer) { url in MediaViewer(url: url, isVideo: a.kind == .video, allowExport: model.canExport(peer)) }
@@ -85,7 +92,8 @@ struct AttachmentContent: View {
     var media: some View {
         ZStack {
             if a.kind == .image, let local, let img = UIImage(contentsOfFile: local.path) {
-                Image(uiImage: img).resizable().scaledToFill()
+                Image(uiImage: img).resizable().scaledToFill().tiltParallax()
+                if let lu = model.liveURL(a) { LiveMotionOverlay(id: message.id, url: lu) }
             } else if let t = a.thumb, let img = UIImage(data: t) {
                 Image(uiImage: img).resizable().scaledToFill().blur(radius: a.kind == .image ? 8 : 0)
             } else {
@@ -107,8 +115,19 @@ struct AttachmentContent: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(6)
             }
         }
-        .frame(width: 240, height: 240 / aspect)
-        .clipShape(.rect(cornerRadius: 15))
+        .frame(width: flush ? 250 : 240, height: (flush ? 250 : 240) / aspect)
+        .overlay(alignment: .bottomLeading) {
+            // 2.10.6: the time on the photo itself (no caption), over a soft shadow
+            if flush && message.text.isEmpty {
+                Text(message.date.formatted(date: .omitted, time: .shortened)).font(Theme.plex("Medium", 11))
+                    .foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 2)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .trailing)   // physical right; a video's duration sits on the left
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom))
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .clipShape(.rect(cornerRadius: flush ? 0 : 15))
         .contentShape(.rect)
         .onTapGesture { openOrDownload { viewer = $0 } }
         .accessibilityLabel(a.kind == .image ? String(localized: "صورة") : String(localized: "فيديو"))
@@ -119,8 +138,25 @@ struct AttachmentContent: View {
         Group {
             if let local, let img = UIImage(contentsOfFile: local.path) {
                 Image(uiImage: img).resizable().scaledToFit()
-            } else {
+            } else if busy || (local == nil && a.failed != true) {
                 ProgressView().task { if !busy { await model.downloadAttachment(cid: message.id, peer: peer) } }
+            } else {
+                // 2.10.6: download failed, the server copy is gone, or the file can't be read: no endless spinner
+                Button {
+                    if local != nil { MediaStore.delete(a.localFile); model.updateMessage(message.id, peer) { $0.attachment?.localFile = nil } }
+                    model.updateMessage(message.id, peer) { $0.attachment?.failed = nil }
+                    Task { await model.downloadAttachment(cid: message.id, peer: peer) }
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise.circle").font(.system(size: 28))
+                        Text("تعذّر تحميل الملصق").font(Theme.plex("Regular", 12))
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(width: 130, height: 110)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(String(localized: "اضغط لإعادة المحاولة"))
             }
         }
         .frame(width: 160, height: 160)

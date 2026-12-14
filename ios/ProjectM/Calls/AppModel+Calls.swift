@@ -41,6 +41,20 @@ extension AppModel {
                 try await openRelay(c, side: 0)
                 await signal(peer, "invite", c, extra: ["secret": c.secret.base64EncodedString(), "media": video ? "video" : "audio"])
                 if video { self.startCamera() }      // our preview shows while it rings; frames flow once the relay connects
+                // 2.10.6: the ringback no longer waits for CallKit's didActivate (it comes only once the call connects,
+                // so the caller heard silence). With the invite out and the call still ringing, start it now; if CallKit
+                // hasn't activated the session, activate it here (CallKit takes it over at connect).
+                if let cur = self.call, cur === c, cur.phase == .calling, !CallTones.shared.isPlaying {
+                    pmCallLog.info("invite sent; callKit session active: \(self.callAudioActive)")
+                    if self.callAudioActive || CallTones.shared.activateSessionForRingback() {
+                        self.applyRoute(c)
+                        CallTones.shared.ringbackWanted = { [weak self, weak c] in
+                            guard let self, let c, let cur = self.call, cur === c else { return false }
+                            return cur.phase == .calling && self.callAudio == nil
+                        }
+                        CallTones.shared.startRingback()
+                    }
+                }
             } catch {
                 finishCall(.failed, reason: (error as? APIError)?.errorDescription ?? String(localized: "تعذّر بدء المكالمة"))
                 return
@@ -298,12 +312,18 @@ extension AppModel {
     // MARK: media
 
     func audioSessionActivated() {
+        pmCallLog.info("callKit didActivate; phase calling: \(self.call?.phase == .calling)")
+        CallTones.shared.sessionTakenByCallKit()
         callAudioActive = true
         CallRoutes.shared.refresh()
         CallRoutes.shared.onRouteChange = { [weak self] onSpeaker in self?.call?.speaker = onSpeaker }
         // 2.10.2: the caller hears a ringback while the other side rings (CallKit plays none for app calls)
         if let c = call, c.outgoing, c.phase == .calling {
             applyRoute(c)
+            CallTones.shared.ringbackWanted = { [weak self, weak c] in
+                guard let self, let c, let cur = self.call, cur === c else { return false }
+                return cur.phase == .calling && self.callAudio == nil
+            }
             CallTones.shared.startRingback()
         }
         startMediaIfReady()
@@ -393,15 +413,21 @@ extension AppModel {
         // 2.8.2: every local end (button, CallKit, failure, timeout) tells the peer over the relay too
         if c.phase == .active || c.phase == .connecting { callRelay?.byeAndStop() } else { callRelay?.stop() }
         callRelay = nil
-        let callKitSessionLive = callAudioActive
+        // 2.10.6: the session may be ours (ringback before CallKit activated it): the busy tone can play in it too
+        let ownSession = !callAudioActive && CallTones.shared.ownsSession
+        let callKitSessionLive = callAudioActive || ownSession
         callAudioActive = false
         // harmless if CallKit already ended it; needed when we fail before CallKit hears about it
         let endReason: CXCallEndedReason = outcome == .failed ? .failed : (outcome == .missed || outcome == .noAnswer) ? .unanswered : .remoteEnded
         if busyTone && callKitSessionLive {
             let uuid = c.uuid
-            CallTones.shared.playBusy { [weak self] in self?.callKit.reportEnded(uuid, endReason) }
+            CallTones.shared.playBusy { [weak self] in
+                self?.callKit.reportEnded(uuid, endReason)
+                if ownSession { CallTones.shared.releaseOwnedSession() }
+            }
         } else {
             callKit.reportEnded(c.uuid, endReason)
+            if ownSession { CallTones.shared.releaseOwnedSession() }
         }
         c.outcome = outcome
         let dur = c.connectedAt.map { Date().timeIntervalSince($0) } ?? 0
@@ -462,6 +488,20 @@ extension AppModel {
         if r.outgoing { r.seen = true }
         callLog.insert(r, at: 0)
         LocalStore.saveCalls(callLog)
+        // 2.10.6: a call bubble in the chat, like WhatsApp. Each device writes its own from its call state,
+        // so nothing extra travels and calls stay end-to-end encrypted.
+        let mid = "call-" + r.id + (r.outgoing ? "-o" : "-i")
+        if chats[r.peer]?.messages.contains(where: { $0.id == mid }) != true {
+            var m = ChatMessage(id: mid, text: r.video ? String(localized: "🎥 مكالمة فيديو") : String(localized: "📞 مكالمة صوتية"),
+                                outgoing: r.outgoing, date: r.date, status: .read)
+            m.call = r
+            var c = chats[r.peer, default: Conversation(peer: r.peer)]
+            // keep the timeline in order (the record's date is the call's start)
+            let i = c.messages.lastIndex(where: { $0.date <= r.date }).map { $0 + 1 } ?? 0
+            c.messages.insert(m, at: i)
+            chats[r.peer] = c
+            persist()
+        }
         scheduleBackup()
     }
 

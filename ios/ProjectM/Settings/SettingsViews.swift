@@ -138,6 +138,7 @@ struct WallpaperView: View {
             case .none: Color.clear
             case .solid: (wallpaper.colors.first ?? RGBA.lightGray).color
             case .gradient: LinearGradient(colors: wallpaper.colors.map(\.color), startPoint: .topLeading, endPoint: .bottomTrailing)
+            case .aurora, .mesh: AnimatedWallpaper(wallpaper: wallpaper)
             case .photo:
                 if let f = wallpaper.photoFile, let img = UIImage(contentsOfFile: MediaStore.url(f).path) {
                     Image(uiImage: img).resizable().scaledToFill()
@@ -183,6 +184,9 @@ struct WallpaperPicker: View {
                 Section("تدرّجات") {
                     swatches(Wallpaper.gradients.map { Wallpaper(kind: .gradient, colors: $0, dim: 0) })
                 }
+                Section {
+                    swatches(Wallpaper.animated)
+                } header: { Text("متحركة") } footer: { Text("تتحرك عند فتح المحادثة وعند ظهور لوحة المفاتيح أو اختفائها، ثم تهدأ وتتوقف.") }
                 Section {
                     Button { showPicker = true } label: { Label("صورة من الألبوم", systemImage: "photo") }
                     if current.kind != .none {

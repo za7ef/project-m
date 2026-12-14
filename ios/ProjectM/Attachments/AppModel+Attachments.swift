@@ -9,12 +9,16 @@ extension AppModel {
     // MARK: sending
 
     /// Adds the message right away (from the local copy), then encrypts, uploads and sends the key inside PM1.
-    func sendAttachment(_ plain: Data, _ meta: Attachment, caption: String = "", to peer: String) async {
+    func sendAttachment(_ plain: Data, _ meta: Attachment, caption: String = "", liveVideo: Data? = nil, to peer: String) async {
         guard plain.count <= Self.maxAttachmentBytes else { lastError = String(localized: "الملف أكبر من 100 ميجابايت."); return }
         let cid = UUID().uuidString
         var a = meta
         a.size = plain.count
         a.localFile = try? MediaStore.save(plain, id: cid, ext: MediaPrep.ext(for: a.mime, name: a.name))
+        // 2.10.6: Live Photo: the paired video is kept and uploaded as a second blob
+        if a.kind == .image, let liveVideo, liveVideo.count <= 30_000_000, let f = try? MediaStore.save(liveVideo, id: cid + "-live", ext: "mov") {
+            var p = LivePart(); p.localFile = f; p.size = liveVideo.count; a.live = p
+        }
         var msg = ChatMessage(id: cid, text: caption, outgoing: true, date: Date(), status: .sending)
         msg.attachment = a
         chats[peer, default: Conversation(peer: peer)].messages.append(msg)
@@ -59,6 +63,16 @@ extension AppModel {
                 transferCancel[cid] = { job.cancel() }
                 let (bid, key, sha) = try await job.value
                 a.blobId = bid; a.key = key; a.sha256 = sha
+                m.attachment = a
+                updateMessage(cid, peer) { $0.attachment = a }
+            }
+            // 2.10.6: Live Photo motion: its own blob; if it fails the still is still sent (without «LIVE»)
+            if var lp = a.live, lp.blobId == nil {
+                if let f = lp.localFile, let data = try? Data(contentsOf: MediaStore.url(f), options: .mappedIfSafe),
+                   let s = try? await Task.detached(operation: { try AttachmentCrypto.seal(data) }).value,
+                   let id = try? await api.uploadBlob(s.0, to: recipients(of: peer), gid: ChatID.gid(peer), progress: nil) {
+                    lp.blobId = id; lp.key = s.1; lp.sha256 = s.2; a.live = lp
+                } else { a.live = nil }
                 m.attachment = a
                 updateMessage(cid, peer) { $0.attachment = a }
             }
@@ -116,28 +130,58 @@ extension AppModel {
 
     func downloadAttachment(cid: String, peer: String) async {
         guard let api, let a = chats[peer]?.messages.first(where: { $0.id == cid })?.attachment,
-              a.localFile == nil || !FileManager.default.fileExists(atPath: MediaStore.url(a.localFile!).path),
-              let id = a.blobId, let key = a.key, let sha = a.sha256 else { return }
+              a.localFile == nil || !FileManager.default.fileExists(atPath: MediaStore.url(a.localFile!).path) else { return }
+        // 2.10.6: nothing to fetch (our own copy is gone, or no key) = unavailable, not an endless spinner
+        guard let id = a.blobId, let key = a.key, let sha = a.sha256 else {
+            if a.failed != true { updateMessage(cid, peer) { $0.attachment?.failed = true } }
+            return
+        }
         guard !downloading.contains(cid) else { return }
         downloading.insert(cid)
         transfer[cid] = 0
         defer { downloading.remove(cid); transfer[cid] = nil; transferCancel[cid] = nil }
+        let stall = StallFlag()
         do {
             // 2.8.6: real download progress; the ring's stop button cancels it
             let job = Task { @MainActor [weak self] () throws -> Data in
                 try await api.downloadBlob(id) { f in Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.95 * f } } }
             }
             transferCancel[cid] = { job.cancel() }
+            // 2.10.6: a small download (stickers, voice, photos under 2 MB) that hangs gives up after 60 s → retry state
+            let small = a.kind == .sticker || a.size < 2_000_000
+            let timeout = Task { @MainActor in
+                guard small else { return }
+                try await Task.sleep(for: .seconds(60)); stall.hit = true; job.cancel()
+            }
+            defer { timeout.cancel() }
             let blob = try await job.value
             let plain = try AttachmentCrypto.open(blob, key: key, sha256: sha)
             let name = try MediaStore.save(plain, id: cid, ext: MediaPrep.ext(for: a.mime, name: a.name))
             updateMessage(cid, peer) { $0.attachment?.localFile = name; $0.attachment?.failed = nil }
             autoSaveIfNeeded(cid: cid, chat: peer)   // 2.8 «حفظ في الصور»
             _ = try? await api.request("POST", "v1/blobs/\(id)/done")   // lets the server delete it
+            if a.live != nil { await downloadLive(cid: cid, peer: peer) }
         } catch {
-            if error is CancellationError || (error as? URLError)?.code == .cancelled { return }   // stopped: tap to download again
+            if !stall.hit, error is CancellationError || (error as? URLError)?.code == .cancelled { return }   // stopped: tap to download again
             updateMessage(cid, peer) { $0.attachment?.failed = true }
         }
+    }
+
+    /// 2.10.6: fetches the Live Photo motion right after the still (the server deletes blobs after delivery).
+    func downloadLive(cid: String, peer: String) async {
+        guard let api, let lp = chats[peer]?.messages.first(where: { $0.id == cid })?.attachment?.live,
+              lp.localFile == nil, let id = lp.blobId, let key = lp.key, let sha = lp.sha256 else { return }
+        guard let blob = try? await api.downloadBlob(id, progress: nil),
+              let plain = try? AttachmentCrypto.open(blob, key: key, sha256: sha),
+              let name = try? MediaStore.save(plain, id: cid + "-live", ext: "mov") else { return }
+        updateMessage(cid, peer) { $0.attachment?.live?.localFile = name }
+        _ = try? await api.request("POST", "v1/blobs/\(id)/done")
+    }
+
+    func liveURL(_ a: Attachment?) -> URL? {
+        guard let n = a?.live?.localFile else { return nil }
+        let u = MediaStore.url(n)
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
 
     func localURL(_ a: Attachment?) -> URL? {
@@ -169,3 +213,6 @@ extension AppModel {
         transfer[cid] = nil
     }
 }
+
+/// 2.10.6: set when a download is cancelled by the 60 s stall timer (not by the user's stop button).
+@MainActor final class StallFlag { var hit = false }

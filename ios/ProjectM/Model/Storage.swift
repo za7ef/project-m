@@ -113,6 +113,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var ttl: Int?                  // disappearing messages: seconds after `date`, then deleted on both sides
     // 2.10.4
     var link: LinkPreview?         // the sender's link preview, sent inside the encrypted message
+    // 2.10.6
+    var call: CallRecord?          // a call log bubble (local on each device, never sent)
 }
 
 struct Conversation: Codable, Identifiable, Equatable {

@@ -85,6 +85,8 @@ fun Composer(
     gamesAllowed: Boolean = true,
     stickersOpen: Boolean = false,
     onStickers: () -> Unit = {},
+    hasStaged: Boolean = false,                          // 1.9.5: photos/videos waiting in the composer (iMessage)
+    staged: (@Composable () -> Unit)? = null,
 ) {
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -103,11 +105,13 @@ fun Composer(
     var pressed by remember { mutableStateOf(false) }   // finger on the mic: the lock hint shows at once
     var menu by remember { mutableStateOf(false) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) recorder.prewarm() }
-    val empty = text.isBlank()
+    val empty = text.isBlank() && !hasStaged
 
     fun finish(cancel: Boolean) {
         locked = false; cancelling = false; dragX = 0f; dragUp = 0f
-        recorder.stop(cancel)?.let { (data, meta) -> haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onVoice(data, meta) }
+        // 1.9.5: haptic and UI at once; the file is finalized off the main thread, then sent
+        if (!cancel) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        recorder.stop(cancel) { (data, meta) -> onVoice(data, meta) }
     }
     // release over the trash (or the trash button while locked): let the mic drop into the bin, then drop the recording
     LaunchedEffect(trashing) {
@@ -138,9 +142,11 @@ fun Composer(
                     GlassMenuItem(L.s(R.string.s0301), PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
             }
             // the field stays in place (and keeps focus) while recording; the strip is laid over it
-            Box(Modifier.weight(1f).padding(horizontal = 8.dp).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)),
+            Box(Modifier.weight(1f).padding(start = 8.dp).heightIn(min = 40.dp).glass(RoundedCornerShape(20.dp)),
                 contentAlignment = Alignment.CenterStart) {
                 CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
+                  Column {
+                    staged?.invoke()
                     BasicTextField(
                         // 1.7: «الإرسال بزر الإدخال»: a typed newline sends instead
                         value = text, onValueChange = { v ->
@@ -150,93 +156,94 @@ fun Composer(
                         }, maxLines = 6,
                         textStyle = TextStyle(fontSize = 17.sp, color = PM.text, textDirection = TextDirection.Content),
                         cursorBrush = SolidColor(PM.outBubble),
-                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp)
+                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 14.dp, vertical = 9.dp).absolutePadding(right = 30.dp)
                             .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)
                             .onFocusChanged { if (it.isFocused && stickersOpen) onStickers() },
                         decorationBox = { inner ->
-                            Box { if (text.isEmpty()) Text(L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
+                            Box { if (text.isEmpty()) Text(if (hasStaged) "أضف تعليقًا أو أرسل" else L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
                         },
                     )
+                  }
                 }
                 // 1.8 (iOS 2.8.3): smiley toggles the sticker panel in the keyboard's place; keyboard icon while it is open
-                if (!recording && !editing) Box(Modifier.align(Alignment.BottomStart).padding(start = 6.dp).size(36.dp, 48.dp)
+                if (!recording && !editing) Box(Modifier.align(Alignment.BottomStart).padding(start = 6.dp).size(32.dp, 40.dp)
                     .clickable { if (!stickersOpen) hideKeyboard(); onStickers() }.semantics { contentDescription = L.s(R.string.s0409) },
                     contentAlignment = Alignment.Center) {
                     if (stickersOpen) KeyboardGlyph(PM.secondary, Modifier.size(22.dp)) else Glyph(PMIcon.sticker, PM.secondary, Modifier.size(22.dp))
                 }
                 if (recording) RecordingStrip(recorder, cancelling, { (-dragX / trashPx).coerceIn(0f, 1f) }, locked, trashing,
                     onTrash = { if (!trashing) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); trashing = true } },
-                    modifier = Modifier.matchParentSize())
-            }
-            // send / mic: a round button of its own on the right
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                val sendAlpha by animateFloatAsState(if (!empty) 1f else 0f, tween(200), label = "send")
-                if (!empty) Box(Modifier.size(48.dp).scale(0.6f + 0.4f * sendAlpha).alpha(sendAlpha).clip(CircleShape).background(PM.outBubble)
-                    .clickable(onClick = onSend).semantics { contentDescription = L.s(R.string.s0112) }, contentAlignment = Alignment.Center) {
-                    Glyph(if (editing) PMIcon.check else PMIcon.send, Color.White, Modifier.size(24.dp))
-                }
-                if (locked && recording) Box(Modifier.size(48.dp).clip(CircleShape).background(PM.outBubble)
-                    .clickable { finish(false) }.semantics { contentDescription = L.s(R.string.s0114) }, contentAlignment = Alignment.Center) {
-                    Glyph(PMIcon.send, Color.White, Modifier.size(24.dp))
-                }
-                if (empty && !(locked && recording)) {
-                    // slide-up-to-lock pill above the finger
-                    if ((pressed || recording) && !locked && !cancelling && !trashing) LockPill({ dragUp }, lockPx)
-                    val holding = recording && !locked
-                    Box(Modifier
-                        .offset { IntOffset(if (locked) 0 else dragX.roundToInt(), if (locked) 0 else maxOf(dragUp, -lockPx).roundToInt()) }
-                        .size(48.dp).scale(if (holding) 1.25f else 1f).alpha(if (trashing) 0f else 1f)
-                        .then(if (recording) Modifier.clip(CircleShape).background(if (cancelling) PM.surface2 else PM.danger) else Modifier.glass(CircleShape))
-                        .semantics { contentDescription = L.s(R.string.s0231) }
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                pressed = true
-                                // 1.9.4: the keyboard stays up while recording, like iOS and WhatsApp
-                                try {
-                                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                    micPermission.launch(Manifest.permission.RECORD_AUDIO); return@awaitEachGesture
-                                }
-                                if (locked || trashing) return@awaitEachGesture
-                                // capture starts on touch-down (no long-press wait); the haptic follows
-                                if (!recorder.start()) return@awaitEachGesture
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val start = down.position
-                                val downAt = down.uptimeMillis
-                                var moved = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!ch.pressed) {
-                                        // a quick tap (not a hold): keep recording hands-free, like the lock
-                                        if (!moved && ch.uptimeMillis - downAt < 300) {
-                                            locked = true; dragX = 0f; dragUp = 0f; cancelling = false
-                                            return@awaitEachGesture
+                    modifier = Modifier.matchParentSize().padding(end = 38.dp))
+                // 1.9.5 (iMessage iOS 26): mic and send live INSIDE the field at its trailing (physical right) end; the bare mic morphs into the filled send circle
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 3.dp).size(34.dp), contentAlignment = Alignment.Center) {
+                    val sendAlpha by animateFloatAsState(if (!empty) 1f else 0f, tween(200), label = "send")
+                    if (!empty) Box(Modifier.size(32.dp).scale(0.6f + 0.4f * sendAlpha).alpha(sendAlpha).clip(CircleShape).background(PM.outBubble)
+                        .clickable(onClick = onSend).semantics { contentDescription = L.s(R.string.s0112) }, contentAlignment = Alignment.Center) {
+                        Glyph(if (editing) PMIcon.check else PMIcon.send, Color.White, Modifier.size(18.dp))
+                    }
+                    if (locked && recording) Box(Modifier.size(32.dp).clip(CircleShape).background(PM.outBubble)
+                        .clickable { finish(false) }.semantics { contentDescription = L.s(R.string.s0114) }, contentAlignment = Alignment.Center) {
+                        Glyph(PMIcon.send, Color.White, Modifier.size(18.dp))
+                    }
+                    if (empty && !(locked && recording)) {
+                        // slide-up-to-lock pill above the finger
+                        if ((pressed || recording) && !locked && !cancelling && !trashing) LockPill({ dragUp }, lockPx)
+                        val holding = recording && !locked
+                        Box(Modifier
+                            .offset { IntOffset(if (locked) 0 else dragX.roundToInt(), if (locked) 0 else maxOf(dragUp, -lockPx).roundToInt()) }
+                            .size(34.dp).scale(if (holding) 1.25f else 1f).alpha(if (trashing) 0f else 1f)
+                            .then(if (recording) Modifier.clip(CircleShape).background(if (cancelling) PM.surface2 else PM.danger) else Modifier)   // idle: bare glyph, no circle (iMessage)
+                            .semantics { contentDescription = L.s(R.string.s0231) }
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    pressed = true
+                                    // 1.9.4: the keyboard stays up while recording, like iOS and WhatsApp
+                                    try {
+                                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                        micPermission.launch(Manifest.permission.RECORD_AUDIO); return@awaitEachGesture
+                                    }
+                                    if (locked || trashing) return@awaitEachGesture
+                                    // capture starts on touch-down (no long-press wait); the haptic follows
+                                    if (!recorder.start()) return@awaitEachGesture
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val start = down.position
+                                    val downAt = down.uptimeMillis
+                                    var moved = false
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) {
+                                            // a quick tap (not a hold): keep recording hands-free, like the lock
+                                            if (!moved && ch.uptimeMillis - downAt < 300) {
+                                                locked = true; dragX = 0f; dragUp = 0f; cancelling = false
+                                                return@awaitEachGesture
+                                            }
+                                            break
                                         }
-                                        break
+                                        if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
+                                        ch.consume()
+                                        val x = (ch.position.x - start.x).coerceIn(-trashPx * 1.3f, 0f)
+                                        val up = (ch.position.y - start.y).coerceAtMost(0f)
+                                        // whichever way the finger goes first wins: sideways to delete, up to lock
+                                        if (abs(up) > abs(x)) { dragUp = up; dragX = 0f } else { dragX = x; dragUp = 0f }
+                                        val over = -dragX >= trashPx
+                                        if (over != cancelling) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        cancelling = over
+                                        if (-dragUp >= lockPx) {
+                                            locked = true; dragX = 0f; dragUp = 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            return@awaitEachGesture   // hands-free: keeps recording
+                                        }
                                     }
-                                    if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
-                                    ch.consume()
-                                    val x = (ch.position.x - start.x).coerceIn(-trashPx * 1.3f, 0f)
-                                    val up = (ch.position.y - start.y).coerceAtMost(0f)
-                                    // whichever way the finger goes first wins: sideways to delete, up to lock
-                                    if (abs(up) > abs(x)) { dragUp = up; dragX = 0f } else { dragX = x; dragUp = 0f }
-                                    val over = -dragX >= trashPx
-                                    if (over != cancelling) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    cancelling = over
-                                    if (-dragUp >= lockPx) {
-                                        locked = true; dragX = 0f; dragUp = 0f
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        return@awaitEachGesture   // hands-free: keeps recording
-                                    }
+                                    if (cancelling) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); trashing = true }
+                                    else finish(false)
+                                    } finally { pressed = false }
                                 }
-                                if (cancelling) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); trashing = true }
-                                else finish(false)
-                                } finally { pressed = false }
-                            }
-                        },
-                        contentAlignment = Alignment.Center) {
-                        Glyph(PMIcon.mic, if (recording) Color.White else PM.outBubble, Modifier.size(24.dp))
+                            },
+                            contentAlignment = Alignment.Center) {
+                            Glyph(PMIcon.mic, if (recording) Color.White else PM.secondary.copy(alpha = 0.75f), Modifier.size(if (recording) 18.dp else 21.dp))
+                        }
                     }
                 }
             }

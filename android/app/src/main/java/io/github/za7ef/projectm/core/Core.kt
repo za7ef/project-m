@@ -1076,7 +1076,11 @@ class Core(private val context: Context) {
         val ap = api ?: return
         val a = chats.value[chat]?.messages?.firstOrNull { it.id == cid }?.attachment ?: return
         if (MediaFiles.existing(context, a.localFile) != null) return
-        val id = a.blobId ?: return; val key = a.key ?: return; val sha = a.sha256 ?: return
+        val id = a.blobId; val key = a.key; val sha = a.sha256
+        if (id == null || key == null || sha == null) {   // 1.9.5: nothing to fetch = unavailable, not an endless spinner
+            if (a.failed != true) { updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(failed = true)) } ?: m }; persist() }
+            return
+        }
         if (cid in downloading.value) return
         downloading.value = downloading.value + cid
         setProgress(cid, 0.0)
@@ -1084,13 +1088,17 @@ class Core(private val context: Context) {
             // 1.7.2: real download progress; stop cancels
             val job = scope.async(Dispatchers.IO) { ap.downloadBlob(id) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.95 * f) } }
             transferJobs[cid] = job
-            val blob = job.await()
+            // 1.9.5: a small download that hangs gives up after 60 s → retry state
+            val blob = if (a.kind == AttachmentKind.sticker || a.size < 2_000_000)
+                kotlinx.coroutines.withTimeoutOrNull(60_000) { job.await() } ?: run { job.cancel(); throw java.io.IOException("timeout") }
+            else job.await()
             val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
             val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, cid, Attachment.ext(a.mime, a.name)) }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(localFile = name, failed = null)) } ?: m }
             persist()
             autoSaveIfNeeded(cid, chat)   // iOS 2.8 «حفظ في الصور»
             runCatching { ap.request("POST", "v1/blobs/$id/done") }   // lets the server delete it
+            if (a.liveId != null) downloadLive(cid, chat)
         } catch (e: Exception) {
             if (e !is kotlinx.coroutines.CancellationException) {
                 updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(failed = true)) } ?: m }
@@ -1101,6 +1109,24 @@ class Core(private val context: Context) {
             transferJobs.remove(cid); transfer.value = transfer.value - cid
         }
     }
+
+    /** 1.9.5: the Live Photo motion, fetched right after the still (the server deletes blobs once delivered). */
+    private suspend fun downloadLive(cid: String, chat: String) {
+        val ap = api ?: return
+        val a = chats.value[chat]?.messages?.firstOrNull { it.id == cid }?.attachment ?: return
+        if (a.liveLocal != null) return
+        val id = a.liveId ?: return; val key = a.liveKey ?: return; val sha = a.liveSha ?: return
+        runCatching {
+            val blob = withContext(Dispatchers.IO) { ap.downloadBlob(id) }
+            val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
+            val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, "$cid-live", "mov") }
+            updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(liveLocal = name)) } ?: m }
+            persist()
+            runCatching { ap.request("POST", "v1/blobs/$id/done") }
+        }
+    }
+
+    fun liveFile(m: ChatMessage): java.io.File? = MediaFiles.existing(context, m.attachment?.liveLocal)
 
     /** The decrypted file of a message, when it is on this phone. */
     fun localFile(m: ChatMessage): java.io.File? = MediaFiles.existing(context, m.attachment?.localFile)

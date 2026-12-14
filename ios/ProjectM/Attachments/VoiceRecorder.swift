@@ -16,6 +16,8 @@ final class VoiceRecorder {
     private var timer: Timer?
     private var url: URL?
     private var permitted = false
+    @ObservationIgnored private var ticks = 0
+    @ObservationIgnored private var windowPeak: Float = 0
     /// A recorder built and `prepareToRecord()`-ed ahead of the press (file created, encoder ready).
     private var warm: (AVAudioRecorder, URL)?
     static let maxDuration: TimeInterval = 15 * 60
@@ -48,7 +50,7 @@ final class VoiceRecorder {
     func startNow() -> Bool {
         guard !recording else { return true }
         guard permitted else { Task { await prewarm() }; return false }
-        recording = true; paused = false; levels = []; elapsed = 0
+        recording = true; paused = false; levels = []; elapsed = 0; ticks = 0; windowPeak = 0
         ChatSounds.shared.suppressed = true      // never switch the session to .ambient mid-recording
         let pair = warm
         warm = nil
@@ -90,26 +92,50 @@ final class VoiceRecorder {
         r.updateMeters()
         let db = r.averagePower(forChannel: 0)            // -160...0 dB
         let v = (db + 50) / 50
-        levels.append(v.isFinite ? max(0, min(1, v)) : 0)
-        if levels.count > 20_000 { levels.removeFirst(levels.count - 20_000) }
-        elapsed = r.currentTime
+        // 2.10.6: meter at 30 Hz but add one bar every 3 ticks (10 bars/s, the peak of the window, lightly smoothed).
+        // A bar per tick shifted the whole waveform 30 times a second, which read as jitter, and redrew the strip each tick.
+        let lv: Float = v.isFinite ? max(0, min(1, v)) : 0
+        windowPeak = max(windowPeak, lv); ticks += 1
+        if ticks >= 3 {
+            let prev = levels.last ?? 0
+            levels.append(windowPeak >= prev ? windowPeak : prev * 0.35 + windowPeak * 0.65)
+            if levels.count > 20_000 { levels.removeFirst(levels.count - 20_000) }
+            ticks = 0; windowPeak = 0
+        }
+        // the timer shows whole seconds: publish only when the second changes
+        let t = r.currentTime
+        if Int(t) != Int(elapsed) { elapsed = t }
     }
 
-    /// Stops; returns the file and a 64-point waveform, or nil when cancelled / too short.
-    func stop(cancel: Bool) -> (URL, Attachment)? {
+    /// 2.10.6: release is instant. The UI state flips on main right away; `AVAudioRecorder.stop()` (which finalizes
+    /// the m4a), reading the file and deactivating the session run on the audio queue (they used to block main for
+    /// a noticeable moment at release). Returns nil when cancelled / too short; `data` is nil if the file failed.
+    func finish(cancel: Bool) async -> (data: Data?, meta: Attachment)? {
         timer?.invalidate(); timer = nil
         guard recording || recorder != nil else { return nil }   // never started, or already stopped
-        let dur = recorder?.currentTime ?? 0
-        recorder?.stop(); recorder = nil
+        let r = recorder, u = url
+        let dur = r?.currentTime ?? 0
+        recorder = nil; url = nil
         recording = false; paused = false
         ChatSounds.shared.suppressed = false
-        Self.audioQueue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        let keep = !cancel && dur >= 0.7
+        let wave = keep ? Self.downsample(levels, to: 64) : []
+        let data: Data? = await withCheckedContinuation { c in
+            Self.audioQueue.async {
+                r?.stop()
+                var d: Data?
+                if keep, let u { d = try? Data(contentsOf: u) }
+                if let u { try? FileManager.default.removeItem(at: u) }
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                c.resume(returning: d)
+            }
+        }
         Task { try? await Task.sleep(for: .milliseconds(600)); await prewarm() }   // ready for the next note
-        guard !cancel, dur >= 0.7, let url else { if let url { try? FileManager.default.removeItem(at: url) }; return nil }
+        guard keep else { return nil }
         var a = Attachment(kind: .voice)
         a.mime = "audio/mp4"; a.duration = dur
-        a.waveform = Self.downsample(levels, to: 64)
-        return (url, a)
+        a.waveform = wave
+        return (data, a)
     }
 
     static func downsample(_ l: [Float], to n: Int) -> [UInt8] {

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -35,11 +36,14 @@ import io.github.za7ef.projectm.R
 import io.github.za7ef.projectm.core.L
 import io.github.za7ef.projectm.core.LinkPreview
 
-/** The text with every http(s) URL tappable (opens the app that handles it, or the browser). */
+/** 1.9.5: link blue readable on the bubble — light blue on dark bubbles (white text), deep blue on light ones. */
+fun linkBlue(ink: Color): Color = if (ink.luminance() > 0.5f) Color(0xFF8FD3FF) else Color(0xFF0A5FD0)
+
+/** The text with every http(s) URL tappable (opens the app that handles it, or the browser), blue and underlined. */
 fun linkified(text: String, color: Color): AnnotatedString {
     val ranges = LinkPreview.urls(text)
     if (ranges.isEmpty()) return AnnotatedString(text)
-    val style = TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))
+    val style = TextLinkStyles(SpanStyle(color = linkBlue(color), textDecoration = TextDecoration.Underline))
     return buildAnnotatedString {
         var at = 0
         for (r in ranges) {
@@ -64,11 +68,12 @@ private fun rememberThumb(lp: LinkPreview) = remember(lp.url, lp.image?.size) {
 
 /** In the bubble: wide image on top (▶ + length for videos), or a small square for icons; title, 2 lines, domain. */
 @Composable
-fun LinkPreviewCard(lp: LinkPreview, ink: Color) {
+fun LinkPreviewCard(lp: LinkPreview, ink: Color, flush: Boolean = false) {
     val ctx = LocalContext.current
     val bmp = rememberThumb(lp)
     val wide = bmp != null && (lp.video || (bmp.width >= 200 && bmp.width.toFloat() / bmp.height >= 1.3f))
-    Column(Modifier.padding(bottom = 6.dp).width(250.dp).clip(RoundedCornerShape(10.dp)).background(ink.copy(alpha = 0.08f))
+    // 1.9.5: flush = edge to edge at the top of the bubble (no inset, no rounded card), like WhatsApp
+    Column((if (flush) Modifier.width(262.dp).background(ink.copy(alpha = 0.1f)) else Modifier.padding(bottom = 6.dp).width(250.dp).clip(RoundedCornerShape(10.dp)).background(ink.copy(alpha = 0.08f)))
         .clickable { openUrl(ctx, lp.url) }) {
         if (wide) Box {
             Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop,

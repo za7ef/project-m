@@ -31,7 +31,7 @@ object CallTones {
         return out
     }
 
-    private val ringback by lazy { pcm(440.0, 480.0, 1.0, 4.0, 1, 0.22) }
+    private val ringback by lazy { pcm(440.0, 480.0, 1.0, 4.0, 1, 0.5) }   // 1.9.5: was 0.22 (≈ −13 dBFS), too quiet in the earpiece
     private val busy by lazy { pcm(480.0, 620.0, 0.25, 0.5, 3, 0.22) }
 
     private fun build(data: ShortArray): AudioTrack = AudioTrack.Builder()

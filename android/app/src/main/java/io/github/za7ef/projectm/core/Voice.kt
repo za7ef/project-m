@@ -21,27 +21,34 @@ class VoiceRecorder(private val ctx: Context) {
     val recording = mutableStateOf(false)
     val levels = mutableStateListOf<Float>()
     val elapsed = mutableStateOf(0.0)
-    private var recorder: MediaRecorder? = null
-    private var file: File? = null
-    private var started = 0L
+    // 1.9.5: MediaRecorder.prepare/start/stop and the file read run on one background thread (they used to run on
+    // the main thread at touch-down and release, a visible pause on many phones). The UI state flips at once on main;
+    // the single thread keeps start → stop in order even for a very quick press.
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var recorder: MediaRecorder? = null      // written on io, read by the main-thread meter
+    private var file: File? = null                              // io only
+    @Volatile private var started = 0L
     private val main = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
-            val r = recorder ?: return
-            val amp = runCatching { r.maxAmplitude }.getOrDefault(0)           // 0…32767 since the last call
-            val db = if (amp > 0) 20 * log10(amp / 32767.0) else -160.0          // dBFS, like averagePower
-            levels.add(((db + 50) / 50).toFloat().coerceIn(0f, 1f))
-            if (levels.size > 20_000) repeat(levels.size - 20_000) { levels.removeAt(0) }
-            elapsed.value = (System.currentTimeMillis() - started) / 1000.0
-            if (elapsed.value >= MAX_SECONDS) return
+            if (!recording.value) return
+            val r = recorder
+            if (r != null) {
+                val amp = runCatching { r.maxAmplitude }.getOrDefault(0)           // 0…32767 since the last call
+                val db = if (amp > 0) 20 * log10(amp / 32767.0) else -160.0          // dBFS, like averagePower
+                levels.add(((db + 50) / 50).toFloat().coerceIn(0f, 1f))
+                if (levels.size > 20_000) repeat(levels.size - 20_000) { levels.removeAt(0) }
+                elapsed.value = (System.currentTimeMillis() - started) / 1000.0
+                if (elapsed.value >= MAX_SECONDS) return
+            }
             main.postDelayed(this, 50)
         }
     }
 
     companion object { const val MAX_SECONDS = 15 * 60.0 }
 
-    private var warm: MediaRecorder? = null
-    private var warmFile: File? = null
+    private var warm: MediaRecorder? = null      // io only
+    private var warmFile: File? = null           // io only
 
     private fun build(f: File): MediaRecorder {
         @Suppress("DEPRECATION")
@@ -58,55 +65,68 @@ class VoiceRecorder(private val ctx: Context) {
         return r
     }
 
-    /** Prepares a recorder ahead (chat opened / after each note), so start() on touch-down is only MediaRecorder.start(). */
+    /** Prepares a recorder ahead (chat opened / after each note), off the main thread. */
     fun prewarm() {
-        if (warm != null || recorder != null) return
-        val f = File(ctx.cacheDir, UUID.randomUUID().toString() + ".m4a")
-        runCatching { warm = build(f); warmFile = f }.onFailure { f.delete() }
-    }
-
-    fun release() {
-        runCatching { warm?.release() }; warm = null
-        warmFile?.delete(); warmFile = null
-    }
-
-    /** Must be called with RECORD_AUDIO granted. */
-    fun start(): Boolean {
-        if (recorder != null) return true
-        val w = warm; val wf = warmFile
-        warm = null; warmFile = null
-        val f: File = if (w != null && wf != null) wf else File(ctx.cacheDir, UUID.randomUUID().toString() + ".m4a")
-        var r: MediaRecorder? = null
-        return try {
-            val rec = if (w != null && wf != null) w else build(f)
-            r = rec
-            rec.start()
-            recorder = rec; file = f; levels.clear(); elapsed.value = 0.0; started = System.currentTimeMillis()
-            recording.value = true
-            main.post(tick)
-            true
-        } catch (e: Exception) {
-            runCatching { r?.release() }; f.delete(); false
+        io.execute {
+            if (warm != null || recorder != null) return@execute
+            val f = File(ctx.cacheDir, UUID.randomUUID().toString() + ".m4a")
+            runCatching { warm = build(f); warmFile = f }.onFailure { f.delete() }
         }
     }
 
-    /** Stops; returns the bytes and metadata, or null when cancelled or shorter than 0.7 s. */
-    fun stop(cancel: Boolean): Pair<ByteArray, Attachment>? {
+    fun release() {
+        io.execute {
+            runCatching { warm?.release() }; warm = null
+            warmFile?.delete(); warmFile = null
+        }
+    }
+
+    /** Must be called with RECORD_AUDIO granted. The recording UI shows at once; capture starts on the io thread. */
+    fun start(): Boolean {
+        if (recording.value) return true
+        levels.clear(); elapsed.value = 0.0; started = System.currentTimeMillis()
+        recording.value = true
+        main.post(tick)
+        io.execute {
+            val w = warm; val wf = warmFile
+            warm = null; warmFile = null
+            val f: File = if (w != null && wf != null) wf else File(ctx.cacheDir, UUID.randomUUID().toString() + ".m4a")
+            var r: MediaRecorder? = null
+            try {
+                val rec = if (w != null && wf != null) w else build(f)
+                r = rec
+                rec.start()
+                started = System.currentTimeMillis()
+                file = f; recorder = rec
+            } catch (e: Exception) {
+                runCatching { r?.release() }; f.delete()
+                main.post { recording.value = false; main.removeCallbacks(tick) }
+            }
+        }
+        return true
+    }
+
+    /** Stops at once in the UI; finalizing and reading the file happen on the io thread, then [onResult] runs on
+     *  main with the bytes and metadata (not called when cancelled, failed or shorter than 0.7 s). */
+    fun stop(cancel: Boolean, onResult: ((Pair<ByteArray, Attachment>) -> Unit)? = null) {
         main.removeCallbacks(tick)
-        val r = recorder ?: run { recording.value = false; return null }
-        val dur = (System.currentTimeMillis() - started) / 1000.0
-        val ok = runCatching { r.stop() }.isSuccess
-        runCatching { r.release() }
-        recorder = null
         recording.value = false
-        val f = file; file = null
-        if (cancel || !ok || dur < 0.7 || f == null) { f?.delete(); return null }
-        val data = runCatching { f.readBytes() }.getOrNull()
-        f.delete()
-        if (data == null || data.isEmpty()) return null
-        val a = Attachment(AttachmentKind.voice, mime = "audio/mp4", duration = minOf(dur, MAX_SECONDS), size = data.size,
-            waveform = downsample(levels.toList(), 64))
-        return data to a
+        val lv = levels.toList()
+        io.execute {
+            val r = recorder ?: return@execute
+            val dur = (System.currentTimeMillis() - started) / 1000.0
+            val ok = runCatching { r.stop() }.isSuccess
+            runCatching { r.release() }
+            recorder = null
+            val f = file; file = null
+            if (cancel || !ok || dur < 0.7 || f == null) { f?.delete(); return@execute }
+            val data = runCatching { f.readBytes() }.getOrNull()
+            f.delete()
+            if (data == null || data.isEmpty()) return@execute
+            val a = Attachment(AttachmentKind.voice, mime = "audio/mp4", duration = minOf(dur, MAX_SECONDS), size = data.size,
+                waveform = downsample(lv, 64))
+            if (onResult != null) main.post { onResult(data to a) }
+        }
     }
 
     fun downsample(l: List<Float>, n: Int): List<Int> {

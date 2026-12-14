@@ -12,6 +12,7 @@ private func durationText(_ s: Int) -> String {
 struct LinkPreviewCard: View {
     let preview: LinkPreview
     let color: Color
+    var flush = false   // 2.10.6: inside the bubble edge to edge (no inset, no rounded card)
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -61,8 +62,8 @@ struct LinkPreviewCard: View {
             }
             .frame(width: 250)
             .foregroundStyle(color)
-            .background(color.opacity(0.08))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .background(color.opacity(flush ? 0.1 : 0.08))
+            .clipShape(RoundedRectangle(cornerRadius: flush ? 0 : 10))
         }
         .buttonStyle(.plain)
     }

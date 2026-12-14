@@ -30,6 +30,13 @@ data class Attachment(
     val lat: Double? = null,
     val lon: Double? = null,
     val place: String? = null,
+    val album: String? = null,           // 1.9.5: photos/videos sent together share it (shown as a stack); older apps ignore it
+    // 1.9.5: Live Photo motion (iOS sends it as a second encrypted blob); older apps show only the still
+    val liveId: String? = null,
+    val liveKey: ByteArray? = null,
+    val liveSha: String? = null,
+    val liveSize: Int = 0,
+    val liveLocal: String? = null,       // local only
     // local only
     val localFile: String? = null,
     val failed: Boolean? = null,
@@ -37,7 +44,7 @@ data class Attachment(
     // ByteArray fields compare by content so unchanged messages don't redraw
     override fun equals(other: Any?): Boolean = other is Attachment && kind == other.kind && blobId == other.blobId &&
         sha256 == other.sha256 && size == other.size && localFile == other.localFile && failed == other.failed &&
-        lat == other.lat && lon == other.lon && name == other.name && (key?.contentEquals(other.key) ?: (other.key == null))
+        lat == other.lat && lon == other.lon && name == other.name && liveId == other.liveId && liveLocal == other.liveLocal && (key?.contentEquals(other.key) ?: (other.key == null))
     override fun hashCode(): Int = (blobId ?: "").hashCode() * 31 + kind.hashCode() + (localFile ?: "").hashCode()
 
     /** Fields sent inside the PM1 message (no local state). */
@@ -53,6 +60,9 @@ data class Attachment(
         waveform?.let { w -> put("wave", Prim.b64(ByteArray(w.size) { i -> w[i].coerceIn(0, 255).toByte() })) }
         if (lat != null && lon != null) { put("lat", lat); put("lon", lon) }
         place?.let { put("place", it.take(200)) }
+        album?.let { put("album", it.take(64)) }
+        if (liveId != null && liveKey != null && liveSha != null)
+            put("live", buildJsonObject { put("id", liveId); put("key", Prim.b64(liveKey)); put("sha256", liveSha); put("size", liveSize) })
     }
 
     /** Swift Codable form (stored in chats.json and the backup). */
@@ -69,6 +79,11 @@ data class Attachment(
         waveform?.let { put("waveform", JsonArray(it.map { v -> JsonPrimitive(v) })) }
         lat?.let { put("lat", it) }; lon?.let { put("lon", it) }
         place?.let { put("place", it) }
+        album?.let { put("album", it) }
+        if (liveId != null || liveLocal != null) put("live", buildJsonObject {   // same shape as iOS LivePart (Codable)
+            liveId?.let { put("blobId", it) }; liveKey?.let { put("key", SwiftJson.data(it)) }; liveSha?.let { put("sha256", it) }
+            put("size", liveSize); liveLocal?.let { put("localFile", it) }
+        })
         localFile?.let { put("localFile", it) }
         failed?.let { put("failed", it) }
     }
@@ -88,7 +103,7 @@ data class Attachment(
             val lat = d.d("lat"); val lon = d.d("lon")
             var a = Attachment(k, mime = (d.s("mime") ?: "application/octet-stream").take(100), size = d.i("size") ?: 0,
                 name = d.s("name")?.take(200), width = d.i("w"), height = d.i("h"), duration = d.d("dur"), thumb = thumb,
-                waveform = wave, lat = lat, lon = lon, place = d.s("place")?.take(200))
+                waveform = wave, lat = lat, lon = lon, place = d.s("place")?.take(200), album = d.s("album")?.take(64))
             if (k != AttachmentKind.location) {
                 val id = d.s("id") ?: return null
                 if (id.length != 32 || !HEX.matches(id)) return null
@@ -97,6 +112,12 @@ data class Attachment(
                 val sha = d.s("sha256") ?: return null
                 if (sha.length != 64) return null
                 a = a.copy(blobId = id, key = key, sha256 = sha)
+                val l = d["live"] as? JsonObject
+                if (k == AttachmentKind.image && l != null) {
+                    val lid = l.s("id"); val lk = l.s("key")?.let { runCatching { Prim.unb64(it) }.getOrNull() }; val ls = l.s("sha256")
+                    if (lid != null && lid.length == 32 && HEX.matches(lid) && lk != null && lk.size == 32 && ls != null && ls.length == 64)
+                        a = a.copy(liveId = lid, liveKey = lk, liveSha = ls, liveSize = minOf(l.i("size") ?: 0, 30_000_000))
+                }
             } else {
                 if (lat == null || lon == null || kotlin.math.abs(lat) > 90 || kotlin.math.abs(lon) > 180) return null
             }
@@ -106,11 +127,13 @@ data class Attachment(
         fun fromStored(e: JsonElement?): Attachment? {
             val o = e as? JsonObject ?: return null
             val k = kindOf(o.s("kind")) ?: return null
-            return Attachment(k, blobId = o.s("blobId"), key = SwiftJson.data(o["key"]), sha256 = o.s("sha256"),
+            val lv = o["live"] as? JsonObject
+            return Attachment(liveId = lv?.s("blobId"), liveKey = lv?.let { SwiftJson.data(it["key"]) }, liveSha = lv?.s("sha256"),
+                liveSize = lv?.i("size") ?: 0, liveLocal = lv?.s("localFile"), kind = k, blobId = o.s("blobId"), key = SwiftJson.data(o["key"]), sha256 = o.s("sha256"),
                 mime = o.s("mime") ?: "application/octet-stream", size = o.i("size") ?: 0, name = o.s("name"),
                 width = o.i("width"), height = o.i("height"), duration = o.d("duration"), thumb = SwiftJson.data(o["thumb"]),
                 waveform = (o["waveform"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull },
-                lat = o.d("lat"), lon = o.d("lon"), place = o.s("place"), localFile = o.s("localFile"),
+                lat = o.d("lat"), lon = o.d("lon"), place = o.s("place"), album = o.s("album"), localFile = o.s("localFile"),
                 failed = (o["failed"] as? JsonPrimitive)?.booleanOrNull)
         }
 

@@ -59,8 +59,11 @@ import io.github.za7ef.projectm.data.Attachment
 import io.github.za7ef.projectm.data.AttachmentKind
 import io.github.za7ef.projectm.data.attachment
 import io.github.za7ef.projectm.core.MediaPrep
+import androidx.compose.ui.graphics.asImageBitmap
 import io.github.za7ef.projectm.core.VoiceRecorder
 import io.github.za7ef.projectm.core.Sounds
+import io.github.za7ef.projectm.core.CallRecord
+import io.github.za7ef.projectm.core.CallOutcome
 import io.github.za7ef.projectm.data.ChatID
 import io.github.za7ef.projectm.data.readBy
 import io.github.za7ef.projectm.data.sentTo
@@ -70,6 +73,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -95,6 +99,30 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         onDispose { if (restricted && !core.hideContent.value) w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
     val listState = rememberLazyListState()
+    // 1.9.5: animated backgrounds: a soft kick on open, a push when the keyboard shows (up) or hides
+    val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    var imeSeen by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(imeOpen) {
+        if (imeSeen == null) BgMotion.kick(0.6) else if (imeOpen) BgMotion.kick(1.0, 0.10) else BgMotion.kick(0.8, -0.07)
+        imeSeen = imeOpen
+    }
+    // 1.9.5: iMessage «jelly» rows: each scroll delta nudges a spring that pulls back to 0; rows far from the
+    // middle of the list lag more. Read only inside graphicsLayer, so scrolling never recomposes the rows.
+    val jellyLag = remember { androidx.compose.animation.core.Animatable(0f) }
+    val jellyScope = rememberCoroutineScope()
+    val jellyConn = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                                      source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                val dy = consumed.y
+                if (dy != 0f && kotlin.math.abs(dy) < 600f) jellyScope.launch {
+                    jellyLag.snapTo((jellyLag.value + dy * 0.22f).coerceIn(-48f, 48f))
+                    jellyLag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 260f))
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
     var draft by rememberSaveable { mutableStateOf("") }
     // 1.9.2: link preview for the first https URL in the draft (sender-side fetch, 600 ms after typing stops)
     var linkPreview by remember { mutableStateOf<io.github.za7ef.projectm.core.LinkPreview?>(null) }
@@ -139,19 +167,54 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
             val items = withContext(Dispatchers.IO) { runCatching { work() }.getOrDefault(emptyList()) }
             preparing = false
             if (items.isEmpty()) { Toast.makeText(ctx, L.s(R.string.s0538), Toast.LENGTH_SHORT).show(); return@launch }
-            for ((data, meta) in items) { core.sendAttachment(data, meta, caption, peer); caption = "" }   // caption on the first item only
+            // 1.9.5: several photos/videos in one send share an album id → shown as one stack (iMessage)
+            val visual = items.count { it.second.kind == AttachmentKind.image || it.second.kind == AttachmentKind.video }
+            val album = if (visual > 1) java.util.UUID.randomUUID().toString() else null
+            for ((data, meta) in items) {
+                val m2 = if (album != null && (meta.kind == AttachmentKind.image || meta.kind == AttachmentKind.video)) meta.copy(album = album) else meta
+                core.sendAttachment(data, m2, caption, peer); caption = ""   // caption on the first item only
+            }
+        }
+    }
+    // 1.9.5 (iMessage): picked photos/videos wait in the composer as thumbnails; tap one to edit, ✕ to remove,
+    // the send button sends them all (an album when 2+) with the typed text as the caption
+    val staged = remember { mutableStateListOf<StagedMedia>() }
+    var editingStaged by remember { mutableStateOf<StagedMedia?>(null) }
+    fun sendStaged() {
+        val items = staged.toList(); staged.clear()
+        val original = sendOriginal
+        var caption = takeCaption()
+        val album = if (items.size > 1) java.util.UUID.randomUUID().toString() else null
+        preparing = true
+        scope.launch {
+            for (it in items) {
+                val prepared = withContext(Dispatchers.IO) {
+                    runCatching {
+                        when (val m = it.media) {
+                            is CapturedMedia.Photo -> MediaPrep.image(m.data, original)
+                            is CapturedMedia.Video -> MediaPrep.video(ctx, contentUri(ctx, m.file))?.let { p -> p.first to p.second.copy(mime = "video/mp4") }
+                        }
+                    }.getOrNull()
+                }
+                (it.media as? CapturedMedia.Video)?.file?.delete()
+                if (prepared == null) { Toast.makeText(ctx, L.s(R.string.s0538), Toast.LENGTH_SHORT).show(); continue }
+                core.sendAttachment(prepared.first, prepared.second.copy(album = album), caption, peer); caption = ""
+            }
+            preparing = false
         }
     }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty()) {
-            val original = sendOriginal
-            prepareAndSend {
-                uris.mapNotNull { u ->
-                    val type = ctx.contentResolver.getType(u) ?: ""
-                    if (type.startsWith("video/")) MediaPrep.video(ctx, u)
-                    else MediaPrep.readAll(ctx, u)?.let { MediaPrep.image(it, original) }
-                }
+        if (uris.isNotEmpty()) scope.launch {
+            preparing = true
+            val gifs = ArrayList<android.net.Uri>()
+            for (u in uris) {
+                val type = ctx.contentResolver.getType(u) ?: ""
+                if (type == "image/gif") { gifs.add(u); continue }
+                val item = withContext(Dispatchers.IO) { StagedMedia.load(ctx, u, type.startsWith("video/")) }
+                if (item != null) staged.add(item)
             }
+            preparing = false
+            if (gifs.isNotEmpty()) prepareAndSend { gifs.mapNotNull { u -> MediaPrep.readAll(ctx, u)?.let { MediaPrep.image(it, sendOriginal) } } }
         }
     }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -166,6 +229,16 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         if (u != null) prepareAndSend { listOfNotNull(MediaPrep.file(ctx, u)) }
     }
 
+    // 1.9.5: where the unread messages start, captured before opening marks them read («N رسالة غير مقروءة»)
+    val unreadAtOpen = remember(peer) {
+        val u = messages.filter { !it.outgoing && it.status == ChatStatus.received && it.system != true }
+        u.firstOrNull()?.id to u.size
+    }
+    var unreadScrollPending by remember(peer) { mutableStateOf(unreadAtOpen.first != null) }
+    var newWhileUp by remember(peer) { mutableStateOf(0) }
+    // 1.9.5: call bubbles (local call log of this chat, like WhatsApp; nothing extra is sent)
+    val callLog by core.calls.log.collectAsStateWithLifecycle()
+    val chatCalls = remember(callLog, peer) { callLog.filter { it.peer == peer } }
     DisposableEffect(peer) { core.open(peer); onDispose { core.close(peer) } }
     // follow a new message only when the reader is at the bottom, or it is our own
     // ids on screen when the chat opened: only messages that arrive after that animate in / make a sound
@@ -176,8 +249,11 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     }
     LaunchedEffect(messages.size) {
         val last = messages.lastOrNull() ?: return@LaunchedEffect
+        if (unreadScrollPending) return@LaunchedEffect      // 1.9.5: opening at the unread bar, not the bottom
+        if (last.id !in seen && !last.outgoing && last.system != true && listState.firstVisibleItemIndex > 1) newWhileUp++
         if (last.id !in seen && last.system != true) { if (last.outgoing) Sounds.sent(ctx) else { Sounds.received(ctx); seen.add(last.id) } }
-        if (listState.firstVisibleItemIndex <= 1 || last.outgoing) listState.scrollToItem(0)
+        // follow only when the reader is already at the bottom (and not dragging), or it's our own message
+        if ((listState.firstVisibleItemIndex <= 1 && !listState.isScrollInProgress) || last.outgoing) listState.scrollToItem(0)
         if (!last.outgoing) core.open(peer)
     }
 
@@ -196,7 +272,18 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                         }
                     }
                 } else {
-                    val rows = remember(messages) { buildRows(messages, ChatID.listId(peer) != null) }
+                    val rows = remember(messages, chatCalls) { buildRows(messages, ChatID.listId(peer) != null, chatCalls, unreadAtOpen.first, unreadAtOpen.second) }
+                    // 1.9.5: open with the unread bar near the top of the screen
+                    LaunchedEffect(Unit) {
+                        if (!unreadScrollPending || listState.isScrollInProgress) { unreadScrollPending = false; return@LaunchedEffect }
+                        val i = rows.indexOfFirst { it is Row_.Unread }
+                        if (i >= 0) {
+                            listState.scrollToItem(i + 1)
+                            val vh = listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset
+                            listState.scrollToItem(i + 1, -(vh * 0.7f).toInt())
+                        }
+                        unreadScrollPending = false
+                    }
                     LaunchedEffect(hitId) {
                         val i = rows.indexOfFirst { it is Row_.Msg && it.m.id == hitId }
                         if (i >= 0) listState.animateScrollToItem(i + 1)   // +1: the typing row sits first
@@ -205,7 +292,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                         state = listState, reverseLayout = true,
                         verticalArrangement = Arrangement.Top,
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 72.dp, bottom = 6.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(if (reduceMotion) Modifier else Modifier.nestedScroll(jellyConn)),
                     ) {
                         item(key = "typing") {
                             val typing by core.typing.collectAsStateWithLifecycle()
@@ -214,8 +301,11 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                 exit = androidx.compose.animation.scaleOut(targetScale = 0.6f) + androidx.compose.animation.fadeOut()) { TypingBubble() }
                         }
                         items(rows, key = { it.key }) { r ->
-                            when (r) {
+                            Box(Modifier.jellyRow(listState, r.key, jellyLag)) { when (r) {
                                 is Row_.Day -> DayCapsule(r.label)
+                                is Row_.Unread -> UnreadBar(r.count)
+                                is Row_.Album -> PhotoStack(core, peer, r.items, Modifier.animateItem()) { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, if (kind == AttachmentKind.video) "video/mp4" else "image/jpeg") }
+                                is Row_.Call -> CallBubble(r.c) { startCall(peer, r.c.video) }
                                 is Row_.Receipt -> Box(Modifier.fillMaxWidth()) {
                                     var showReaders by remember { mutableStateOf(false) }
                                     Text(r.text, color = if (r.failed) PM.danger else PM.secondary, fontSize = 12.sp,
@@ -236,8 +326,26 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                     val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("text", r.m.text))
                                 }, highlight = r.m.id == hitId) }
-                            }
+                            } }
                         }
+                    }
+                }
+                // 1.9.5: scroll-to-bottom button with a badge for messages that arrived while scrolled up
+                val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+                LaunchedEffect(showDown) { if (!showDown) newWhileUp = 0 }
+                androidx.compose.animation.AnimatedVisibility(showDown && messages.isNotEmpty(),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                    enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                    Box {
+                        Box(Modifier.size(40.dp).clip(CircleShape).glass(CircleShape)
+                            .clickable { newWhileUp = 0; scope.launch { listState.animateScrollToItem(0) } }
+                            .semantics { contentDescription = "الانتقال إلى آخر رسالة" },
+                            contentAlignment = Alignment.Center) { Glyph(PMIcon.chevronDown, PM.text, Modifier.size(18.dp)) }
+                        if (newWhileUp > 0) Text(if (newWhileUp > 99) "99+" else "$newWhileUp", color = Color.White, fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            modifier = Modifier.align(Alignment.TopCenter).offset(y = (-9).dp).clip(RoundedCornerShape(50))
+                                .background(PM.accent).padding(horizontal = 5.dp).defaultMinSize(minWidth = 18.dp))
                     }
                 }
             }
@@ -279,8 +387,11 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 gamesAllowed = ChatID.listId(peer) == null,
                 stickersOpen = showStickers, onStickers = { showStickers = !showStickers },
                 onVoice = { data, meta -> core.sendAttachment(data, meta, "", peer) },
+                hasStaged = staged.isNotEmpty() && editing == null,
+                staged = if (staged.isEmpty() || editing != null) null else { { StagedStrip(staged, onEdit = { editingStaged = it }, onRemove = { s -> staged.remove(s); (s.media as? CapturedMedia.Video)?.file?.delete() }) } },
                 onSend = {
                     val e = editing
+                    if (e == null && staged.isNotEmpty()) { sendStaged(); return@Composer }
                     if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, L.s(R.string.s0448), Toast.LENGTH_SHORT).show(); editing = null }
                     else core.send(draft, peer, linkPreview?.takeIf { it.url == previewUrl })
                     draft = ""; linkPreview = null; linkDismissed = null
@@ -306,6 +417,18 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         onEncryption = { showContact = false; showSafety = true }, onReset = { showContact = false; confirmResetGlobal.value = true },
         onCleared = { showContact = false })
     if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })
+    editingStaged?.let { s ->
+        androidx.compose.ui.window.Dialog({ editingStaged = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                MediaEditor(s.media, "تم", onRetake = { editingStaged = null }) { m, cap ->
+                    val i = staged.indexOfFirst { it.id == s.id }
+                    if (i >= 0) scope.launch { withContext(Dispatchers.IO) { StagedMedia.from(ctx, s.id, m) }?.let { staged[i] = it } }
+                    if (cap.isNotBlank()) draft = cap
+                    editingStaged = null
+                }
+            }
+        }
+    }
     if (showCamera) CameraCapture(L.s(R.string.s0112), onDismiss = { showCamera = false }) { m, cap ->
         val original = sendOriginal
         when (m) {
@@ -432,6 +555,9 @@ private fun DayCapsule(label: String) {
 /** Rows of the reversed list: messages, day capsules, and the receipt under the last outgoing message. */
 private sealed class Row_(val key: String) {
     class Msg(val m: ChatMessage, val tail: Boolean, val gapAbove: Boolean) : Row_(m.id)
+    class Unread(val count: Int) : Row_("unread")
+    class Album(val items: List<ChatMessage>) : Row_("al-" + items.first().id)
+    class Call(val c: CallRecord) : Row_("call-" + c.id + if (c.outgoing) "-o" else "-i")
     class Day(val label: String, k: String) : Row_("d-$k")
     class Receipt(val text: String, val failed: Boolean, val readers: List<String> = emptyList()) : Row_("receipt")
 }
@@ -449,22 +575,89 @@ private fun dayLabel(ms: Long): String {
     }
 }
 
-private fun buildRows(messages: List<ChatMessage>, isList: Boolean = false): List<Row_> {
-    val out = ArrayList<Row_>(messages.size + 8)
+private fun buildRows(messages: List<ChatMessage>, isList: Boolean = false, calls: List<CallRecord> = emptyList(),
+                      firstUnread: String? = null, unreadCount: Int = 0): List<Row_> {
+    val out = ArrayList<Row_>(messages.size + calls.size + 8)
     val lastOut = messages.indexOfLast { it.outgoing && it.system != true }
+    val callsDesc = calls.sortedByDescending { it.date }
+    var ci = 0
+    // 1.9.5: photos/videos sent together (same album id, same author) become one stack row
+    fun albumKey(m: ChatMessage?): String? {
+        val a = m?.attachment ?: return null
+        if (m.deleted == true || a.album == null || (a.kind != AttachmentKind.image && a.kind != AttachmentKind.video)) return null
+        return a.album + (if (m.outgoing) "o" else "i") + (m.sender ?: "")
+    }
+    val pending = ArrayList<ChatMessage>()
     // walk newest → oldest (the list is reversed)
     for (i in messages.indices.reversed()) {
         val m = messages[i]
+        // 1.9.5: call bubbles newer than this message go first (= below it on screen)
+        while (ci < callsDesc.size && callsDesc[ci].date >= m.date) { out.add(Row_.Call(callsDesc[ci])); ci++ }
         val next = messages.getOrNull(i + 1)
         val prev = messages.getOrNull(i - 1)
         if (i == lastOut) receipt(m, isList)?.let { out.add(it) }   // iOS: status line under the last outgoing message
+        val ak = albumKey(m)
+        if (ak != null && (albumKey(next) == ak || albumKey(prev) == ak)) {
+            pending.add(0, m)
+            if (albumKey(prev) == ak) continue          // older members still to come
+            out.add(Row_.Album(pending.toList())); pending.clear()
+            if (m.id == firstUnread && unreadCount > 0) out.add(Row_.Unread(unreadCount))
+            if (prev == null || dayKey(prev.date) != dayKey(m.date) || m.date - prev.date > 3_600_000) out.add(Row_.Day(dayLabel(m.date), m.id))
+            continue
+        }
         val sameAsNext = next != null && next.outgoing == m.outgoing && next.sender == m.sender && next.system != true && next.date - m.date < 60_000 && dayKey(next.date) == dayKey(m.date)
         val newDay = prev == null || dayKey(prev.date) != dayKey(m.date) || m.date - prev.date > 3_600_000
         val sameAsPrev = !newDay && prev != null && prev.outgoing == m.outgoing && prev.sender == m.sender && prev.system != true && m.date - prev.date < 60_000
         out.add(Row_.Msg(m, tail = !sameAsNext, gapAbove = !sameAsPrev))
+        if (m.id == firstUnread && unreadCount > 0) out.add(Row_.Unread(unreadCount))   // shows above the message
         if (newDay) out.add(Row_.Day(dayLabel(m.date), m.id))
     }
+    while (ci < callsDesc.size) { out.add(Row_.Call(callsDesc[ci])); ci++ }
     return out
+}
+
+/** 1.9.5: «N رسالة غير مقروءة» above the first unread message, like WhatsApp. */
+@Composable
+private fun UnreadBar(count: Int) {
+    Text(if (count == 1) "رسالة واحدة غير مقروءة" else "$count رسالة غير مقروءة", color = PM.secondary, fontSize = 12.sp,
+        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Color.White.copy(alpha = 0.08f)).padding(vertical = 5.dp))
+}
+
+/** 1.9.5: a call in the chat: icon, «مكالمة صوتية/فيديو», outcome or duration, time. Tap = call back, same type. */
+@Composable
+private fun CallBubble(c: CallRecord, onCall: () -> Unit) {
+    val missed = c.outcome == CallOutcome.failed || (!c.outgoing && c.outcome != CallOutcome.completed)
+    val sub = when {
+        c.outcome == CallOutcome.completed -> { val s = c.duration.toInt(); if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
+        c.outcome == CallOutcome.failed -> "فشل الاتصال"
+        c.outcome == CallOutcome.busy && c.outgoing -> "مشغول"
+        c.outgoing -> "لم يتم الرد عليها"
+        else -> "لم يتم الرد"
+    }
+    val tint = if (missed) PM.danger else PM.accent
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(c.date))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            if (!c.outgoing) Spacer(Modifier.weight(1f))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Row(Modifier.width(240.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.1f)).clickable(onClick = onCall)
+                    .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                        Glyph(if (c.video) PMIcon.video else PMIcon.phone, tint, Modifier.size(16.dp))
+                        Glyph(if (c.outgoing) PMIcon.arrowOut else PMIcon.arrowIn, if (missed) PM.danger else Color(0xFF34C759),
+                            Modifier.size(10.dp).align(Alignment.BottomEnd))
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(if (c.video) "مكالمة فيديو" else "مكالمة صوتية", color = PM.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(sub, color = if (missed) PM.danger else PM.secondary, fontSize = 12.sp)
+                    }
+                    Text(time, color = PM.secondary, fontSize = 11.sp)
+                }
+            }
+            if (c.outgoing) Spacer(Modifier.weight(1f))
+        }
+    }
 }
 
 private fun receipt(m: ChatMessage, isList: Boolean): Row_.Receipt? = when (m.status) {
@@ -486,28 +679,29 @@ private class BubbleShape(val tail: Boolean, val tailOnRight: Boolean) : Shape {
         val d = density.density
         val w = 6f * d
         val bodyW = size.width - w
-        val r = minOf(18f * d, size.height / 2, bodyW / 2)
+        // 1.9.5: iMessage-soft corners (squircle-like: the curve starts further out and eases in) and the iMessage tail
+        val sR = minOf(18f * 1.28f * d, size.height / 2, bodyW / 2)
+        val c = sR * 0.2f
         val minY = 0f; val maxY = size.height
-        // draw for a right tail in "body" coordinates, mirror for the left
         fun x(v: Float) = if (tailOnRight) v else size.width - v
         val minX = 0f; val maxX = bodyW
         val p = Path()
-        p.moveTo(x(minX + r), minY)
-        p.lineTo(x(maxX - r), minY)
-        p.quadraticBezierTo(x(maxX), minY, x(maxX), minY + r)
-        if (tail) {
-            p.lineTo(x(maxX), maxY - 12 * d)
-            p.cubicTo(x(maxX), maxY - 4 * d, x(maxX + w * 0.5f), maxY - 0.5f * d, x(maxX + w), maxY)
-            p.cubicTo(x(maxX + w * 0.2f - 4 * d), maxY + 0.5f * d, x(maxX - 5 * d), maxY - 1 * d, x(maxX - 10 * d), maxY - 3 * d)
-            p.quadraticBezierTo(x(maxX - 14 * d), maxY, x(maxX - r - 4 * d), maxY)
+        p.moveTo(x(minX + sR), minY)
+        p.lineTo(x(maxX - sR), minY)
+        p.cubicTo(x(maxX - c), minY, x(maxX), minY + c, x(maxX), minY + sR)
+        if (tail && size.height >= 28 * d) {
+            p.lineTo(x(maxX), maxY - 11 * d)
+            p.cubicTo(x(maxX), maxY - 1 * d, x(maxX + w), maxY, x(maxX + w), maxY)
+            p.cubicTo(x(maxX + w - 4 * d), maxY + 0.5f * d, x(maxX - 3.5f * d), maxY - 1 * d, x(maxX - 7 * d), maxY - 4 * d)
+            p.cubicTo(x(maxX - 11 * d), maxY, x(maxX - 16 * d), maxY, x(maxX - 16 * d), maxY)
         } else {
-            p.lineTo(x(maxX), maxY - r)
-            p.quadraticBezierTo(x(maxX), maxY, x(maxX - r), maxY)
+            p.lineTo(x(maxX), maxY - sR)
+            p.cubicTo(x(maxX), maxY - c, x(maxX - c), maxY, x(maxX - sR), maxY)
         }
-        p.lineTo(x(minX + r), maxY)
-        p.quadraticBezierTo(x(minX), maxY, x(minX), maxY - r)
-        p.lineTo(x(minX), minY + r)
-        p.quadraticBezierTo(x(minX), minY, x(minX + r), minY)
+        p.lineTo(x(minX + sR), maxY)
+        p.cubicTo(x(minX + c), maxY, x(minX), maxY - c, x(minX), maxY - sR)
+        p.lineTo(x(minX), minY + sR)
+        p.cubicTo(x(minX), minY + c, x(minX + c), minY, x(minX + sR), minY)
         p.close()
         return Outline.Generic(p)
     }
@@ -527,8 +721,10 @@ private fun KeyChangedBanner(accept: () -> Unit) {
 private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onOpen: (File, AttachmentKind) -> Unit,
                    onEdit: () -> Unit, onCopy: () -> Unit, highlight: Boolean = false) {
     // 1.8: «سمة الدردشة» colours (per chat, like iOS); text turns black on light bubbles
-    val fill = (if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")) ?: (if (m.outgoing) PM.outBubble else PM.inBubble)
-    val ink = Appearance.textOn(fill)   // 1.8.2: iOS auto-contrast (WCAG luminance)
+    val custom = if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")
+    // 1.9.5 iMessage glass: incoming = ~50 % dark-gray tint (the wallpaper shows through), outgoing slightly translucent
+    val fill = custom ?: (if (m.outgoing) PM.outBubble.copy(alpha = 0.92f) else Color(0xFF525252).copy(alpha = 0.55f))
+    val ink = if (custom == null && !m.outgoing) Color.White else Appearance.textOn(fill.copy(alpha = 1f))   // 1.8.2: iOS auto-contrast (WCAG luminance)
     val ts = Appearance.textSize         // 1.8.2: «حجم النص»
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -549,7 +745,10 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             val att = m.deleted != true && m.attachment != null
             val sticker = att && m.attachment?.kind == AttachmentKind.sticker
             val media = att && m.attachment?.kind.let { it == AttachmentKind.image || it == AttachmentKind.video || it == AttachmentKind.location || it == AttachmentKind.gif }
-            val inset = if (media) 3.dp else if (att) 4.dp else 14.dp
+            // 1.9.5: photos/videos and link previews fill the bubble edge to edge, like WhatsApp
+            val lpFlush = m.deleted != true && !att && !m.hasGame && m.statusRef == null && !core.isRestricted(peer) && m.extra["link"] != null
+            val flush = lpFlush || (att && m.attachment?.kind.let { it == AttachmentKind.image || it == AttachmentKind.video })
+            val inset = if (flush) 0.dp else if (media) 3.dp else if (att) 4.dp else 14.dp
             val shape = BubbleShape(tail, tailOnRight = !m.outgoing)   // iOS: tailOnRight = (RTL) != outgoing
             val tailPad = 6.dp
             Column(
@@ -558,15 +757,17 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     .then(if (highlight) Modifier.border(2.dp, Color(0xFFFFD60A), shape) else Modifier)
                     .combinedClickable(onClick = {}, onLongClick = { if (m.deleted != true) menu = true })
                     // the tail lives in the extra 6 dp on the outer side (RTL: end = left for mine, start = right for theirs)
-                    .padding(start = inset + (if (m.outgoing) 0.dp else tailPad),
-                        end = inset + (if (m.outgoing) tailPad else 0.dp), top = if (media) 3.dp else if (att) 4.dp else 8.dp, bottom = if (media) 3.dp else if (att) 4.dp else 8.dp)
+                    .then(if (flush) Modifier else Modifier.padding(start = inset + (if (m.outgoing) 0.dp else tailPad),
+                        end = inset + (if (m.outgoing) tailPad else 0.dp), top = if (media) 3.dp else if (att) 4.dp else 8.dp, bottom = if (media) 3.dp else if (att) 4.dp else 8.dp))
             ) {
                 if (m.hasGame && m.deleted != true) {
                     GameCard(core, peer, m, ink)
                 } else if (att) {
-                    AttachmentContent(core, peer, m, onOpen)
+                    AttachmentContent(core, peer, m, onOpen, flush = flush)
                     if (m.text.isNotEmpty()) Text(m.text, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
-                        style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
+                        style = TextStyle(textDirection = TextDirection.Content),
+                        modifier = if (flush) Modifier.widthIn(max = 256.dp).padding(start = 12.dp, end = 12.dp, top = 6.dp) else Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
+                    if (flush && m.text.isNotEmpty()) BubbleTime(m.date, ink)
                 } else {
                     // a reply to a status: the status label as a quote
                     // iOS StatusQuote: a bar, «رد على تحديث» in bold, then the status label
@@ -578,18 +779,24 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                             Text(m.statusRef, fontSize = 12.sp, color = ink, maxLines = 2)
                         }
                     }
+                    // 1.9.2: the sender's link preview (never in a restricted chat)
+                    val lp = if (m.deleted != true && !core.isRestricted(peer)) remember(m.extra["link"]) { io.github.za7ef.projectm.core.LinkPreview.fromJson(m.extra["link"]) } else null
+                    // 1.9.5: like WhatsApp, the previewed URL is hidden from the text when its card is shown (copy/forward keep the full text)
+                    val shown = if (lp != null && m.text.contains(lp.url)) m.text.replaceFirst(lp.url, "").trim() else m.text
                     val body = when {
                         m.deleted == true -> AnnotatedString(L.s(R.string.s1109))
                         m.hasGame -> AnnotatedString(L.s(R.string.s1104))
-                        else -> linkified(m.text, ink)
+                        else -> linkified(shown, ink)
                     }
-                    // 1.9.2: the sender's link preview (never in a restricted chat)
-                    if (m.deleted != true && !core.isRestricted(peer)) remember(m.extra["link"]) { io.github.za7ef.projectm.core.LinkPreview.fromJson(m.extra["link"]) }
-                        ?.let { LinkPreviewCard(it, ink) }
-                    Text(body, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = if (m.deleted == true) PM.secondary else ink,
-                        style = TextStyle(textDirection = TextDirection.Content))
+                    lp?.let { LinkPreviewCard(it, ink, flush = lpFlush) }
+                    val fx = if (lpFlush && lp != null) Modifier.widthIn(max = 262.dp).padding(horizontal = 12.dp)
+                        else if (lpFlush) Modifier.padding(horizontal = 20.dp, vertical = 8.dp)   // unreadable preview: the normal text bubble
+                        else Modifier
+                    if (body.text.isNotEmpty()) Text(body, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = if (m.deleted == true) PM.secondary else ink,
+                        style = TextStyle(textDirection = TextDirection.Content), modifier = fx.then(if (lpFlush && lp != null) Modifier.padding(top = 6.dp) else Modifier))
                     if (m.edited == true || core.isStarred(m)) Text((if (core.isStarred(m)) "★ " else "") + (if (m.edited == true) L.s(R.string.s1006) else ""),
-                        fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
+                        fontSize = 11.sp, color = ink.copy(alpha = 0.6f), modifier = fx)
+                    if (lpFlush && lp != null) BubbleTime(m.date, ink)
                 }
             }
             val file = core.localFile(m)
@@ -677,3 +884,73 @@ private fun ChatSearchBar(q: String, set: (String) -> Unit, count: String, up: (
         }
     }
 }
+
+/** 1.9.5: the time at the bottom of an edge-to-edge bubble (photo + caption, link preview). */
+@Composable
+private fun ColumnScope.BubbleTime(date: Long, ink: Color) {
+    Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(date)), color = ink.copy(alpha = 0.65f), fontSize = 11.sp,
+        modifier = Modifier.align(Alignment.End).padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp))
+}
+
+/** 1.9.5: a photo/video waiting in the composer. Videos live as a file in the camera cache (the editor and FileProvider need one). */
+class StagedMedia(val id: String, val media: CapturedMedia, val thumb: androidx.compose.ui.graphics.ImageBitmap?) {
+    val isVideo get() = media is CapturedMedia.Video
+    companion object {
+        fun load(ctx: android.content.Context, uri: android.net.Uri, video: Boolean): StagedMedia? = runCatching {
+            val id = java.util.UUID.randomUUID().toString()
+            if (video) {
+                val f = File(File(ctx.cacheDir, "camera").apply { mkdirs() }, "staged-$id.mp4")
+                ctx.contentResolver.openInputStream(uri)?.use { inp -> f.outputStream().use { inp.copyTo(it) } } ?: return null
+                from(ctx, id, CapturedMedia.Video(f))
+            } else {
+                val d = MediaPrep.readAll(ctx, uri) ?: return null
+                from(ctx, id, CapturedMedia.Photo(d))
+            }
+        }.getOrNull()
+
+        fun from(ctx: android.content.Context, id: String, m: CapturedMedia): StagedMedia? = runCatching {
+            val thumb = when (m) {
+                is CapturedMedia.Photo -> MediaPrep.decode(m.data, 240)
+                is CapturedMedia.Video -> android.media.MediaMetadataRetriever().run {
+                    try { setDataSource(m.file.path); getFrameAtTime(0) } finally { release() }
+                }
+            }
+            StagedMedia(id, m, thumb?.asImageBitmap())
+        }.getOrNull()
+    }
+}
+
+/** Thumbnails above the text field (horizontal scroll), each with ✕; tap = the editor. */
+@Composable
+private fun StagedStrip(items: List<StagedMedia>, onEdit: (StagedMedia) -> Unit, onRemove: (StagedMedia) -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items, key = { it.id }) { s ->
+            Box(Modifier.size(88.dp, 110.dp)) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(PM.surface2).clickable { onEdit(s) }, contentAlignment = Alignment.Center) {
+                    s.thumb?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                    if (s.isVideo) Box(Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                        Glyph(PMIcon.play, Color.White, Modifier.size(13.dp))
+                    }
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
+                    .clickable { onRemove(s) }.semantics { contentDescription = "إزالة" }, contentAlignment = Alignment.Center) {
+                    Glyph(PMIcon.close, Color.White, Modifier.size(11.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 1.9.5: per-row jelly offset. graphicsLayer reads the spring and the row's place in the viewport at draw time,
+ *  so only the layer is updated each frame (no recomposition, no relayout). */
+private fun Modifier.jellyRow(state: androidx.compose.foundation.lazy.LazyListState, key: Any, lag: androidx.compose.animation.core.Animatable<Float, *>): Modifier =
+    graphicsLayer {
+        val l = lag.value
+        if (l == 0f) { translationY = 0f; return@graphicsLayer }
+        val info = state.layoutInfo
+        val it = info.visibleItemsInfo.firstOrNull { it.key == key }
+        val h = (info.viewportEndOffset - info.viewportStartOffset).toFloat().coerceAtLeast(1f)
+        val k = if (it == null) 1f else (kotlin.math.abs(it.offset + it.size / 2f - h / 2f) / (h / 2f)).coerceAtMost(1f)
+        translationY = l * (0.25f + 0.75f * k)
+    }
