@@ -258,14 +258,8 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
             confirmButton = { TextButton({ core.deleteChat(p); deleteAsk = null }) { Text("حذف", color = PM.danger) } },
             dismissButton = { TextButton({ deleteAsk = null }) { Text("إلغاء") } })
     }
-    if (newGroup) MemberPicker(core, "مجموعة جديدة", "إنشاء", askName = true, onDismiss = { newGroup = false }, onDone = { name, members ->
-        newGroup = false
-        core.createGroup(name, null, members) { chat ->
-            if (chat != null) open(chat) else android.widget.Toast.makeText(ctx, core.lastError.value ?: "تعذّر إنشاء المجموعة.", android.widget.Toast.LENGTH_SHORT).show()
-        }
-    })
-    if (newList) MemberPicker(core, "رسالة جماعية جديدة", "إنشاء", askName = true, max = io.github.za7ef.projectm.data.BroadcastList.MAX_MEMBERS,
-        onDismiss = { newList = false }, onDone = { name, members -> newList = false; open(core.createList(name, members)) })
+    if (newGroup) NewGroupFlow(core, onDismiss = { newGroup = false }) { chat -> newGroup = false; open(chat) }
+    if (newList) NewListFlow(core, onDismiss = { newList = false }) { chat -> newList = false; open(chat) }
 }
 
 /** iOS chat row: unread dot, 50 avatar, bold name + 2-line preview; time + chevron on the far side; hairline between rows only. */

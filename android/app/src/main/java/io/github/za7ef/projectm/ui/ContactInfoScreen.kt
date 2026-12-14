@@ -57,7 +57,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
     var sub by remember { mutableStateOf<String?>(null) }
     var lockError by remember { mutableStateOf<String?>(null) }
     val conv = chats[peer]
-    val media = conv?.messages?.count { it.deleted != true && it.hasAttachment } ?: 0
+    val media = mediaCount(conv?.messages)
     val contact = core.isContact(peer)
     val canCall = contact && connected
     LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
@@ -87,7 +87,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
             item {
                 val starred = conv?.messages?.count { core.isStarred(it) } ?: 0
                 IOSCard {
-                    IOSRow("وسائط وروابط ومستندات", PMIcon.photo, value = if (media == 0) "لا شيء" else "$media")
+                    IOSRow("وسائط وروابط ومستندات", PMIcon.photo, value = if (media == 0) "لا شيء" else "$media", chevron = true) { sub = "media" }
                     IOSRow("مميزة بنجمة", PMIcon.star, value = if (starred == 0) "لا يوجد" else "$starred", chevron = true) { sub = "starred" }
                 }
                 IOSCard {
@@ -139,9 +139,11 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
         SoftTopBar("معلومات جهة الاتصال", back = onDismiss)
         // sub-pages slide over the info page (iOS NavigationLink)
         when (sub) {
+            "media" -> MediaLinksDocsPage(core, peer) { sub = null }
+            "wallpaper" -> Box(Modifier.fillMaxSize().background(PM.bg)) { WallpaperPage(core, peer) { sub = "theme" } }
             "starred" -> Box(Modifier.fillMaxSize().background(PM.bg)) { StarredPage(core, peer) { sub = null } }
             "mute" -> Box(Modifier.fillMaxSize().background(PM.bg)) { MutePage(core, peer) { sub = null } }
-            "theme" -> Box(Modifier.fillMaxSize().background(PM.bg)) { ChatThemePage(core, peer) { sub = null } }
+            "theme" -> Box(Modifier.fillMaxSize().background(PM.bg)) { ChatThemePage(core, peer, onWallpaper = { sub = "wallpaper" }) { sub = null } }
             "disappear" -> Box(Modifier.fillMaxSize().background(PM.bg)) { DisappearingPage(core, peer) { sub = null } }
             "restricted" -> Box(Modifier.fillMaxSize().background(PM.bg)) { RestrictedPage(core, peer) { sub = null } }
             "enc" -> Box(Modifier.fillMaxSize().background(PM.bg)) { EncryptionPage(core, peer, { sub = null }, onReset = { sub = null; onReset() }) }

@@ -202,9 +202,36 @@ fun UpdatesScreen(core: Core) {
             if (video) core.postVideoStatus(uri, caption) { done(it) } else core.postImageStatus(uri, caption) { done(it) }
         }
     }
-    if (privacy) MemberPicker(core, "إخفاء تحديثاتي عن", "حفظ", askName = false, initial = core.statusExcept(), max = Int.MAX_VALUE,
-        onDone = { _, users -> core.setStatusExcept(users.toSet()); privacy = false; Toast.makeText(ctx, "يُطبَّق على التحديثات الجديدة.", Toast.LENGTH_SHORT).show() },
-        onDismiss = { privacy = false }, allowEmpty = true)
+    if (privacy) StatusPrivacyPage(core) { privacy = false }
+}
+
+/** iOS StatusPrivacyView: every contact with an eye; tap to hide/show. */
+@Composable
+private fun StatusPrivacyPage(core: Core, close: () -> Unit) {
+    val contacts by core.contacts.collectAsStateWithLifecycle()
+    var except by remember { mutableStateOf(core.statusExcept()) }
+    androidx.activity.compose.BackHandler { close() }
+    Box(Modifier.fillMaxSize().background(PM.bg)) {
+        ListPage("خصوصية التحديثات", close) {
+            item {
+                IOSHeader("من يشاهد تحديثاتي")
+                IOSCard(top = 0) {
+                    contacts.contacts.forEach { c ->
+                        val hidden = c in except
+                        Row(Modifier.fillMaxWidth().clickable {
+                            except = if (hidden) except - c else except + c
+                            core.setStatusExcept(except)
+                        }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(core, c, 36.dp)
+                            Text(core.displayName(c), fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                            Glyph(if (hidden) PMIcon.eyeSlash else PMIcon.eye, if (hidden) PM.danger else PM.secondary, Modifier.size(22.dp))
+                        }
+                    }
+                }
+                IOSFooter("جهات الاتصال المخفية لن ترى تحديثاتك الجديدة. التغيير لا يشمل ما نُشر سابقًا.")
+            }
+        }
+    }
 }
 
 @Composable
@@ -415,7 +442,7 @@ private fun StatusViewer(core: Core, owners: List<String>, startOwner: Int, onCl
             if (showViewers) ModalBottomSheet({ showViewers = false }, containerColor = GlassSheet.color, shape = GlassSheet.shape) {
                 val v = item.viewers.orEmpty().entries.sortedByDescending { it.value }
                 Text("شاهده ${v.size}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                if (v.isEmpty()) Text("لم يشاهده أحد بعد. لا يظهر من أوقف إشعارات القراءة.", color = PM.secondary, modifier = Modifier.padding(20.dp))
+                if (v.isEmpty()) Text("لا أحد بعد. من أوقف إيصالات القراءة لا يظهر هنا.", color = PM.secondary, modifier = Modifier.padding(20.dp))
                 v.forEach { (u, t) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(core, u, 36.dp)
@@ -439,7 +466,7 @@ private fun StatusContent(core: Core, item: StatusItem) {
     when {
         !item.ready -> {
             if (item.failed == true) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("تعذّر تحميل التحديث.", color = Color.White)
+                Text("تعذّر تحميل التحديث", color = Color.White)
                 TextButton({ core.openStatus(item.id) }) { Text("إعادة المحاولة", color = Color.White) }
             } else CircularProgressIndicator(color = Color.White)
         }

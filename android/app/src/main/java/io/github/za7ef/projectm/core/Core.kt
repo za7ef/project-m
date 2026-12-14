@@ -259,7 +259,8 @@ class Core(private val context: Context) {
                 restoredGroups = GroupInfo.mapFrom(b.extra["groups"])
                 restoredLists = BroadcastList.mapFrom(b.extra["lists"])
                 b.extra["calls"]?.let { e -> calls.log.value = CallRecord.listFrom(e); store.write("calls.json", CallRecord.listTo(calls.log.value)) }
-                s.backupExtra = JsonObject(b.extra - setOf("groups", "groupKeys", "lists", "calls"))
+                (b.extra["stickers"] as? JsonObject)?.let { lib -> runCatching { stickers.restore(lib, b.extra["stickerFiles"] as? JsonObject) } }
+                s.backupExtra = JsonObject(b.extra - setOf("groups", "groupKeys", "lists", "calls", "stickers", "stickerFiles"))
                 b.myProfile?.let { prof[user] = it }
             }
             // fresh prekeys with ids that cannot collide with the old ones (same rule as iOS)
@@ -331,7 +332,9 @@ class Core(private val context: Context) {
         val s = secrets ?: return null
         val extra = JsonObject(s.backupExtra + mapOf("groups" to GroupInfo.mapTo(groups.value),
             "groupKeys" to GroupSecrets.mapTo(s.groupKeys), "lists" to BroadcastList.mapTo(lists.value),
-            "calls" to CallRecord.listTo(calls.log.value)))
+            "calls" to CallRecord.listTo(calls.log.value),
+            // 1.7.6: «ملصقاتي» and saved GIFs, same keys and caps as iOS 2.8 (files as base64 Data)
+            "stickers" to stickers.toJson(), "stickerFiles" to stickers.backupFiles()))
         return BackupPayload(chats.value, s.sessions, s.trusted, s.signedPreKeys, s.oneTimePreKeys, s.profileKey,
             s.peerProfileKeys, profiles.value[s.username], extra)
     }
@@ -344,6 +347,13 @@ class Core(private val context: Context) {
         while (sealed.size > MAX_BACKUP_BYTES && p.chats.values.any { it.messages.size > 50 }) {
             p = BackupPayload(p.chats.mapValues { (_, c) -> if (c.messages.size > 50) c.copy(messages = c.messages.takeLast(c.messages.size / 2)) else c },
                 p.sessions, p.trusted, p.signedPreKeys, p.oneTimePreKeys, p.profileKey, p.peerProfileKeys, p.myProfile, p.extra)
+            sealed = BackupCodec.seal(p, key, s.username)
+        }
+        // 1.7.6: the server takes ≤ 12 MB of base64 (≈ 9 MB sealed); sticker files shrink first, chats stay
+        for (budget in intArrayOf(4 * 1024 * 1024, 1024 * 1024, 0)) {
+            if (sealed.size <= 8_800_000) break
+            p = BackupPayload(p.chats, p.sessions, p.trusted, p.signedPreKeys, p.oneTimePreKeys, p.profileKey, p.peerProfileKeys, p.myProfile,
+                JsonObject(p.extra + ("stickerFiles" to stickers.backupFiles(budget))))
             sealed = BackupCodec.seal(p, key, s.username)
         }
         return sealed
@@ -1858,6 +1868,26 @@ class Core(private val context: Context) {
         persist(false)
     }
 
+    // MARK: 1.7.6 wallpapers (iOS Wallpaper JSON: kind none|solid|gradient|photo, colors [RGBA], photoFile, dim)
+
+    val wallpaperTick = MutableStateFlow(0)
+    fun defaultWallpaper(): JsonObject? = uiPrefs.getString("wallpaper", null)?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+    /** The chat's own wallpaper if set, otherwise the default from المظهر. */
+    fun wallpaper(chat: String?): JsonObject? = (chat?.let { chats.value[it]?.extra?.get("wallpaper") as? JsonObject }) ?: defaultWallpaper()
+    fun chatHasWallpaper(chat: String) = chats.value[chat]?.extra?.get("wallpaper") is JsonObject
+    /** [w] null on a chat = use the default. Old photo files are deleted when nothing uses them. */
+    fun setWallpaper(chat: String?, w: JsonObject?) {
+        val old = if (chat == null) defaultWallpaper() else chats.value[chat]?.extra?.get("wallpaper") as? JsonObject
+        if (chat == null) uiPrefs.edit().apply { if (w == null) remove("wallpaper") else putString("wallpaper", w.toString()) }.apply()
+        else { updateChat(chat) { it.copy(extra = it.extra.with("wallpaper", w)) }; persist(false) }
+        fun photo(o: JsonObject?) = (o?.get("photoFile") as? JsonPrimitive)?.contentOrNull
+        photo(old)?.takeIf { it != photo(w) }?.let { f ->
+            val used = photo(defaultWallpaper()) == f || chats.value.values.any { photo(it.extra["wallpaper"] as? JsonObject) == f }
+            if (!used) MediaFiles.delete(context, f)
+        }
+        wallpaperTick.value++
+    }
+
     // MARK: 1.8 synced chat controls (iOS AppModel+ChatInfo: end-to-end encrypted «chatctl» payloads, same keys)
 
     object DisappearTimer {
@@ -1945,7 +1975,7 @@ class Core(private val context: Context) {
 
     // MARK: games (1.8, port of iOS AppModel+Games.swift; same wire ops and checks)
 
-    val stickers by lazy { StickerStore(context) { d, a, chat -> sendAttachment(d, a, "", chat) } }
+    val stickers by lazy { StickerStore(context) { d, a, chat -> sendAttachment(d, a, "", chat) }.also { it.onChange = { scheduleBackup() } } }
 
     val openGame = MutableStateFlow<Pair<String, String>?>(null)   // (game id, chat)
     private val gameOpLimit = 600

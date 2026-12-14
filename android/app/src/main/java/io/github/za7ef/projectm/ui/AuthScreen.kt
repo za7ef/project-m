@@ -1,35 +1,53 @@
 // Copyright © 2026 za7ef
-// Sign up (private login name + password + public @handle, no phone or email) and sign in with restore.
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
+// 1.7.6: exact copy of iOS OnboardingView: «إنشاء حساب» first, two steps (login name + password + policies → @handle + nickname),
+// the same hints and wording, and «تسجيل الدخول» with restore from a backup file (named, cancellable).
 package io.github.za7ef.projectm.ui
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.core.Core
+import io.github.za7ef.projectm.data.BackupCodec
 import kotlinx.coroutines.delay
+
+private val ORANGE = Color(0xFFFF9F0A)
 
 @Composable
 fun AuthScreen(core: Core) {
-    var signUp by rememberSaveable { mutableStateOf(false) }
+    var signUp by rememberSaveable { mutableStateOf(true) }      // iOS: .signUp is the default
+    var step by rememberSaveable { mutableStateOf(1) }
     var login by rememberSaveable { mutableStateOf("") }
     var handle by rememberSaveable { mutableStateOf("") }
     var nickname by rememberSaveable { mutableStateOf("") }
@@ -38,102 +56,164 @@ fun AuthScreen(core: Core) {
     var accepted by rememberSaveable { mutableStateOf(false) }
     var handleFree by remember { mutableStateOf<Boolean?>(null) }
     var restoreFile by remember { mutableStateOf<ByteArray?>(null) }
+    var restoreName by remember { mutableStateOf<String?>(null) }
     var policy by remember { mutableStateOf<PolicyKind?>(null) }
     val busy by core.busy.collectAsStateWithLifecycle()
     val error by core.lastError.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) restoreFile = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val d = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+        if (d != null && BackupCodec.unwrapFile(d) != null) {
+            restoreFile = d; core.lastError.value = null
+            restoreName = runCatching { ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null } }.getOrNull() ?: "الملف المختار"
+        } else core.lastError.value = "الملف ليس نسخة احتياطية من Project M."
     }
 
-    LaunchedEffect(handle, signUp) {
+    val handleOk = Core.HANDLE_RE.matches(handle)
+    LaunchedEffect(handle, signUp, step) {
         handleFree = null
-        if (!signUp || handle.length < 3) return@LaunchedEffect
-        delay(500)
+        if (!signUp || step != 2 || !handleOk) return@LaunchedEffect
+        delay(450)
         core.handleAvailable(handle) { handleFree = it }
     }
 
     policy?.let { PolicyScreen(it) { policy = null }; return }
 
-    val loginOk = Core.LOGIN_RE.matches(login.lowercase())
-    val handleOk = Core.HANDLE_RE.matches(handle.lowercase())
-    val canSubmit = !busy && loginOk && password.length >= Core.MIN_PASSWORD &&
-        (!signUp || (handleOk && password == confirm && accepted && handleFree != false))
+    val nameOk = Core.LOGIN_RE.matches(login)
+    val nameHint: String? = when {
+        login.isEmpty() -> null
+        !Regex("^[a-z0-9_.]*$").matches(login) -> "المسموح: حروف إنجليزية صغيرة وأرقام والنقطة والشرطة السفلية (_) فقط."
+        login.length < 3 -> "اسم الدخول 3 أحرف على الأقل."
+        login.length > 32 -> "اسم الدخول 32 حرفًا كحد أقصى."
+        else -> null
+    }
+    val handleHint: Pair<String, Boolean> = when {
+        handle.isEmpty() -> "من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _" to false
+        !handleOk -> "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _ فقط." to true
+        handleFree == false -> "هذا المعرّف محجوز أو مستخدم." to true
+        handle == login -> "يُفضَّل أن يختلف المعرّف عن اسم الدخول، حتى لا يعرف أحد نصف بيانات دخولك." to false
+        handleFree == true -> "المعرّف متاح ✓" to false
+        else -> "" to false
+    }
+    val passwordHint: String? = if (!signUp) null else when {
+        password.isNotEmpty() && password.length < Core.MIN_PASSWORD -> "كلمة المرور ${Core.MIN_PASSWORD} أحرف على الأقل."
+        confirm.isNotEmpty() && confirm != password -> "كلمتا المرور غير متطابقتين."
+        else -> null
+    }
+    val valid = if (signUp) {
+        if (step == 1) nameOk && password.length >= Core.MIN_PASSWORD && confirm == password && accepted else handleOk && handleFree != false
+    } else nameOk && password.isNotEmpty()
 
-    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(32.dp))
+    Column(Modifier.fillMaxSize().background(PM.bg).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        // lock.shield.fill in a glass circle
+        Box(Modifier.padding(top = 30.dp).size(120.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(PMIcon.lock, PM.accent, Modifier.size(60.dp))
+        }
         Text("Project M", fontSize = 34.sp, fontWeight = FontWeight.Bold)
-        Text("مراسلة خاصة ومشفّرة من طرف لطرف", color = PM.secondary, modifier = Modifier.padding(top = 6.dp))
-        Spacer(Modifier.height(28.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            SegmentedButton(selected = !signUp, onClick = { signUp = false; core.lastError.value = null }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("تسجيل الدخول") }
-            SegmentedButton(selected = signUp, onClick = { signUp = true; core.lastError.value = null }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("حساب جديد") }
-        }
-        Spacer(Modifier.height(20.dp))
+        Text("رسائل مشفّرة من طرف لطرف على خادم خاص. لا يستطيع الخادم قراءة أي رسالة.", color = PM.secondary, textAlign = TextAlign.Center)
 
-        Field(login, { login = it.trim().lowercase() }, "اسم الدخول (خاص، لا يراه أحد)")
-        if (signUp && login.isNotEmpty() && !loginOk) Hint("من 3 إلى 32: حروف إنجليزية صغيرة وأرقام و _ و .")
-        if (signUp) {
-            Field(handle, { handle = it.trim().lowercase().removePrefix("@") }, "المعرّف العام @")
-            when {
-                handle.isNotEmpty() && !handleOk -> Hint("المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _.")
-                handleFree == false -> Hint("هذا المعرّف غير متاح.", PM.danger)
-                handleFree == true -> Hint("المعرّف متاح.", PM.accent)
+        // segmented: إنشاء حساب | تسجيل الدخول
+        Row(Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(9.dp)).background(Color.White.copy(alpha = 0.10f)).padding(2.dp)) {
+            listOf(true to "إنشاء حساب", false to "تسجيل الدخول").forEach { (m, t) ->
+                Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(7.dp)).background(if (signUp == m) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+                    .clickable { if (signUp != m) { signUp = m; core.lastError.value = null; confirm = ""; step = 1 } }, contentAlignment = Alignment.Center) {
+                    Text(t, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
             }
-            Field(nickname, { nickname = it.take(32) }, "اللقب (اختياري)", ascii = false)
         }
-        Field(password, { password = it }, "كلمة المرور", secret = true)
-        if (signUp) {
-            Field(confirm, { confirm = it }, "تأكيد كلمة المرور", secret = true)
-            if (password.isNotEmpty() && password.length < Core.MIN_PASSWORD) Hint("8 أحرف على الأقل.")
-            else if (confirm.isNotEmpty() && confirm != password) Hint("كلمتا المرور غير متطابقتين.", PM.danger)
-            Card(colors = CardDefaults.cardColors(containerColor = PM.surface), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                Text("لا توجد أي طريقة لاستعادة كلمة المرور. نسيانها يعني فقدان الحساب والمحادثات نهائيًا.",
-                    color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Checkbox(accepted, { accepted = it })
-                Text("أوافق على ", fontSize = 14.sp)
-                TextButton({ policy = PolicyKind.terms }, contentPadding = PaddingValues(2.dp)) { Text("سياسة الاستخدام", fontSize = 14.sp) }
-                Text(" و", fontSize = 14.sp)
-                TextButton({ policy = PolicyKind.privacy }, contentPadding = PaddingValues(2.dp)) { Text("الخصوصية", fontSize = 14.sp) }
+
+        if (signUp && step == 2) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("المعرّف العام", handle, "@اسم_المستخدم") { v -> handle = v.lowercase().replace(" ", "").replace("@", "") }
+                Hint(handleHint.first, handleHint.second)
+                Text("المعرّف هو ما يبحث به الآخرون لإضافتك، ويظهر بصيغة @${handle.ifEmpty { "المعرّف" }}. يمكن تغييره لاحقًا مرة كل 14 يومًا. اسم الدخول لا يظهر لأحد.",
+                    fontSize = 12.sp, color = PM.secondary, modifier = Modifier.fillMaxWidth())
+                Field("اللقب (اختياري)", nickname, "مثل: محمد 🌙", ascii = false) { nickname = it.take(32) }
+                Text("يظهر لجهات اتصالك فقط. الصورة والحالة من الإعدادات بعد إنشاء الحساب.", fontSize = 12.sp, color = PM.secondary, modifier = Modifier.fillMaxWidth())
+                Text("رجوع", fontSize = 14.sp, color = PM.accent, modifier = Modifier.align(Alignment.CenterHorizontally).clickable { step = 1; core.lastError.value = null }.padding(6.dp))
             }
         } else {
-            TextButton({ picker.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text(if (restoreFile == null) "الاستعادة من ملف نسخة احتياطية (اختياري)" else "سيُستعاد من الملف المختار ✓")
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("اسم الدخول", login, "a-z 0-9 _ .") { v -> login = v.lowercase().replace(" ", "") }
+                if (signUp) Hint(nameHint ?: "اسم خاص للدخول فقط، لا يراه أحد غيرك. من 3 إلى 32 حرفًا.", nameHint != null)
+                Field("كلمة المرور", password, "••••••••", secret = true) { password = it }
+                if (signUp) {
+                    Field("تأكيد كلمة المرور", confirm, "••••••••", secret = true) { confirm = it }
+                    passwordHint?.let { Hint(it, true) }
+                }
             }
-            Text("بدون ملف تُستعاد المحادثات من النسخة الاحتياطية المشفّرة على الخادم إن وُجدت.",
-                color = PM.secondary, fontSize = 12.sp, textAlign = TextAlign.Center)
+            if (signUp) {
+                Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(14.dp), verticalAlignment = Alignment.Top) {
+                    Text("⚠︎", color = ORANGE, fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
+                    Text("لا يمكن استعادة كلمة المرور إذا نُسيت. هي وحدها تفتح مفاتيح التشفير والنسخة الاحتياطية، ولا يملك الخادم أي نسخة منها. نسيانها يعني فقدان الحساب والمحادثات نهائيًا.",
+                        fontSize = 13.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("سياسة الاستخدام", color = PM.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { policy = PolicyKind.terms })
+                    Text("سياسة الخصوصية", color = PM.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { policy = PolicyKind.privacy })
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("الموافقة على سياسة الاستخدام وسياسة الخصوصية", fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    IOSSwitch(accepted) { accepted = it }
+                }
+            } else {
+                Row(Modifier.glass(RoundedCornerShape(50)).clickable { picker.launch(arrayOf("*/*")) }.padding(horizontal = 18.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(PMIcon.doc, PM.accent, Modifier.size(18.dp))
+                    Text(restoreName?.let { "سيُستعاد من: $it" } ?: "استعادة من ملف", color = PM.accent, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp))
+                }
+                if (restoreName != null) Text("إلغاء الملف واستخدام نسخة الخادم", color = PM.accent, fontSize = 13.sp,
+                    modifier = Modifier.clickable { restoreFile = null; restoreName = null })
+                Text("الحسابات المنشأة قبل الإصدار 2.3: اسم الدخول هو اسم المستخدم الأصلي.", fontSize = 12.sp, color = PM.secondary, textAlign = TextAlign.Center)
+            }
         }
 
-        error?.let { Text(it, color = PM.danger, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp)) }
+        error?.let { Text(it, color = PM.danger, fontSize = 14.sp, textAlign = TextAlign.Center) }
 
-        Button(
-            onClick = { if (signUp) core.signUp(login, handle, password, nickname) else core.login(login, password, restoreFile) },
-            enabled = canSubmit, shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp).height(52.dp),
-        ) {
-            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-            else Text(if (signUp) "إنشاء الحساب" else "دخول", fontSize = 17.sp)
+        val enabled = valid && !busy
+        Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(50))
+            .background(if (enabled) Brush.linearGradient(listOf(PM.accent, PM.accent.copy(alpha = 0.85f))) else SolidColor(Color.White.copy(alpha = 0.12f)))
+            .clickable(enabled = enabled) {
+                when {
+                    signUp && step == 1 -> { core.lastError.value = null; step = 2 }
+                    signUp -> core.signUp(login, handle, password, nickname)
+                    else -> core.login(login, password, restoreFile)
+                }
+            }, contentAlignment = Alignment.Center) {
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+            else Text(if (!signUp) "تسجيل الدخول" else if (step == 1) "التالي" else "إنشاء الحساب", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                color = if (enabled) Color.White else PM.tertiary)
         }
-        if (busy) Text("يُشتق مفتاح التشفير من كلمة المرور، قد يستغرق ذلك لحظات…", color = PM.secondary, fontSize = 12.sp,
-            modifier = Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
+        Text(if (signUp) "تُنشأ مفاتيح التشفير على هذا الجهاز، وتُحفظ على الخادم نسخة مشفّرة منها بكلمة المرور."
+             else "يستعيد تسجيل الدخول جهات الاتصال ومفاتيح التشفير، والمحادثات إذا كان النسخ الاحتياطي مفعّلًا.",
+            fontSize = 12.sp, color = PM.secondary, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, label: String, secret: Boolean = false, ascii: Boolean = true) {
-    OutlinedTextField(
-        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
-        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else if (ascii) KeyboardType.Ascii else KeyboardType.Text, autoCorrectEnabled = !ascii && !secret),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-    )
+private fun Field(title: String, value: String, placeholder: String, secret: Boolean = false, ascii: Boolean = true, onChange: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PM.secondary)
+        // iOS: .leftToRight inside the field
+        CompositionLocalProvider(LocalLayoutDirection provides if (ascii) LayoutDirection.Ltr else LocalLayoutDirection.current) {
+            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(14.dp)) {
+                if (value.isEmpty()) Text(placeholder, color = PM.tertiary, fontSize = 17.sp)
+                BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(color = PM.text, fontSize = 17.sp),
+                    cursorBrush = SolidColor(PM.accent),
+                    visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else if (ascii) KeyboardType.Ascii else KeyboardType.Text,
+                        autoCorrectEnabled = !ascii && !secret),
+                    modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
 }
 
 @Composable
-private fun Hint(t: String, color: androidx.compose.ui.graphics.Color = PM.secondary) =
-    Text(t, color = color, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp))
+private fun Hint(t: String, error: Boolean) {
+    if (t.isNotEmpty()) Text(t, color = if (error) PM.danger else PM.secondary, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+}

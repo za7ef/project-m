@@ -193,7 +193,13 @@ fun IOSInfoRow(icon: PMIcon, text: String) {
 
 @Composable
 private fun AppearancePage(core: Core, back: () -> Unit) {
+    var wall by remember { mutableStateOf(false) }
+    if (wall) { androidx.activity.compose.BackHandler { wall = false }; WallpaperPage(core, null) { wall = false }; return }
     ListPage("المظهر", back) {
+        item {
+            IOSCard { IOSRow("خلفية المحادثات", PMIcon.photo, chevron = true) { wall = true } }
+            IOSFooter("يمكن اختيار خلفية مختلفة لكل محادثة من معلوماتها.")
+        }
         item {
             IOSCard { IOSToggleRow("معاينة آخر رسالة", core.showPreview()) { core.setShowPreview(it) } }
             IOSFooter("يعرض نص آخر رسالة تحت اسم المحادثة في قائمة الدردشات.")

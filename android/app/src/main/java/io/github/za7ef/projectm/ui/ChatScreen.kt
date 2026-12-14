@@ -175,6 +175,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     GlassScaffold(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))).imePadding(), content = {
+        ChatWallpaper(core, peer, Modifier.fillMaxSize())   // 1.7.6: per-chat / default wallpaper (iOS ChatWallpaper)
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (messages.isEmpty()) {
@@ -207,9 +208,20 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                         items(rows, key = { it.key }) { r ->
                             when (r) {
                                 is Row_.Day -> DayCapsule(r.label)
-                                is Row_.Receipt -> Text(r.text, color = if (r.failed) PM.danger else PM.secondary, fontSize = 12.sp,
-                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp, start = 8.dp, end = 8.dp, bottom = 2.dp),
-                                    textAlign = TextAlign.End)
+                                is Row_.Receipt -> Box(Modifier.fillMaxWidth()) {
+                                    var showReaders by remember { mutableStateOf(false) }
+                                    Text(r.text, color = if (r.failed) PM.danger else PM.secondary, fontSize = 12.sp,
+                                        modifier = Modifier.fillMaxWidth().clickable(enabled = r.readers.isNotEmpty()) { showReaders = true }
+                                            .padding(top = 3.dp, start = 8.dp, end = 8.dp, bottom = 2.dp),
+                                        textAlign = TextAlign.End)
+                                    // iOS ReadersList popover
+                                    if (showReaders) GlassAlertDialog(onDismissRequest = { showReaders = false }, title = { Text("قرأها") }, text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            r.readers.forEach { u -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Avatar(core, u, 26.dp); Text(core.displayName(u), fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp)) } }
+                                        }
+                                    }, confirmButton = { TextButton({ showReaders = false }) { Text("تم") } })
+                                }
                                 is Row_.Msg -> FlyIn(r.m.id !in seen && r.m.outgoing, reduceMotion, Modifier.animateItem(), onDone = { seen.add(r.m.id) }) { Bubble(core, peer, r.m, r.tail, r.gapAbove,
                                     onOpen = { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, r.m.attachment?.mime ?: "image/jpeg") },
                                     onEdit = { editing = r.m; draft = r.m.text }, onCopy = {
@@ -396,7 +408,7 @@ private fun DayCapsule(label: String) {
 private sealed class Row_(val key: String) {
     class Msg(val m: ChatMessage, val tail: Boolean, val gapAbove: Boolean) : Row_(m.id)
     class Day(val label: String, k: String) : Row_("d-$k")
-    class Receipt(val text: String, val failed: Boolean) : Row_("receipt")
+    class Receipt(val text: String, val failed: Boolean, val readers: List<String> = emptyList()) : Row_("receipt")
 }
 
 private fun dayKey(ms: Long): Int { val c = Calendar.getInstance().apply { timeInMillis = ms }; return c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR) }
@@ -434,7 +446,7 @@ private fun receipt(m: ChatMessage, isList: Boolean): Row_.Receipt? = when (m.st
     ChatStatus.sending, ChatStatus.queued -> Row_.Receipt("🕓 جارٍ الإرسال…", false)
     // groups and lists: who read it (pairwise receipts); lists also say how many it reached
     ChatStatus.sent -> when {
-        m.readBy.isNotEmpty() -> Row_.Receipt("قرأها ${m.readBy.size}", false)
+        m.readBy.isNotEmpty() -> Row_.Receipt("قرأها ${m.readBy.size}", false, m.readBy.toList())
         isList && m.sentTo != null -> Row_.Receipt("أُرسلت إلى ${m.sentTo}", false)
         else -> Row_.Receipt("تم الإرسال", false)
     }
@@ -531,9 +543,14 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
                 } else {
                     // a reply to a status: the status label as a quote
+                    // iOS StatusQuote: a bar, «رد على تحديث» in bold, then the status label
                     if (m.statusRef != null && m.deleted != true) Row(Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        Text("ردًّا على التحديث: " + m.statusRef, fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f), maxLines = 2)
+                        .background(Color.White.copy(alpha = 0.12f)).height(IntrinsicSize.Min).padding(6.dp)) {
+                        Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.8f)))
+                        Column(Modifier.padding(start = 6.dp)) {
+                            Text("رد على تحديث", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(m.statusRef, fontSize = 12.sp, color = Color.White, maxLines = 2)
+                        }
                     }
                     val body = when {
                         m.deleted == true -> "🚫 تم حذف هذه الرسالة"
@@ -578,11 +595,12 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     }
     if (confirmDelete) {
         GlassAlertDialog(onDismissRequest = { confirmDelete = false },
-            title = { Text("حذف الرسالة") },
+            title = { Text("حذف الرسالة؟") },
+            text = if (m.outgoing && !core.canDeleteForEveryone(m, peer) && m.deleted != true) ({ Text("الحذف لدى الجميع متاح خلال 48 ساعة من الإرسال.") }) else null,
             confirmButton = {
                 Column {
                     if (core.canDeleteForEveryone(m, peer)) TextButton({ core.deleteForEveryone(m.id, peer); confirmDelete = false }) { Text("حذف لدى الجميع", color = PM.danger) }
-                    TextButton({ core.deleteForMe(m.id, peer); confirmDelete = false }) { Text("حذف لدي فقط", color = PM.danger) }
+                    TextButton({ core.deleteForMe(m.id, peer); confirmDelete = false }) { Text("حذف لدي", color = PM.danger) }
                     TextButton({ confirmDelete = false }) { Text("إلغاء") }
                 }
             })

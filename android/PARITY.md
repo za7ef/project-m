@@ -3,14 +3,14 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 
 | Feature (iOS version) | Android |
 |---|---|
-| Account, profile, @handle (2.2–2.3) | ✅ 1.0 |
+| Account, profile, @handle (2.2–2.3) | ✅ 1.0; onboarding = iOS OnboardingView 1.7.6 |
 | Contacts, requests, block | ✅ 1.0 |
 | 1:1 E2E (PM1), safety number + QR | ✅ 1.7.4 |
 | Encrypted backup iPhone↔Android | ✅ 1.0 |
 | Attachments, voice notes, location (2.1) | ✅ 1.2 |
 | Edit 30 s / delete for everyone 48 h | ✅ 1.0 |
-| Groups (Sender Keys) + broadcast lists (2.4) | ✅ 1.3 |
-| Statuses «التحديثات» (2.5) | ✅ 1.4 (CI pending) |
+| Groups (Sender Keys) + broadcast lists (2.4) | ✅ 1.3; screens re-matched to iOS GroupViews 1.7.6 (2-step new group with photo, «المشرف», wallpaper, «قرأها» list, delete dialog) |
+| Statuses «التحديثات» (2.5) | ✅ 1.4; privacy list + reply quote re-matched 1.7.6 |
 | Voice calls (2.0) | ✅ 1.5 (CI pending) |
 | Screen share (2.6) | ✅ 1.5 send + view (CI pending) |
 | Games in «+»: XO, Connect 4, chess (2.7) | ✅ 1.7.4 |
@@ -18,9 +18,9 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | Map location sheet | ⚠️ drawn card + geo: (no map SDK) |
 | Typing indicator (3-dot bubble) | ✅ 1.7.4 |
 | Settings: المظهر / الخصوصية / المحادثات | ⏳ 2.8 pass (partial) |
-| Per-chat wallpaper / chat theme | ✅ 1.7.4 |
+| Wallpaper (default + per chat, iOS JSON) / chat theme | ✅ 1.7.6 |
 | Contact info page (status, @handle, voice/video/search) | ✅ 1.7.4 |
-| Media / links / docs browser | ⏳ 2.8 pass |
+| Media / links / docs / audio browser | ✅ 1.7.6 |
 | Starred messages | ✅ 1.7.4 |
 | Mute chat | ✅ 1.7.4 |
 | Save to photos | ⏳ 2.8 pass |
@@ -29,7 +29,7 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | Restricted chat | ✅ 1.7.4 |
 | Clear / block / delete chat | ⏳ 2.8 pass (delete ✅) |
 | Presence (متصل الآن / last seen) | ✅ 1.7.4 |
-| Stickers + GIF | ✅ 1.7.4 |
+| Stickers + GIF; subject cut-out (in-house), GIF from video (own encoder), tag search/edit, library in backup | ✅ 1.7.6 |
 | Video calls | ✅ 1.7.4 |
 | Send sounds / fly-in animation | ✅ 1.2 (ghost-morph: ⏳) |
 | Liquid-glass «+» menu, all menus/dialogs/sheets | ✅ 1.6 |

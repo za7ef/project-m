@@ -15,39 +15,71 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 
-data class MySticker(val id: String, val file: String)
-data class SavedGif(val id: String, val file: String, val tags: List<String> = emptyList(), val w: Int? = null, val h: Int? = null)
+data class MySticker(val id: String, val file: String, val added: Double = swiftNow())
+data class SavedGif(val id: String, val file: String, val tags: List<String> = emptyList(), val w: Int? = null, val h: Int? = null, val added: Double = swiftNow())
+
+/** Seconds since 2001-01-01 (Swift Date's JSON form). */
+fun swiftNow() = System.currentTimeMillis() / 1000.0 - 978307200.0
 data class StickerLib(val mine: List<MySticker> = emptyList(), val gifs: List<SavedGif> = emptyList(), val recents: List<String> = emptyList())
 
 class StickerStore(private val ctx: Context, private val send: (ByteArray, Attachment, String) -> Unit) {
+    /** 1.7.6: schedules the encrypted backup (the library is in it, like iOS). */
+    var onChange: (() -> Unit)? = null
     val lib = MutableStateFlow(load())
     private val path get() = File(ctx.filesDir, "stickers.json")
 
-    private fun load(): StickerLib = runCatching {
-        val o = Json.parseToJsonElement(path.readText()).jsonObject
+    private fun load(): StickerLib = runCatching { parse(Json.parseToJsonElement(path.readText()).jsonObject) }.getOrDefault(StickerLib())
+        .let { l -> l.copy(mine = l.mine.filter { file(it.file) != null }, gifs = l.gifs.filter { file(it.file) != null }) }
+
+    /** iOS StickerLibrary JSON (also the backup's «stickers»). */
+    fun parse(o: JsonObject): StickerLib = run {
+        fun d(e: JsonElement) = (e.jsonObject["added"] as? JsonPrimitive)?.doubleOrNull ?: swiftNow()
         fun s(e: JsonElement, k: String) = (e.jsonObject[k] as? JsonPrimitive)?.contentOrNull
         StickerLib(
-            (o["mine"] as? JsonArray)?.mapNotNull { e -> MySticker(s(e, "id") ?: return@mapNotNull null, s(e, "file") ?: return@mapNotNull null) } ?: emptyList(),
+            (o["mine"] as? JsonArray)?.mapNotNull { e -> MySticker(s(e, "id") ?: return@mapNotNull null, s(e, "file") ?: return@mapNotNull null, d(e)) } ?: emptyList(),
             (o["gifs"] as? JsonArray)?.mapNotNull { e ->
                 SavedGif(s(e, "id") ?: return@mapNotNull null, s(e, "file") ?: return@mapNotNull null,
                     (e.jsonObject["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
-                    s(e, "w")?.toIntOrNull(), s(e, "h")?.toIntOrNull())
+                    s(e, "w")?.toIntOrNull(), s(e, "h")?.toIntOrNull(), d(e))
             } ?: emptyList(),
             (o["recents"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
-        ).let { l -> l.copy(mine = l.mine.filter { file(it.file) != null }, gifs = l.gifs.filter { file(it.file) != null }) }
-    }.getOrDefault(StickerLib())
+        )
+    }
+
+    fun toJson(l: StickerLib = lib.value): JsonObject = buildJsonObject {
+        put("mine", JsonArray(l.mine.map { buildJsonObject { put("id", it.id); put("file", it.file); put("added", it.added) } }))
+        put("gifs", JsonArray(l.gifs.map { g -> buildJsonObject { put("id", g.id); put("file", g.file); put("tags", JsonArray(g.tags.map(::JsonPrimitive)))
+            g.w?.let { put("w", it) }; g.h?.let { put("h", it) }; put("added", g.added) } }))
+        put("recents", JsonArray(l.recents.map(::JsonPrimitive)))
+    }
+
+    /** iOS StickerLibrary.backupFiles: every sticker, then GIFs newest first while they fit in 12 MB. Base64 like Swift Data. */
+    fun backupFiles(maxBytes: Int = 12 * 1024 * 1024): JsonObject {
+        val l = lib.value; var total = 0
+        val out = LinkedHashMap<String, JsonElement>()
+        for (name in l.mine.map { it.file } + l.gifs.sortedByDescending { it.added }.map { it.file }) {
+            val d = file(name)?.readBytes() ?: continue
+            if (total + d.size > maxBytes) continue
+            out[name] = JsonPrimitive(android.util.Base64.encodeToString(d, android.util.Base64.NO_WRAP)); total += d.size
+        }
+        return JsonObject(out)
+    }
+
+    /** iOS restoreStickers: writes the files, keeps the entries whose file exists. */
+    fun restore(libJson: JsonObject, files: JsonObject?) {
+        files?.forEach { (name, v) ->
+            if ('/' in name || name.contains("..")) return@forEach
+            val d = runCatching { android.util.Base64.decode((v as JsonPrimitive).content, android.util.Base64.DEFAULT) }.getOrNull() ?: return@forEach
+            runCatching { File(MediaFiles.dir(ctx), name).writeBytes(d) }
+        }
+        val l = parse(libJson)
+        save(l.copy(mine = l.mine.filter { file(it.file) != null }, gifs = l.gifs.filter { file(it.file) != null }))
+    }
 
     private fun save(l: StickerLib) {
         lib.value = l
-        val now = System.currentTimeMillis() / 1000.0 - 978307200.0   // Swift reference date
-        runCatching {
-            path.writeText(buildJsonObject {
-                put("mine", JsonArray(l.mine.map { buildJsonObject { put("id", it.id); put("file", it.file); put("added", now) } }))
-                put("gifs", JsonArray(l.gifs.map { g -> buildJsonObject { put("id", g.id); put("file", g.file); put("tags", JsonArray(g.tags.map(::JsonPrimitive)))
-                    g.w?.let { put("w", it) }; g.h?.let { put("h", it) }; put("added", now) } }))
-                put("recents", JsonArray(l.recents.map(::JsonPrimitive)))
-            }.toString())
-        }
+        runCatching { path.writeText(toJson(l).toString()) }
+        onChange?.invoke()
     }
 
     fun file(name: String): File? = MediaFiles.existing(ctx, name)
@@ -70,12 +102,17 @@ class StickerStore(private val ctx: Context, private val send: (ByteArray, Attac
         save(l.copy(mine = l.mine.filter { it.id != id }, recents = l.recents.filter { it != "m:$id" }))
     }
 
-    fun saveGif(data: ByteArray, meta: Attachment? = null): Boolean {
+    fun setTags(id: String, tags: List<String>) {
+        val l = lib.value
+        save(l.copy(gifs = l.gifs.map { if (it.id == id) it.copy(tags = cleanTags(tags)) else it }))
+    }
+
+    fun saveGif(data: ByteArray, meta: Attachment? = null, tags: List<String> = emptyList()): Boolean {
         if (!isGif(data)) return false
         val id = "gif-" + UUID.randomUUID().toString().uppercase()
         val name = runCatching { MediaFiles.save(ctx, data, id, "gif") }.getOrNull() ?: return false
         val (w, h) = meta?.let { it.width to it.height } ?: gifSize(data)
-        save(lib.value.let { it.copy(gifs = listOf(SavedGif(id, name, emptyList(), w, h)) + it.gifs) })
+        save(lib.value.let { it.copy(gifs = listOf(SavedGif(id, name, cleanTags(tags), w, h)) + it.gifs) })
         return true
     }
 
@@ -102,6 +139,10 @@ class StickerStore(private val ctx: Context, private val send: (ByteArray, Attac
     }
 
     companion object {
+        /** iOS GifTools.cleanTags / parseTags. */
+        fun cleanTags(t: List<String>) = t.map { it.trim().lowercase().take(30) }.filter { it.isNotEmpty() }.toSortedSet().take(10)
+        fun parseTags(s: String) = cleanTags(s.split(',', '،', ' '))
+
         fun isGif(d: ByteArray) = d.size > 6 && d[0] == 'G'.code.toByte() && d[1] == 'I'.code.toByte() && d[2] == 'F'.code.toByte() && d[3] == '8'.code.toByte()
 
         fun gifSize(d: ByteArray): Pair<Int?, Int?> =

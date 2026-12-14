@@ -158,21 +158,28 @@ fun RestrictedPage(core: Core, peer: String, back: () -> Unit) {
 }
 
 @Composable
-fun ChatThemePage(core: Core, peer: String, back: () -> Unit) {
+fun ChatThemePage(core: Core, peer: String, onWallpaper: (() -> Unit)? = null, back: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
     val sent = remember(tick) { core.chatColor(peer, "sentColor") }
     val recv = remember(tick) { core.chatColor(peer, "receivedColor") }
     ListPage("سمة الدردشة", back) {
         item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))).padding(12.dp)) {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                ) {
+                ChatWallpaper(core, peer, Modifier.matchParentSize())
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 val r = recv ?: PM.inBubble; val s = sent ?: PM.outBubble
                 Text("السلام عليكم 👋", color = if (r.luminance() > 0.6f) Color.Black else Color.White, fontSize = 16.sp,
                     modifier = Modifier.align(Alignment.Start).clip(RoundedCornerShape(50)).background(r).padding(horizontal = 14.dp, vertical = 9.dp))
                 Spacer(Modifier.height(6.dp))
                 Text("وعليكم السلام", color = if (s.luminance() > 0.6f) Color.Black else Color.White, fontSize = 16.sp,
                     modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(50)).background(s).padding(horizontal = 14.dp, vertical = 9.dp))
+                }
             }
+        }
+        if (onWallpaper != null) item {
+            IOSHeader("الخلفية")
+            IOSCard(top = 0) { IOSRow("خلفية المحادثة", PMIcon.photo, chevron = true) { onWallpaper() } }
         }
         item {
             IOSHeader("لون رسائلك")

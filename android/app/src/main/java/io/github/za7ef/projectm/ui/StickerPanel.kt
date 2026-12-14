@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -54,6 +56,11 @@ fun StickerPanel(core: Core, chat: String, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var maker by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var removing by remember { mutableStateOf<Pair<String, Boolean>?>(null) }   // (id, isGif)
+    var query by remember { mutableStateOf("") }
+    var gifMenu by remember { mutableStateOf<String?>(null) }       // long-pressed GIF id
+    var editingTags by remember { mutableStateOf<io.github.za7ef.projectm.core.SavedGif?>(null) }
+    var video by remember { mutableStateOf<android.net.Uri?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -63,6 +70,7 @@ fun StickerPanel(core: Core, chat: String, modifier: Modifier = Modifier) {
             maker = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(uri)?.use { io.github.za7ef.projectm.core.MediaPrep.decode(it.readBytes(), 1200) } }.getOrNull() }
         }
     }
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) video = uri }
     val pickGif = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val d = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
@@ -92,6 +100,7 @@ fun StickerPanel(core: Core, chat: String, modifier: Modifier = Modifier) {
                 Box(Modifier.size(36.dp, 32.dp).clickable { menu = true }, contentAlignment = Alignment.Center) { Glyph(PMIcon.plus, PM.accent, Modifier.size(20.dp)) }
                 GlassMenu(menu, { menu = false }, alignLeft = false, items = listOf(
                     GlassMenuItem("ملصق من صورة", PMIcon.photo) { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    GlassMenuItem("إنشاء GIF من فيديو", PMIcon.video) { pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                     GlassMenuItem("حفظ GIF من الملفات", PMIcon.download) { pickGif.launch("image/gif") },
                 ))
             }
@@ -122,37 +131,103 @@ fun StickerPanel(core: Core, chat: String, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(BuiltInStickers.words.indices.toList()) { i -> BuiltIn(i) { pulse(); store.sendBuiltIn(i, chat) } }
             }
-            STab.gifs -> if (lib.gifs.isEmpty()) Empty("احفظ GIF من محادثة (ضغط مطوّل) أو من ملفاتك بزر «+»", PMIcon.gif) else
-                LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 20.dp),
+            STab.gifs -> if (lib.gifs.isEmpty()) Empty("احفظ GIF من محادثة (ضغط مطوّل)، أو أنشئه من فيديو أو من ملفاتك بزر «+»", PMIcon.gif) else Column {
+                // iOS: «بحث بالوسوم» over saved GIFs
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(36.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.10f)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(PMIcon.search, PM.secondary, Modifier.size(16.dp))
+                    Box(Modifier.weight(1f).padding(start = 6.dp)) {
+                        if (query.isEmpty()) Text("بحث بالوسوم", color = PM.secondary, fontSize = 15.sp)
+                        androidx.compose.foundation.text.BasicTextField(query, { query = it }, singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(color = PM.text, fontSize = 15.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.accent), modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                val q = query.trim().lowercase()
+                val shown = lib.gifs.filter { g -> q.isEmpty() || g.tags.any { it.contains(q) } }
+                if (shown.isEmpty()) Empty("لا توجد GIFs بهذا الوسم", PMIcon.search) else
+                LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(lib.gifs, key = { it.id }) { g ->
+                    items(shown, key = { it.id }) { g ->
                         store.file(g.file)?.let { f ->
                             Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(onLongClick = { removing = g.id to true }) { pulse(); store.sendGif(g, chat) }) {
+                                .combinedClickable(onLongClick = { pulse(); gifMenu = g.id }) { pulse(); store.sendGif(g, chat) }) {
                                 AnimatedGif(f, Modifier.fillMaxSize())
+                                GlassMenu(gifMenu == g.id, { gifMenu = null }, items = listOf(
+                                    GlassMenuItem("الوسوم", PMIcon.pencil) { gifMenu = null; editingTags = g },
+                                    GlassMenuItem("حذف", PMIcon.trash, danger = true) { gifMenu = null; store.removeGif(g.id) },
+                                ))
                             }
                         }
                     }
                 }
+            }
         }
     }
 
     maker?.let { src ->
         var outline by remember { mutableStateOf(true) }
-        val png = remember(src, outline) { StickerStore.fromPhoto(src, outline) }
+        // 1.7.6: real subject cut-out like iOS (in-house, on-device); the rounded square only when no subject is found
+        val cut by produceState<ByteArray?>(null, src, outline) { value = withContext(Dispatchers.Default) { runCatching { io.github.za7ef.projectm.core.Cutout.sticker(src, outline) }.getOrNull() } ?: ByteArray(0) }
+        val fallback = remember(src, outline) { StickerStore.fromPhoto(src, outline) }
+        val png = cut?.takeIf { it.isNotEmpty() } ?: fallback
+        val noSubject = cut?.isEmpty() == true
         val img = remember(png) { BitmapFactory.decodeByteArray(png, 0, png.size)?.asImageBitmap() }
         GlassAlertDialog(onDismissRequest = { maker = null }, title = { Text("ملصق جديد") }, text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(220.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.08f)).padding(12.dp)) {
                     img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
+                if (cut == null) Text("جارٍ فصل العنصر عن الخلفية…", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                else if (noSubject) Text("لم يُعثر على عنصر واضح، فاستُخدمت الصورة كاملة.", color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("إطار أبيض", fontSize = 17.sp, modifier = Modifier.weight(1f))
                     IOSSwitch(outline) { outline = it }
                 }
             }
-        }, confirmButton = { TextButton({ store.addMine(png); tab = STab.mine; maker = null }) { Text("إضافة") } },
+        }, confirmButton = { TextButton({ store.addMine(png); tab = STab.mine; maker = null }, enabled = cut != null) { Text("إضافة") } },
             dismissButton = { TextButton({ maker = null }) { Text("إلغاء") } })
+    }
+    editingTags?.let { g ->
+        var text by remember(g.id) { mutableStateOf(g.tags.joinToString("، ")) }
+        GlassAlertDialog(onDismissRequest = { editingTags = null }, title = { Text("الوسوم") }, text = {
+            Column {
+                OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text("وسوم مفصولة بفاصلة") }, modifier = Modifier.fillMaxWidth())
+                Text("تُستخدم للبحث في GIFs المحفوظة.", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }, confirmButton = { TextButton({ store.setTags(g.id, StickerStore.parseTags(text)); editingTags = null }) { Text("حفظ") } },
+            dismissButton = { TextButton({ editingTags = null }) { Text("إلغاء") } })
+    }
+    video?.let { uri ->
+        // iOS VideoGifMaker: pick up to 6 s, add tags, save
+        val dur = remember(uri) { io.github.za7ef.projectm.core.GifMaker.duration(ctx, uri) }
+        var start by remember(uri) { mutableStateOf(0f) }
+        var len by remember(uri) { mutableStateOf(minOf(3f, maxOf(0.5f, dur.toFloat()))) }
+        var tags by remember(uri) { mutableStateOf("") }
+        val preview by produceState<ImageBitmap?>(null, uri, start) {
+            value = withContext(Dispatchers.IO) { io.github.za7ef.projectm.core.GifMaker.frame(ctx, uri, start.toDouble())?.asImageBitmap() }
+        }
+        GlassAlertDialog(onDismissRequest = { if (!busy) video = null }, title = { Text("إنشاء GIF") }, text = {
+            Column {
+                Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+                    preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                }
+                Text("البداية: %.1f ث".format(start), fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+                Slider(start, { start = it; if (start + len > dur) len = maxOf(0.5f, (dur - start).toFloat()) }, valueRange = 0f..maxOf(0.01f, (dur - 0.5).toFloat()))
+                Text("المدة: %.1f ث (حتى 6)".format(len), fontSize = 14.sp)
+                Slider(len, { len = it }, valueRange = 0.5f..maxOf(0.6f, minOf(6f, (dur - start).toFloat())))
+                OutlinedTextField(tags, { tags = it }, singleLine = true, placeholder = { Text("وسوم، مثال: ضحك، تمام") }, modifier = Modifier.fillMaxWidth())
+                if (busy) Text("جارٍ الإنشاء…", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }, confirmButton = { TextButton({
+            busy = true
+            scope.launch {
+                val d = withContext(Dispatchers.Default) { runCatching { io.github.za7ef.projectm.core.GifMaker.fromVideo(ctx, uri, start.toDouble(), len.toDouble()) }.getOrNull() }
+                busy = false
+                if (d == null || !store.saveGif(d, tags = StickerStore.parseTags(tags))) core.lastError.value = "تعذّر إنشاء GIF من هذا الفيديو."
+                else { tab = STab.gifs; video = null }
+            }
+        }, enabled = !busy && dur > 0.3) { Text("حفظ") } }, dismissButton = { TextButton({ video = null }, enabled = !busy) { Text("إلغاء") } })
     }
     removing?.let { (id, gif) ->
         GlassAlertDialog(onDismissRequest = { removing = null }, title = { Text(if (gif) "حذف GIF؟" else "حذف الملصق؟") },
