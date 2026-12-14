@@ -79,7 +79,8 @@ fun rememberCallStarter(core: Core): (String, Boolean) -> Unit {
     }
     return { peer, video ->
         target = peer to video
-        val need = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, if (video) android.Manifest.permission.CAMERA else null)
+        // 1.9.2: Bluetooth (Android 12+) so headsets show by their real names in the audio menu; optional
+        val need = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, if (video) android.Manifest.permission.CAMERA else null, if (android.os.Build.VERSION.SDK_INT >= 31) android.Manifest.permission.BLUETOOTH_CONNECT else null)
             .filter { !granted(ctx, it) }
         if (need.isEmpty()) core.calls.start(peer, video)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
         else perm.launch(need.toTypedArray())
@@ -105,10 +106,11 @@ fun CallOverlay(core: Core) {
     BackHandler {}
     // answering: microphone, plus the camera for a video call (the camera joins once media connects)
     val answerPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        core.calls.routes.refresh()
         if (res[android.Manifest.permission.RECORD_AUDIO] ?: granted(ctx, android.Manifest.permission.RECORD_AUDIO)) core.calls.answer() else core.calls.hangUp()
     }
     val answer = {
-        val need = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, if (s.video) android.Manifest.permission.CAMERA else null).filter { !granted(ctx, it) }
+        val need = listOfNotNull(android.Manifest.permission.RECORD_AUDIO, if (s.video) android.Manifest.permission.CAMERA else null, if (android.os.Build.VERSION.SDK_INT >= 31) android.Manifest.permission.BLUETOOTH_CONNECT else null).filter { !granted(ctx, it) }
         if (need.isEmpty()) core.calls.answer() else answerPerm.launch(need.toTypedArray())
     }
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->

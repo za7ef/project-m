@@ -4,7 +4,7 @@
 // the bin to delete), drawing with undo, crop presets and 90° rotation, caption.
 // Photos are flattened on the phone into a brand-new JPEG (no EXIF / location) before anything is encrypted.
 // 1.9: videos get the same filters, text, stickers and drawing, burned in with Media3 Transformer (VideoExport.kt);
-// crop and rotate stay photo-only.
+// 1.9.2: crop presets and 90° rotation for videos too (Presentation + ScaleAndRotateTransformation).
 package io.github.za7ef.projectm.ui
 
 import io.github.za7ef.projectm.R
@@ -227,10 +227,11 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
         when (media) {
             is CapturedMedia.Video -> {
                 val ov = overlays.toList(); val ink = strokes.toList(); val f = filter; val cw = canvasPx.width.toFloat()
-                if (!VideoExport.hasEdits(f, ov, ink)) { onSend(media, caption.trim()); return }
+                val tr = turns; val asp = aspect.ratio
+                if (!VideoExport.hasEdits(f, ov, ink, tr, asp)) { onSend(media, caption.trim()); return }
                 exporting = true; exportProgress = 0f
                 exportJob = scope.launch {
-                    val out = runCatching { VideoExport.export(ctx, media.file, f, ov, ink, cw) { exportProgress = it } }
+                    val out = runCatching { VideoExport.export(ctx, media.file, f, ov, ink, cw, tr, asp) { exportProgress = it } }
                     exporting = false; exportProgress = null; exportJob = null
                     out.onSuccess { onSend(CapturedMedia.Video(it), caption.trim()) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) videoFailed = true }
@@ -253,7 +254,9 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // canvas, fitted between the chrome bars
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 60.dp, bottom = 70.dp), contentAlignment = Alignment.Center) {
-            val ar = if (isVideo) videoAspect else source?.let { it.width.toFloat() / max(1, it.height) } ?: 0.75f
+            // 1.9.2: a video's frame is rotated (quarter turns) and centre-cropped to the preset, like the photo
+            val videoRotAr = if (turns % 2 == 1) 1f / videoAspect else videoAspect
+            val ar = if (isVideo) (aspect.ratio ?: videoRotAr) else source?.let { it.width.toFloat() / max(1, it.height) } ?: 0.75f
             val boxAr = maxWidth / maxHeight
             val w = if (boxAr > ar) maxHeight * ar else maxWidth
             val h = if (boxAr > ar) maxHeight else maxWidth / ar
@@ -290,7 +293,14 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
                                         override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
                                     }
                                 }
-                            }, Modifier.fillMaxSize().graphicsLayer { renderEffect = fx })
+                            }, run {
+                                // the rotated frame covers the cropped box; the view is laid out unrotated, then turned
+                                val coverW = if (videoRotAr > ar) h * videoRotAr else w
+                                val coverH = if (videoRotAr > ar) h else w / videoRotAr
+                                val odd = turns % 2 == 1
+                                Modifier.wrapContentSize(unbounded = true).requiredSize(if (odd) coverH else coverW, if (odd) coverW else coverH)
+                                    .graphicsLayer { renderEffect = fx; rotationZ = 90f * turns }
+                            })
                             if (filter.vig > 0) Canvas(Modifier.fillMaxSize()) {
                                 drawRect(Brush.radialGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = filter.vig),
                                     center = center, radius = kotlin.math.hypot(size.width, size.height) / 2))
@@ -383,7 +393,7 @@ fun MediaEditor(media: CapturedMedia, sendTitle: String, onRetake: () -> Unit, o
                             GlassCircleButton(PMIcon.textFormat, L.s(R.string.s1015), tint = Color.White) { editingText = EditOverlay(emoji = false, text = "") }
                             GlassCircleButton(PMIcon.smile, L.s(R.string.s0989), tint = Color.White) { showEmoji = true }
                             GlassCircleButton(PMIcon.scribble, L.s(R.string.s0713), tint = Color.White) { tool = "draw" }
-                            if (!isVideo) GlassCircleButton(PMIcon.cropRotate, L.s(R.string.s0800), tint = Color.White) { tool = "crop" }
+                            GlassCircleButton(PMIcon.cropRotate, L.s(R.string.s0800), tint = Color.White) { tool = "crop" }
                         }
                     }
                     Spacer(Modifier.weight(1f))

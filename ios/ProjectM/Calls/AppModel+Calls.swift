@@ -25,6 +25,7 @@ extension AppModel {
     // MARK: outgoing
 
     func startCall(to peer: String, video: Bool = false) {
+        CallTones.shared.finishBusyNow()
         guard call == nil, isContact(peer) else { return }
         guard AVAudioApplication.shared.recordPermission != .denied else {
             lastError = String(localized: "اسمح للتطبيق باستخدام الميكروفون من «الإعدادات» لإجراء المكالمات."); return
@@ -159,8 +160,8 @@ extension AppModel {
                 callKit.reportEnded(c.uuid, .remoteEnded)
                 finishCall(c.connectedAt == nil ? .failed : .completed, reason: String(localized: "انتهت المكالمة")); return
             }
-            callKit.reportEnded(c.uuid, .remoteEnded)
-            finishCall(op == "busy" ? .busy : .declined, reason: op == "busy" ? String(localized: "الطرف الآخر في مكالمة") : String(localized: "رُفضت المكالمة"))
+            // 2.10.3: busy tone first; CallKit hears about the end once it finishes (keeps the audio session alive)
+            finishCall(op == "busy" ? .busy : .declined, reason: op == "busy" ? String(localized: "مشغول") : String(localized: "رُفضت المكالمة"), busyTone: true)
         case "cancel":
             if let c = current, !c.isIncoming, !(c.outgoing && c.isCalling) {
                 callKit.reportEnded(c.uuid, .remoteEnded)          // a «cancel» after answer still ends the call
@@ -219,7 +220,7 @@ extension AppModel {
     /// End button on our screen.
     func endFromUI() {
         guard let c = call else { return }
-        if case .ended = c.phase { call = nil; return }
+        if case .ended = c.phase { CallTones.shared.finishBusyNow(); call = nil; return }
         // 2.8.5: haptic so a registered tap is felt; end locally FIRST, then tell CallKit (its action finds the call ended)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         hangUp(fromSystem: false)
@@ -237,7 +238,7 @@ extension AppModel {
     /// CallKit ended the call (our button, the system UI, or the lock screen).
     func hangUp(fromSystem: Bool) {
         guard let c = call else { return }
-        if case .ended = c.phase { return }
+        if case .ended = c.phase { CallTones.shared.finishBusyNow(); return }   // 2.10.3: end tapped during the busy tone
         switch c.phase {
         case .calling:
             Task { await signal(c.peer, "cancel", c) }; finishCall(.cancelled, reason: String(localized: "أُلغيت المكالمة"))
@@ -376,7 +377,7 @@ extension AppModel {
     }
 
     /// Stops media, writes the call to the log, shows the reason briefly, then closes the call screen.
-    func finishCall(_ outcome: CallOutcome, reason: String) {
+    func finishCall(_ outcome: CallOutcome, reason: String, busyTone: Bool = false) {
         guard let c = call else { return }
         if case .ended = c.phase { return }
         callTimer?.cancel(); callTimer = nil
@@ -392,9 +393,16 @@ extension AppModel {
         // 2.8.2: every local end (button, CallKit, failure, timeout) tells the peer over the relay too
         if c.phase == .active || c.phase == .connecting { callRelay?.byeAndStop() } else { callRelay?.stop() }
         callRelay = nil
+        let callKitSessionLive = callAudioActive
         callAudioActive = false
         // harmless if CallKit already ended it; needed when we fail before CallKit hears about it
-        callKit.reportEnded(c.uuid, outcome == .failed ? .failed : (outcome == .missed || outcome == .noAnswer) ? .unanswered : .remoteEnded)
+        let endReason: CXCallEndedReason = outcome == .failed ? .failed : (outcome == .missed || outcome == .noAnswer) ? .unanswered : .remoteEnded
+        if busyTone && callKitSessionLive {
+            let uuid = c.uuid
+            CallTones.shared.playBusy { [weak self] in self?.callKit.reportEnded(uuid, endReason) }
+        } else {
+            callKit.reportEnded(c.uuid, endReason)
+        }
         c.outcome = outcome
         let dur = c.connectedAt.map { Date().timeIntervalSince($0) } ?? 0
         logCall(CallRecord(id: c.callIdHex, peer: c.peer, outgoing: c.outgoing, video: c.video || c.cameraOn, date: Date().addingTimeInterval(-dur), duration: dur, outcome: outcome))

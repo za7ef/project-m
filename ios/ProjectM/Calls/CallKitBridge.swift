@@ -77,5 +77,7 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
         MainActor.assumeIsolated { model?.audioSessionActivated() }
     }
 
-    func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {}
+    func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+        MainActor.assumeIsolated { CallTones.shared.finishBusyNow(); CallTones.shared.stop() }   // 2.10.3: nothing of ours plays on a dead session
+    }
 }

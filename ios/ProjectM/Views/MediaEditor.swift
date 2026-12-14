@@ -1,7 +1,7 @@
 // Copyright © 2026 za7ef
 // 2.7 media editor (after capture or pick, for statuses and chats). Apple frameworks only:
 // Core Image filters (swipe across the picture to change), text and emoji overlays (drag / pinch / rotate),
-// PencilKit drawing with undo, crop presets and 90° rotation (photos), caption.
+// PencilKit drawing with undo, crop presets and 90° rotation (photos, and videos since 2.10.4), caption.
 // Everything is flattened on the phone before encryption: a new JPEG (no EXIF/location), or a re-exported video.
 import AVFoundation
 import AVKit
@@ -202,7 +202,7 @@ struct MediaEditor: View {
     var isVideo: Bool { if case .video = media { return true } else { return false } }
 
     var mediaAspect: CGFloat {
-        if isVideo { return videoSize.height > 0 ? videoSize.width / videoSize.height : 9.0 / 16 }
+        if isVideo { let e = editedVideoSize; return e.height > 0 ? e.width / e.height : 9.0 / 16 }
         guard let s = source else { return 3.0 / 4 }
         return s.extent.width / max(1, s.extent.height)
     }
@@ -320,7 +320,7 @@ struct MediaEditor: View {
                     round("textformat", String(localized: "نص")) { editingText = EditOverlay(kind: .text, text: "") }
                     round("face.smiling", String(localized: "ملصق")) { showEmoji = true }
                     round("scribble", String(localized: "رسم")) { tool = .draw }
-                    if !isVideo { round("crop.rotate", String(localized: "قص وتدوير")) { tool = .crop } }
+                    round("crop.rotate", String(localized: "قص وتدوير")) { tool = .crop }
                 }
                 Spacer()
                 round("xmark", String(localized: "رجوع")) { onRetake() }
@@ -453,34 +453,55 @@ struct MediaEditor: View {
 
     /// Rotation, then a centered crop to the chosen aspect.
     func rebuildSource() {
-        guard var img = original else { return }
+        guard let img = original else { if isVideo { refreshPreview() }; return }
+        source = Self.turnAndCrop(img, turns: turns, ratio: aspect.ratio)
+        refreshPreview()
+    }
+
+    /// Quarter turns clockwise, then a centred crop to `ratio` (w/h); the result starts at the origin.
+    /// Shared by photos and (2.10.4) every video frame, so the preview and the export match.
+    nonisolated static func turnAndCrop(_ input: CIImage, turns: Int, ratio: CGFloat?) -> CIImage {
+        var img = input
         if turns > 0 {
-            let o: CGImagePropertyOrientation = [.up, .right, .down, .left][turns]
+            let o: CGImagePropertyOrientation = [.up, .right, .down, .left][turns % 4]
             img = img.oriented(o)
-            img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         }
-        if let r = aspect.ratio {
+        img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+        if let r = ratio {
             let e = img.extent
             let w = min(e.width, e.height * r), h = w / r
             img = img.cropped(to: CGRect(x: e.midX - w / 2, y: e.midY - h / 2, width: w, height: h))
             img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         }
-        source = img
-        refreshPreview()
+        return img
     }
+
+    /// 2.10.4: the video's frame size after rotation and crop (even numbers, as encoders want).
+    nonisolated static func editedSize(_ size: CGSize, turns: Int, ratio: CGFloat?) -> CGSize {
+        var s = turns % 2 == 1 ? CGSize(width: size.height, height: size.width) : size
+        if let r = ratio { let w = min(s.width, s.height * r); s = CGSize(width: w, height: w / r) }
+        func even(_ v: CGFloat) -> CGFloat { max(2, (v / 2).rounded(.down) * 2) }
+        return CGSize(width: even(s.width), height: even(s.height))
+    }
+
+    var editedVideoSize: CGSize { videoSize == .zero ? .zero : Self.editedSize(videoSize, turns: turns, ratio: aspect.ratio) }
+    var videoGeometryEdited: Bool { turns % 4 != 0 || aspect.ratio != nil }
 
     func refreshPreview() {
         if isVideo {
             guard let item = player?.currentItem else { return }
-            let f = filter
-            if f == .none { item.videoComposition = nil; return }
+            let f = filter, t = turns, ratio = aspect.ratio, size = editedVideoSize
+            if f == .none && !videoGeometryEdited { item.videoComposition = nil; return }
             let asset = item.asset
             Task { @MainActor in
                 do {
                     let comp = try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { req in
-                        req.finish(with: f.apply(req.sourceImage.clampedToExtent()).cropped(to: req.sourceImage.extent), context: nil)
+                        let src = req.sourceImage
+                        let img = f.apply(src.clampedToExtent()).cropped(to: src.extent)
+                        req.finish(with: Self.turnAndCrop(img, turns: t, ratio: ratio), context: nil)
                     })
-                    if filter == f { item.videoComposition = comp }
+                    if size != .zero { comp.renderSize = size }
+                    if filter == f && turns == t && aspect.ratio == ratio { item.videoComposition = comp }
                 } catch {}
             }
             return
@@ -529,7 +550,7 @@ struct MediaEditor: View {
                   let jpeg = Self.ctx.jpegRepresentation(of: out, colorSpace: cs, options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92]) else { return }
             onSend(.photo(jpeg), caption)
         case .video(let u):
-            if filter == .none && overlays.isEmpty && drawing.strokes.isEmpty { onSend(.video(u), caption); return }
+            if filter == .none && overlays.isEmpty && drawing.strokes.isEmpty && !videoGeometryEdited { onSend(.video(u), caption); return }
             if let out = await exportVideo(u) { onSend(.video(out), caption) }
         }
     }
@@ -537,8 +558,8 @@ struct MediaEditor: View {
     /// Filter + flattened overlays burned into every frame (AVVideoComposition with Core Image).
     func exportVideo(_ u: URL) async -> URL? {
         let asset = AVURLAsset(url: u)
-        let f = filter
-        let size = videoSize
+        let f = filter, t = turns, ratio = aspect.ratio
+        let size = editedVideoSize
         let overlay = overlayImage(pixels: size).flatMap { $0.cgImage }.map { cg in
             CIImage(cgImage: cg).transformed(by: CGAffineTransform(scaleX: size.width / CGFloat(cg.width), y: size.height / CGFloat(cg.height)))
         }
@@ -546,11 +567,12 @@ struct MediaEditor: View {
         do {
             comp = try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { req in
                 let src = req.sourceImage
-                var img = f.apply(src.clampedToExtent()).cropped(to: src.extent)
+                var img = Self.turnAndCrop(f.apply(src.clampedToExtent()).cropped(to: src.extent), turns: t, ratio: ratio)
                 if let overlay { img = overlay.composited(over: img) }
                 req.finish(with: img, context: nil)
             })
         } catch { return nil }
+        if size != .zero { comp.renderSize = size }
         guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { return nil }
         let out = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
         ex.videoComposition = comp

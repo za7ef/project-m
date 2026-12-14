@@ -43,16 +43,59 @@ final class CallTones {
         e.stop()
     }
 
+    // MARK: 2.10.3 busy / declined tone
+
+    private lazy var busy: AVAudioPCMBuffer? = Self.tone(format, f1: 480, f2: 620, on: 0.25, period: 0.5, reps: 3, trimLast: true)
+    private var pendingEnd: (() -> Void)?
+    private var busyToken = 0
+
+    /// Plays 3 × 0.25 s of 480+620 Hz in the still-active call session, then runs `done` (the delayed CallKit end).
+    /// `done` always runs exactly once: when the tone finishes, after a 1.6 s safety timer, or at once via finishBusyNow().
+    func playBusy(_ done: @escaping () -> Void) {
+        finishBusyNow()
+        stop()
+        pendingEnd = done
+        busyToken += 1
+        let token = busyToken
+        guard let buf = busy else { finishBusyNow(); return }
+        let e = AVAudioEngine(), p = AVAudioPlayerNode()
+        e.attach(p)
+        e.connect(p, to: e.mainMixerNode, format: format)
+        e.mainMixerNode.outputVolume = 0.6
+        do { e.prepare(); try e.start() } catch { finishBusyNow(); return }
+        engine = e
+        p.scheduleBuffer(buf, at: nil, options: []) {
+            DispatchQueue.main.async { MainActor.assumeIsolated { CallTones.shared.finishBusy(token) } }
+        }
+        p.play()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            CallTones.shared.finishBusy(token)
+        }
+    }
+
+    private func finishBusy(_ token: Int) { if token == busyToken { finishBusyNow() } }
+
+    /// Stops the busy tone (if any) and runs its pending CallKit end now: the end button, a new call, a system end.
+    func finishBusyNow() {
+        guard let done = pendingEnd else { return }
+        pendingEnd = nil
+        stop()
+        done()
+    }
+
     /// `on` seconds of the two summed sines (20 ms fades, no clicks), then silence up to `period`.
-    nonisolated static func tone(_ f: AVAudioFormat, f1: Double, f2: Double, on: Double, period: Double) -> AVAudioPCMBuffer? {
-        let sr = f.sampleRate, n = Int(sr * period), m = Int(sr * on), fade = sr * 0.02
+    nonisolated static func tone(_ f: AVAudioFormat, f1: Double, f2: Double, on: Double, period: Double, reps: Int = 1, trimLast: Bool = false) -> AVAudioPCMBuffer? {
+        let sr = f.sampleRate, per = Int(sr * period), m = Int(sr * on), fade = sr * 0.02
+        let n = per * reps - (trimLast ? per - m : 0)
         guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)), let out = b.floatChannelData?[0] else { return nil }
         b.frameLength = AVAudioFrameCount(n)
-        for i in 0..<n {
-            guard i < m else { out[i] = 0; continue }
+        for j in 0..<n {
+            let i = j % per
+            guard i < m else { out[j] = 0; continue }
             let t = Double(i) / sr
             let env = min(1, min(Double(i) / fade, Double(m - i) / fade))
-            out[i] = Float((sin(2 * .pi * f1 * t) + sin(2 * .pi * f2 * t)) * 0.5 * 0.22 * env)
+            out[j] = Float((sin(2 * .pi * f1 * t) + sin(2 * .pi * f2 * t)) * 0.5 * 0.22 * env)
         }
         return b
     }

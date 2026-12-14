@@ -29,6 +29,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SingleColorLut
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -56,7 +57,16 @@ object VideoExport {
     class Failed(msg: String, cause: Throwable? = null) : Exception(msg, cause)
 
     /** True when anything has to be burned in (otherwise the original file is sent untouched). */
-    fun hasEdits(f: EditFilter, overlays: List<EditOverlay>, ink: List<InkStroke>) = f != EditFilter.none || overlays.isNotEmpty() || ink.isNotEmpty()
+    fun hasEdits(f: EditFilter, overlays: List<EditOverlay>, ink: List<InkStroke>, turns: Int = 0, aspect: Float? = null) =
+        f != EditFilter.none || overlays.isNotEmpty() || ink.isNotEmpty() || turns % 4 != 0 || aspect != null
+
+    /** 1.9.2: size after [turns] clockwise quarter turns and a centre crop to [aspect] (w/h), like the photo path. */
+    internal fun editedSize(dw: Int, dh: Int, turns: Int, aspect: Float?): Pair<Int, Int> {
+        val (rw, rh) = if (turns % 2 == 1) dh to dw else dw to dh
+        val r = aspect ?: return rw to rh
+        val w = minOf(rw.toFloat(), rh * r)
+        return w.roundToInt() to (w / r).roundToInt()
+    }
 
     /** Displayed size (rotation applied). */
     fun displaySize(file: File): Pair<Int, Int>? {
@@ -134,12 +144,17 @@ object VideoExport {
      */
     @OptIn(UnstableApi::class)
     suspend fun export(ctx: Context, input: File, f: EditFilter, overlays: List<EditOverlay>, ink: List<InkStroke>, canvasW: Float,
-                       progress: (Float) -> Unit): File {
+                       turns: Int = 0, aspect: Float? = null, progress: (Float) -> Unit): File {
         val (dw, dh) = withContext(Dispatchers.IO) { displaySize(input) } ?: throw Failed(L.s(R.string.s0564))
-        val (ow, oh) = outputSize(dw, dh)
+        val (ew, eh) = editedSize(dw, dh, turns % 4, aspect)
+        val (ow, oh) = outputSize(ew, eh)
         val effects = withContext(Dispatchers.Default) {
             val list = mutableListOf<Effect>()
-            if (ow != dw || oh != dh) list += Presentation.createForWidthAndHeight(ow, oh, Presentation.LAYOUT_SCALE_TO_FIT)
+            // 1.9.2: Media3 rotates counter-clockwise; the editor turns clockwise like the photo path
+            if (turns % 4 != 0) list += ScaleAndRotateTransformation.Builder().setRotationDegrees(360f - 90f * (turns % 4)).build()
+            // the crop: scale to cover the output box and cut the overflow (centre crop), which also caps the size
+            if (aspect != null) list += Presentation.createForWidthAndHeight(ow, oh, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+            else if (ow != ew || oh != eh) list += Presentation.createForWidthAndHeight(ow, oh, Presentation.LAYOUT_SCALE_TO_FIT)
             if (f != EditFilter.none && f != EditFilter.vignette) list += SingleColorLut.createFromCube(lutCube(f.matrix()))
             overlayBitmap(ow, oh, f, overlays, ink, canvasW)?.let { bmp ->
                 list += OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(bmp, OverlaySettings.Builder().build())))
