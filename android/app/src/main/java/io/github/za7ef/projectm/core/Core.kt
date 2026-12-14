@@ -540,8 +540,11 @@ class Core(private val context: Context) {
     private suspend fun onSocketClosed(err: Throwable?) {
         ws = null; connected.value = false
         if (stopped) return
-        if (err?.message == "unauthorized") {
-            resetLocal(); lastError.value = "انتهت الجلسة. سجّل الدخول من جديد."; return
+        // 1.7: one device per account. 4002 = a newer login replaced this device; 401 = its token was revoked.
+        if (err?.message == "replaced" || err?.message == "unauthorized") {
+            stopped = true
+            resetLocal(); signedInElsewhere.value = true
+            lastError.value = "تم تسجيل الدخول من جهاز آخر. سجّل الدخول من جديد لاستخدام الحساب هنا، وسيخرج الجهاز الآخر."; return
         }
         val d = reconnectDelay
         reconnectDelay = minOf(reconnectDelay * 2, 30)
@@ -640,7 +643,8 @@ class Core(private val context: Context) {
                 if (mine != null && mine.pendingPreKey != null && !(mine.initEK contentEqualsNullable info.ek) && s.username < sender) throw SessionRace()
                 if (!(session?.initEK contentEqualsNullable info.ek)) {
                     val known = s.trusted[sender]
-                    if (known != null && !known.contentEquals(info.identity)) updateChat(sender) { it.copy(keyChanged = true) }
+                    // 1.7: WhatsApp-style, a changed key is accepted automatically with an info line in the chat
+                    if (known != null && !known.contentEquals(info.identity)) { s.trusted[sender] = info.identity; noteKeyChanged(sender) }
                     val spk = s.signedPreKeys[info.spkId] ?: throw PM1Exception("bad key")
                     val opk = info.opkId?.let { s.oneTimePreKeys[it] }
                     if (info.opkId != null && opk == null) throw PM1Exception("bad key")
@@ -783,7 +787,7 @@ class Core(private val context: Context) {
             val ib = Prim.unb64(b["identityKey"]!!.jsonPrimitive.content)
             val spk = b["signedPreKey"]!!.jsonObject
             val known = s.trusted[peer]
-            if (known != null && !known.contentEquals(ib)) { updateChat(peer) { it.copy(keyChanged = true) }; throw PM1Exception("bad key") }
+            if (known != null && !known.contentEquals(ib)) noteKeyChanged(peer)   // 1.7: auto-accept, never block
             val pk = b["preKey"] as? JsonObject
             val n = withContext(Dispatchers.Default) {
                 PM1Session.initiate(s.identity, bundleIdentity = ib, spkId = spk["id"]!!.jsonPrimitive.long,
@@ -906,6 +910,7 @@ class Core(private val context: Context) {
     /** Read receipts: 1:1 as before; in groups, pairwise to each author; none in broadcast lists. */
     private suspend fun sendRead(chat: String, msgs: List<ChatMessage>) {
         if (ChatID.listId(chat) != null) return
+        if (!readReceipts()) return   // 1.7: Settings › الخصوصية › إشعارات القراءة
         val gid = ChatID.gid(chat)
         if (gid != null) {
             for ((author, list) in msgs.filter { it.sender != null && it.sender != me.value }.groupBy { it.sender!! })
@@ -917,6 +922,8 @@ class Core(private val context: Context) {
 
     fun deleteChat(chat: String) = scope.launch {
         chats.value[chat]?.messages?.forEach { MediaFiles.delete(context, it.attachment?.localFile) }
+        // 1.7: deleting a 1:1 chat also drops its encryption session; the next message starts a fresh one
+        if (ChatID.gid(chat) == null && ChatID.listId(chat) == null) secrets?.sessions?.remove(chat)
         chats.value = chats.value - chat
         // a group we already left: forget it completely; a broadcast list goes with its chat
         ChatID.gid(chat)?.let { g -> if (groups.value[g]?.left != false) { groups.value = groups.value - g; secrets?.groupKeys?.remove(g) } }
@@ -1027,6 +1034,34 @@ class Core(private val context: Context) {
         val their = s.trusted[peer] ?: return null
         return PM1Safety.number(s.identity.blob(), s.username, their, peer)
     }
+
+    /** 1.7: «تغيّر رمز الأمان» line (tap opens the safety number); the new key has to be verified again. */
+    private fun noteKeyChanged(peer: String) {
+        updateChat(peer) { it.copy(keyChanged = false, messages = it.messages + ChatMessage(UUID.randomUUID().toString(),
+            "تغيّر رمز الأمان مع ${displayName(peer)}. اضغط للعرض.", false, System.currentTimeMillis(), ChatStatus.read,
+            system = true, extra = buildJsonObject { put("keyNote", true) })) }
+    }
+
+    /** 1.7: «إعادة ضبط التشفير»: drops the pinned key and the session, then starts a fresh one from the server's bundle. */
+    fun resetEncryption(peer: String) = scope.launch {
+        secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer)
+        updateChat(peer) { it.copy(keyChanged = false) }
+        persist()
+        runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
+        updateChat(peer) { it.copy(messages = it.messages + ChatMessage(UUID.randomUUID().toString(), "أُعيد ضبط التشفير", false,
+            System.currentTimeMillis(), ChatStatus.read, system = true)) }
+        persist()
+    }
+
+    /** 1.7: «مسح كل المحادثات» (Settings). */
+    fun clearAllChats() = scope.launch {
+        chats.value.values.forEach { c -> c.messages.forEach { MediaFiles.delete(context, it.attachment?.localFile) } }
+        chats.value = chats.value.mapValues { it.value.copy(messages = emptyList()) }
+        persist()
+    }
+
+    /** 1.7: set when another device logged into this account (server close 4002 or revoked token). */
+    val signedInElsewhere = MutableStateFlow(false)
 
     fun acceptNewKey(peer: String) = scope.launch {
         secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer)
@@ -1372,6 +1407,16 @@ class Core(private val context: Context) {
     fun hasUnseenStatus(owner: String) = statusesOf(owner).any { it.seen != true }
 
     private val uiPrefs get() = context.getSharedPreferences("pm_ui", Context.MODE_PRIVATE)
+    // 1.7 Settings (iOS AppSettings)
+    fun readReceipts() = uiPrefs.getBoolean("readReceipts", true)
+    fun setReadReceipts(v: Boolean) = uiPrefs.edit().putBoolean("readReceipts", v).apply()
+    fun showPreview() = uiPrefs.getBoolean("showPreview", true)
+    fun setShowPreview(v: Boolean) { uiPrefs.edit().putBoolean("showPreview", v).apply(); chats.value = chats.value.toMap() }
+    fun hideInSwitcher() = uiPrefs.getBoolean("hideInSwitcher", false)
+    fun setHideInSwitcher(v: Boolean) { uiPrefs.edit().putBoolean("hideInSwitcher", v).apply(); hideContent.value = v }
+    val hideContent = MutableStateFlow(false)
+    fun sendOnEnter() = uiPrefs.getBoolean("sendOnEnter", false)
+    fun setSendOnEnter(v: Boolean) = uiPrefs.edit().putBoolean("sendOnEnter", v).apply()
     fun statusMuted(): Set<String> = uiPrefs.getStringSet("statusMuted", emptySet())?.toSet() ?: emptySet()
     fun toggleStatusMute(owner: String) {
         val m = statusMuted().toMutableSet(); if (!m.remove(owner)) m.add(owner)

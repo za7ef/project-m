@@ -143,7 +143,13 @@ class WebSocketClient(
                     message.reset(); messageOp = op; message.write(payload)
                     if (fin) { deliver(op, message.toByteArray()); message.reset() }
                 }
-                0x8 -> { runCatching { sendFrame(0x8, payload.copyOf(minOf(2, payload.size))) }; return }
+                0x8 -> {
+                    runCatching { sendFrame(0x8, payload.copyOf(minOf(2, payload.size))) }
+                    // 1.7: 4002 = this device was replaced by a newer login of the same account
+                    val code = if (payload.size >= 2) ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF) else 0
+                    if (code == 4002) throw IOException("replaced")
+                    return
+                }
                 0x9 -> sendFrame(0xA, payload)
                 0xA -> {}
                 else -> throw IOException("bad opcode")

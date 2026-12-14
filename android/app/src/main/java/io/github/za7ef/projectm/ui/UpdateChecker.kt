@@ -63,7 +63,8 @@ data class UpdateInfo(val version: String, val build: Int, val notes: String, va
 object UpdateChecker {
     const val REPO = "za7ef/project-m"
     const val DEVELOPER_URL = "https://github.com/za7ef"
-    private const val INTERVAL_MS = 6 * 60 * 60 * 1000L
+    // 1.7: was 6 h, so a check made just before a release hid it for hours (1.6.2 never showed)
+    private const val INTERVAL_MS = 20 * 60 * 1000L
     private val TAG = Regex("""^android-v([0-9]+(?:\.[0-9]+)*)-b([0-9]+)$""")
     private const val PREFS = "pm.update"
 

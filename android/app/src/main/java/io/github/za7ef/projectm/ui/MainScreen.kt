@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -179,6 +180,7 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
     val shown = if (q.isEmpty()) list else list.filter { it.peer.contains(q) || core.chatTitle(it.peer).contains(q, ignoreCase = true) }
     var newGroup by remember { mutableStateOf(false) }
     var newList by remember { mutableStateOf(false) }
+    var deleteAsk by remember { mutableStateOf<String?>(null) }   // 1.7: long-press › delete chat
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val state = rememberLazyListState()
     val scrolled by remember { derivedStateOf { state.firstVisibleItemIndex > 0 } }
@@ -196,7 +198,8 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            itemsIndexed(shown, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0) { open(c.peer) } }
+            itemsIndexed(shown, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0,
+                onLongClick = { deleteAsk = c.peer }) { open(c.peer) } }
         }
         // iOS: wifi.exclamationmark on the leading (right) side while offline; compose menu on the trailing (left)
         SoftTopBar(if (scrolled) Tab.chats.title else "", leading = {
@@ -211,6 +214,13 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
             }
         })
     }
+    deleteAsk?.let { p ->
+        GlassAlertDialog(onDismissRequest = { deleteAsk = null },
+            title = { Text("حذف المحادثة مع ${core.chatTitle(p)}؟") },
+            text = { Text("تُحذف الرسائل والوسائط من هذا الجهاز، وتبدأ جلسة تشفير جديدة مع الرسالة التالية.", color = PM.secondary) },
+            confirmButton = { TextButton({ core.deleteChat(p); deleteAsk = null }) { Text("حذف", color = PM.danger) } },
+            dismissButton = { TextButton({ deleteAsk = null }) { Text("إلغاء") } })
+    }
     if (newGroup) MemberPicker(core, "مجموعة جديدة", "إنشاء", askName = true, onDismiss = { newGroup = false }, onDone = { name, members ->
         newGroup = false
         core.createGroup(name, null, members) { chat ->
@@ -223,9 +233,11 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
 
 /** iOS chat row: unread dot, 50 avatar, bold name + 2-line preview; time + chevron on the far side; hairline between rows only. */
 @Composable
-private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean, onClick: () -> Unit) {
-    val last = c.messages.lastOrNull()
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean,
+                    onLongClick: () -> Unit = {}, onClick: () -> Unit) {
+    val last = c.messages.lastOrNull()?.takeIf { core.showPreview() }   // 1.7: «معاينة آخر رسالة»
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.padding(start = 12.dp)) { ChatAvatar(core, c.peer, 50.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             if (separator) Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
@@ -239,7 +251,7 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
                 Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // 1.6.2: the time turns accent while there are unread messages (WhatsApp)
-                        if (last != null) Text(shortTime(last.date), color = if (c.unread > 0) PM.accent else PM.secondary, fontSize = 14.sp)
+                        c.messages.lastOrNull()?.let { lm -> Text(shortTime(lm.date), color = if (c.unread > 0) PM.accent else PM.secondary, fontSize = 14.sp) }
                         Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.padding(start = 6.dp).size(13.dp))
                     }
                     if (c.unread > 0) {

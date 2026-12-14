@@ -200,6 +200,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp))
             } else Composer(draft, { draft = it }, editing = editing != null, preparing = preparing,
                 sendOriginal = sendOriginal, onToggleOriginal = { sendOriginal = !sendOriginal }, recorder = recorder,
+                sendOnEnter = core.sendOnEnter(),
                 onAttach = { act ->
                     when (act) {
                         AttachAction.photos -> pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -232,9 +233,30 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         onDismiss = { showLocation = false })
     viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime) { viewer = null } }
 
+    val safetyReq by SafetyRequest.open
+    LaunchedEffect(safetyReq) { if (safetyReq) { SafetyRequest.open.value = false; if (direct) showSafety = true } }
+    var confirmReset by remember { mutableStateOf(false) }
+    var confirmDeleteChat by remember { mutableStateOf(false) }
+    if (confirmReset) GlassAlertDialog(onDismissRequest = { confirmReset = false },
+        title = { Text("إعادة ضبط التشفير؟") },
+        text = { Text("يبدأ جلسة تشفير جديدة مع ${core.displayName(peer)} بمفتاحه الحالي من الخادم. استخدمه إذا تعذّر فك الرسائل أو اختلف رقم الأمان بين الجهازين.", color = PM.secondary) },
+        confirmButton = { TextButton({ confirmReset = false; core.resetEncryption(peer) }) { Text("إعادة الضبط") } },
+        dismissButton = { TextButton({ confirmReset = false }) { Text("إلغاء") } })
+    if (confirmDeleteChat) GlassAlertDialog(onDismissRequest = { confirmDeleteChat = false },
+        title = { Text("حذف المحادثة؟") },
+        text = { Text("تُحذف الرسائل والوسائط من هذا الجهاز، وتبدأ جلسة تشفير جديدة مع الرسالة التالية.", color = PM.secondary) },
+        confirmButton = { TextButton({ confirmDeleteChat = false; core.deleteChat(peer); back() }) { Text("حذف", color = PM.danger) } },
+        dismissButton = { TextButton({ confirmDeleteChat = false }) { Text("إلغاء") } })
     if (showSafety) {
         val n = core.safetyNumber(peer)
         GlassAlertDialog(onDismissRequest = { showSafety = false }, confirmButton = { TextButton({ showSafety = false }) { Text("تم") } },
+            dismissButton = {
+                // 1.7: contact actions (iOS contact info): reset encryption, delete chat
+                Row {
+                    TextButton({ showSafety = false; confirmReset = true }) { Text("إعادة ضبط التشفير") }
+                    TextButton({ showSafety = false; confirmDeleteChat = true }) { Text("حذف المحادثة", color = PM.danger) }
+                }
+            },
             title = { Text("رقم الأمان") },
             text = {
                 Column {
@@ -410,8 +432,10 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     if (m.system == true) {
-        Text(m.text, color = PM.secondary, fontSize = 12.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(6.dp))
+        // 1.7: the «تغيّر رمز الأمان» line opens the safety number
+        val keyNote = m.extra["keyNote"] != null
+        Text((if (keyNote) "🔒 " else "") + m.text, color = PM.secondary, fontSize = 12.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().then(if (keyNote) Modifier.clickable { SafetyRequest.open.value = true } else Modifier).padding(6.dp))
         return
     }
     // mine on the physical LEFT like iOS Arabic (RTL layout: Alignment.End is the left edge)
@@ -492,3 +516,6 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             })
     }
 }
+
+/** 1.7: lets a chat line ask the chat screen to show the safety number. */
+object SafetyRequest { val open = androidx.compose.runtime.mutableStateOf(false) }

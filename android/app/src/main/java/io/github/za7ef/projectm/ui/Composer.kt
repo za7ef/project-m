@@ -77,6 +77,7 @@ fun Composer(
     sendOriginal: Boolean, onToggleOriginal: () -> Unit,
     recorder: VoiceRecorder,
     onAttach: (AttachAction) -> Unit, onSend: () -> Unit, onVoice: (ByteArray, io.github.za7ef.projectm.data.Attachment) -> Unit,
+    sendOnEnter: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -129,7 +130,11 @@ fun Composer(
                 contentAlignment = Alignment.CenterStart) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     BasicTextField(
-                        value = text, onValueChange = onText, maxLines = 6, enabled = !recording,
+                        // 1.7: «الإرسال بزر الإدخال»: a typed newline sends instead
+                        value = text, onValueChange = { v ->
+                            if (sendOnEnter && v.endsWith("\n") && v.length == text.length + 1 && v.trim().isNotEmpty()) { onText(v.dropLast(1)); onSend() }
+                            else onText(v)
+                        }, maxLines = 6, enabled = !recording,
                         textStyle = TextStyle(fontSize = 17.sp, color = Color.White, textDirection = TextDirection.Content),
                         cursorBrush = SolidColor(PM.outBubble),
                         modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp),

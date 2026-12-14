@@ -129,6 +129,22 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                     }
                 }
             }
+            // 1.7: iOS Settings › الخصوصية and المحادثات toggles
+            item { SectionTitle("الخصوصية") }
+            item {
+                Group {
+                    SToggle(PMIcon.check, "إشعارات القراءة", core.readReceipts()) { core.setReadReceipts(it) }
+                    SToggle(PMIcon.lock, "إخفاء المحتوى في مبدّل التطبيقات", core.hideInSwitcher()) { core.setHideInSwitcher(it) }
+                }
+                Footer("عند إيقاف إشعارات القراءة لا يعرف الآخرون أنك قرأت رسائلهم. إخفاء المحتوى يمنع أيضًا لقطات الشاشة داخل التطبيق.")
+            }
+            item {
+                Group {
+                    SToggle(PMIcon.chats, "معاينة آخر رسالة", core.showPreview()) { core.setShowPreview(it) }
+                    SToggle(PMIcon.compose, "الإرسال بزر الإدخال", core.sendOnEnter()) { core.setSendOnEnter(it) }
+                    SRow("مسح كل المحادثات", PM.danger) { confirm = "clearAll" }
+                }
+            }
             item { SectionTitle("الأمان") }
             item {
                 Group {
@@ -154,16 +170,19 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
     }
     confirm?.let { c ->
         GlassAlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(if (c == "logout") "تسجيل الخروج؟" else "حذف الحساب نهائيًا؟") },
+            title = { Text(when (c) { "logout" -> "تسجيل الخروج؟"; "clearAll" -> "مسح كل المحادثات؟"; else -> "حذف الحساب نهائيًا؟" }) },
             text = {
-                Text(if (c == "logout") "تُرفع نسخة احتياطية مشفّرة ثم تُمسح البيانات من هذا الجهاز. يبقى الحساب على الخادم ويمكن الدخول من جديد بكلمة المرور."
-                     else "يُحذف الحساب ومفاتيحه وجهات اتصاله ونسخته الاحتياطية من الخادم، وتُمسح كل البيانات من الجهاز. لا يمكن التراجع.", color = PM.secondary)
+                Text(when (c) {
+                    "logout" -> "تُرفع نسخة احتياطية مشفّرة ثم تُمسح البيانات من هذا الجهاز. يبقى الحساب على الخادم ويمكن الدخول من جديد بكلمة المرور."
+                    "clearAll" -> "تُمسح الرسائل والوسائط من كل المحادثات على هذا الجهاز. تبقى جهات الاتصال والمجموعات."
+                    else -> "يُحذف الحساب ومفاتيحه وجهات اتصاله ونسخته الاحتياطية من الخادم، وتُمسح كل البيانات من الجهاز. لا يمكن التراجع."
+                }, color = PM.secondary)
             },
             confirmButton = {
                 TextButton({
-                    if (c == "logout") core.logout() else core.deleteAccount()
+                    when (c) { "logout" -> core.logout(); "clearAll" -> core.clearAllChats(); else -> core.deleteAccount() }
                     confirm = null
-                }) { Text(if (c == "logout") "تسجيل الخروج" else "حذف", color = PM.danger) }
+                }) { Text(when (c) { "logout" -> "تسجيل الخروج"; "clearAll" -> "مسح"; else -> "حذف" }, color = PM.danger) }
             },
             dismissButton = { TextButton({ confirm = null }) { Text("إلغاء") } })
     }
@@ -367,5 +386,16 @@ private fun LicensesPage(back: () -> Unit) {
         }
         Text("Apache License 2.0", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 22.dp))
         Text(text, color = PM.secondary, fontSize = 11.sp, style = TextStyle(textDirection = TextDirection.Ltr), modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** 1.7: a settings switch row (iOS Toggle). */
+@Composable
+private fun SToggle(icon: PMIcon, title: String, initial: Boolean, onChange: (Boolean) -> Unit) {
+    var on by remember { mutableStateOf(initial) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(icon, PM.accent, Modifier.size(20.dp))
+        Text(title, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        Switch(on, { on = it; onChange(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF30D158), checkedThumbColor = Color.White))
     }
 }

@@ -35,6 +35,13 @@ class MainActivity : ComponentActivity() {
                         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
+                // 1.7: «إخفاء المحتوى في مبدّل التطبيقات» (also blocks screenshots, like FLAG_SECURE does)
+                LaunchedEffect(Unit) { core.hideContent.value = core.hideInSwitcher() }
+                val hide by core.hideContent.collectAsStateWithLifecycle()
+                LaunchedEffect(hide) {
+                    if (hide) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 val call by core.calls.state.collectAsStateWithLifecycle()
                 // auto-enter PiP (API 31+) only while a video call is on screen
                 LaunchedEffect(call?.video, call?.cameraOn, call?.remoteCamera, call?.remoteSharing, call?.phase) {
