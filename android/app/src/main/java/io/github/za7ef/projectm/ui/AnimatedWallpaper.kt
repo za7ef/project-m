@@ -43,7 +43,7 @@ object BgMotion {
 
 private const val SKSL = """
 uniform float2 size; uniform float t; uniform float lift; uniform float mode;
-uniform half4 c0; uniform half4 c1; uniform half4 c2;
+uniform float4 c0; uniform float4 c1; uniform float4 c2;
 float hash21(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(float2 p) { float2 i = floor(p); float2 f = fract(p); float2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash21(i), hash21(i + float2(1, 0)), u.x), mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), u.x), u.y); }
@@ -55,7 +55,7 @@ half4 main(float2 pos) {
       float fi = float(i);
       float x = uv.x + 0.18 * (noise(float2(y * 2.2 + fi * 3.1, t * 0.35 + fi)) - 0.5) + 0.06 * sin(t * 0.4 + fi * 2.0);
       float center = 0.25 + 0.27 * fi + 0.08 * sin(t * 0.21 + fi * 1.7);
-      float band = exp(-pow((x - center) * (5.5 + fi), 2.0));
+      float bd = (x - center) * (5.5 + fi); float band = exp(-bd * bd);
       float rays = 0.55 + 0.45 * noise(float2(x * 38.0 + fi * 11.0, t * 0.6));
       float v = smoothstep(-0.05, 0.35, y) * (1.0 - smoothstep(0.55, 1.05, y));
       float3 tint = mix(float3(c1.rgb), float3(c2.rgb), 0.5 + 0.5 * sin(fi * 2.3 + y * 2.0 + t * 0.15));
@@ -77,11 +77,14 @@ half4 main(float2 pos) {
 @Composable
 fun AnimatedWallpaper(kind: String, colors: List<Color>, modifier: Modifier = Modifier) {
     val cs = (colors + List(max(0, 3 - colors.size)) { Color.Black }).take(3)
-    if (Build.VERSION.SDK_INT < 33) {
-        Box(modifier.fillMaxSize().background(Brush.linearGradient(if (kind == "aurora") listOf(cs[0], cs[1].copy(alpha = 0.6f).compositeOver(cs[0]), cs[0]) else cs)))
+    val fallback = Brush.linearGradient(if (kind == "aurora") listOf(cs[0], cs[1].copy(alpha = 0.6f).compositeOver(cs[0]), cs[0]) else cs)
+    // 1.9.8: a shader that can't compile or bind on this device falls back to the still gradient, never a crash
+    val shader = remember { if (Build.VERSION.SDK_INT < 33) null else runCatching { RuntimeShader(SKSL) }.getOrNull() }
+    var broken by remember { mutableStateOf(false) }
+    if (shader == null || broken) {
+        Box(modifier.fillMaxSize().background(fallback))
         return
     }
-    val shader = remember { RuntimeShader(SKSL) }
     val brush = remember(shader) { ShaderBrush(shader) }
     var now by remember { mutableLongStateOf(System.nanoTime()) }
     val resting by BgMotion.resting
@@ -95,14 +98,20 @@ fun AnimatedWallpaper(kind: String, colors: List<Color>, modifier: Modifier = Mo
     }
     Box(modifier.fillMaxSize().drawBehind {
         val n = now   // read here only: per-frame redraw without recomposition
-        shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("t", BgMotion.phase(n).toFloat())
-        shader.setFloatUniform("lift", BgMotion.lift(n).toFloat())
-        shader.setFloatUniform("mode", if (kind == "aurora") 0f else 1f)
-        shader.setColorUniform("c0", android.graphics.Color.valueOf(cs[0].red, cs[0].green, cs[0].blue))
-        shader.setColorUniform("c1", android.graphics.Color.valueOf(cs[1].red, cs[1].green, cs[1].blue))
-        shader.setColorUniform("c2", android.graphics.Color.valueOf(cs[2].red, cs[2].green, cs[2].blue))
-        drawRect(brush)
+        try {
+            shader.setFloatUniform("size", maxOf(1f, size.width), maxOf(1f, size.height))
+            shader.setFloatUniform("t", BgMotion.phase(n).toFloat())
+            shader.setFloatUniform("lift", BgMotion.lift(n).toFloat())
+            shader.setFloatUniform("mode", if (kind == "aurora") 0f else 1f)
+            // 1.9.8: plain float4 uniforms. setColorUniform only accepts `layout(color)` uniforms and threw
+            // IllegalArgumentException on these, which crashed the background picker (and any animated chat)
+            shader.setFloatUniform("c0", cs[0].red, cs[0].green, cs[0].blue, 1f)
+            shader.setFloatUniform("c1", cs[1].red, cs[1].green, cs[1].blue, 1f)
+            shader.setFloatUniform("c2", cs[2].red, cs[2].green, cs[2].blue, 1f)
+            drawRect(brush)
+        } catch (e: Exception) {
+            drawRect(fallback); broken = true
+        }
     })
 }
 
