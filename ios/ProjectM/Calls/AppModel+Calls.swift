@@ -216,9 +216,18 @@ extension AppModel {
     func endFromUI() {
         guard let c = call else { return }
         if case .ended = c.phase { call = nil; return }
-        // 2.8.3: end locally right away; CallKit is told too but the button no longer waits on it
-        callKit.requestEnd(c.uuid)
+        // 2.8.5: haptic so a registered tap is felt; end locally FIRST, then tell CallKit (its action finds the call ended)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         hangUp(fromSystem: false)
+        callKit.requestEnd(c.uuid)
+        // safety net: whatever happens above, the call screen never stays up after the end button
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if self.call === c {
+                if case .ended = c.phase {} else { c.phase = .ended("انتهت المكالمة") }
+                self.call = nil
+            }
+        }
     }
 
     /// CallKit ended the call (our button, the system UI, or the lock screen).

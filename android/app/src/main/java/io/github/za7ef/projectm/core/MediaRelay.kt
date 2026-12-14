@@ -87,8 +87,9 @@ class MediaRelay(private val host: String, private val port: Int, callId: ByteAr
     /** 2.8.2: bye ×3 on the media path (videoCtl, body 0x05), then the socket closes ~150 ms later. */
     fun sendByeAndStop() {
         if (!running) return
-        runCatching { repeat(3) { send(VIDEO_CTL, byteArrayOf(5)) } }
-        runCatching { sendQ.schedule({ stop() }, 150, TimeUnit.MILLISECONDS) }.onFailure { stop() }
+        // 1.7.1: bye every 100 ms for 1 s (was 3 at once), so a lossy moment can't swallow all of them
+        runCatching { for (i in 0 until 10) sendQ.schedule({ runCatching { if (running) send(VIDEO_CTL, byteArrayOf(5)) } }, 100L * i, TimeUnit.MILLISECONDS) }
+        runCatching { sendQ.schedule({ stop() }, 1050, TimeUnit.MILLISECONDS) }.onFailure { stop() }
     }
 
     fun stop() {

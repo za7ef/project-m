@@ -66,6 +66,7 @@ struct VideoCallStage: View {
         .overlay(alignment: .bottom) {
             if chrome {
                 VideoCallControls(call: call)
+                    .zIndex(10)   // 2.8.5: always above the video layers
                     .padding(.bottom, 24)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -139,6 +140,7 @@ struct VideoCallControls: View {
                     Button { model.endFromUI() } label: {
                         Image(systemName: "phone.down.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 58, height: 58)
+                            .contentShape(.circle)   // 2.8.5
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.tint(.red).interactive(), in: .circle)

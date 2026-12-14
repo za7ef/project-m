@@ -103,8 +103,9 @@ final class MediaRelay: @unchecked Sendable {
     /// 2.8.2: tell the other side we hung up, straight over the relay (works even if the WebSocket is slow),
     /// then close. Sends are queued on `queue` before the cancel, so they leave first.
     func byeAndStop() {
-        for _ in 0..<3 { send(.videoCtl, Data([ScreenWire.bye])) }
-        queue.asyncAfter(deadline: .now() + 0.15) { [self] in
+        // 2.8.5: bye every 100 ms for 1 s (was 3 at once), so a lossy moment can't swallow all of them
+        for i in 0..<10 { queue.asyncAfter(deadline: .now() + .milliseconds(100 * i)) { [self] in self.send(.videoCtl, Data([ScreenWire.bye])) } }
+        queue.asyncAfter(deadline: .now() + 1.05) { [self] in
             timer?.cancel(); timer = nil
             conn.cancel()
         }

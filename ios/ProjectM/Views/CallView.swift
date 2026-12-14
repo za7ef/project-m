@@ -131,6 +131,7 @@ struct RoundButton: View {
                     .frame(width: 72, height: 72)
             }
             .buttonStyle(.plain)
+            .contentShape(.circle)          // 2.8.5: whole circle is tappable
             .glassEffect(glass, in: .circle)
             .disabled(disabled)
             .opacity(disabled ? 0.4 : 1)
