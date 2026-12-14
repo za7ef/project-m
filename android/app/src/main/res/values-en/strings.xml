@@ -887,4 +887,7 @@
     <string name="a0100">Phone</string>
     <string name="a0101">Audio</string>
     <string name="a0102">Headphones</string>
+    <string name="a0103">Link previews</string>
+    <string name="a0104">Your phone fetches the preview while you type, and it is sent end-to-end encrypted with the message, so the recipient never opens the link. Restricted chats never show previews.</string>
+    <string name="a0105">Remove preview</string>
 </resources>

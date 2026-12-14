@@ -887,4 +887,7 @@
     <string name="a0100">Telefon</string>
     <string name="a0101">Ses</string>
     <string name="a0102">Kulaklık</string>
+    <string name="a0103">Bağlantı önizlemeleri</string>
+    <string name="a0104">Telefonunuz önizlemeyi siz yazarken alır ve mesajla birlikte uçtan uca şifreli gönderir; alıcı bağlantıyı hiç açmaz. Kısıtlı sohbetlerde önizleme gösterilmez.</string>
+    <string name="a0105">Önizlemeyi kaldır</string>
 </resources>

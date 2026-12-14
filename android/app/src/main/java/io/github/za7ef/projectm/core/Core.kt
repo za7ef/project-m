@@ -731,6 +731,8 @@ class Core(private val context: Context) {
                 val text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(if (att != null) 4000 else 10_000)
                 val msg = ChatMessage(cid, text, false, date, ChatStatus.received, sender = gid?.let { peer },
                     statusRef = if (gid == null) p["sref"]?.jsonPrimitive?.contentOrNull?.take(120) else null).withAttachment(att)
+                    // 1.9.2: the sender's link preview (fetched on their phone); none in a restricted chat
+                    .let { m -> if (kind == "text" && !isRestricted(chat)) m.withExtra("link", LinkPreview.fromJson(p["link"])?.toJson()) else m }
                 val onScreen = activePeer == chat
                 updateChat(chat) { it.copy(messages = it.messages + msg, unread = if (onScreen) it.unread else it.unread + 1) }
                 if (onScreen) scope.launch { sendRead(chat, listOf(msg)) }
@@ -753,7 +755,7 @@ class Core(private val context: Context) {
                 val cid = p["cid"]?.jsonPrimitive?.contentOrNull ?: return
                 val m = c.messages.firstOrNull { it.id == cid } ?: return
                 if (isAuthor(m, peer, gid) && m.deleted != true && date - m.date <= EDIT_WINDOW_MS + CLOCK_GRACE_MS)
-                    updateMessage(chat, cid) { it.copy(text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(10_000), edited = true) }
+                    updateMessage(chat, cid) { it.copy(text = (p["text"]?.jsonPrimitive?.contentOrNull ?: "").take(10_000), edited = true).dropStaleLink() }
             }
             "delete" -> {
                 // the author, or a group admin, within 48 h (+ grace)
@@ -763,7 +765,7 @@ class Core(private val context: Context) {
                 if ((isAuthor(m, peer, gid) || admin) && date - m.date <= DELETE_WINDOW_MS + CLOCK_GRACE_MS) {
                     MediaFiles.delete(context, m.attachment?.localFile)
                     updateMessage(chat, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null,
-                        extra = JsonObject(it.extra - setOf("attachment", "game", "attachmentPayload"))) }
+                        extra = JsonObject(it.extra - setOf("attachment", "game", "attachmentPayload", "link"))) }
                 }
             }
             "read" -> {
@@ -855,11 +857,13 @@ class Core(private val context: Context) {
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
     }
 
-    fun send(text: String, chat: String) = scope.launch {
+    fun send(text: String, chat: String, link: LinkPreview? = null) = scope.launch {
         val t = text.trim()
         if (t.isEmpty()) return@launch
         val cid = UUID.randomUUID().toString().uppercase()
-        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(cid, t, true, System.currentTimeMillis(), ChatStatus.sending)) }
+        // 1.9.2: the preview goes only with a text that still contains its URL, never into a restricted chat
+        val lp = link?.takeIf { linkPreviews() && !isRestricted(chat) && t.contains(it.url) }
+        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(cid, t, true, System.currentTimeMillis(), ChatStatus.sending).withExtra("link", lp?.toJson())) }
         persist()
         deliver(cid, chat)
     }
@@ -873,7 +877,9 @@ class Core(private val context: Context) {
         var status = ChatStatus.sent
         if (!connected.value) status = ChatStatus.queued
         else try {
-            transmit(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); m.statusRef?.let { put("sref", it) }; put("v", 1) }, cid)
+            transmit(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); m.statusRef?.let { put("sref", it) }
+                m.extra["link"]?.let { put("link", it) }   // 1.9.2: older apps ignore unknown keys
+                put("v", 1) }, cid)
         } catch (e: Exception) { status = if (connected.value) ChatStatus.failed else ChatStatus.queued }
         updateMessage(chat, cid) { if (it.status == ChatStatus.read) it else it.copy(status = status) }
         persist()
@@ -918,7 +924,7 @@ class Core(private val context: Context) {
 
     fun edit(cid: String, chat: String, text: String) = scope.launch {
         val t = text.trim(); if (t.isEmpty()) return@launch
-        updateMessage(chat, cid) { it.copy(text = t, edited = true) }
+        updateMessage(chat, cid) { it.copy(text = t, edited = true).dropStaleLink() }
         persist()
         runCatching { transmit(chat, buildJsonObject { put("kind", "edit"); put("cid", cid); put("text", t); put("v", 1) }) }
     }
@@ -935,7 +941,7 @@ class Core(private val context: Context) {
             runCatching { sendFrame(buildJsonObject { put("t", "unsend"); put("ids", ids) }) }
         }
         MediaFiles.delete(context, m.attachment?.localFile)
-        updateMessage(chat, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null, extra = JsonObject(it.extra - setOf("attachment", "game"))) }
+        updateMessage(chat, cid) { it.copy(text = "", deleted = true, edited = null, reaction = null, extra = JsonObject(it.extra - setOf("attachment", "game", "link"))) }
         persist()
         runCatching { transmit(chat, buildJsonObject { put("kind", "delete"); put("cid", cid); put("v", 1) }) }
     }
@@ -1481,6 +1487,9 @@ class Core(private val context: Context) {
     private val uiPrefs get() = context.getSharedPreferences("pm_ui", Context.MODE_PRIVATE)
     // 1.7 Settings (iOS AppSettings)
     fun readReceipts() = uiPrefs.getBoolean("readReceipts", true)
+    /** 1.9.2: «معاينة الروابط» (Privacy), on by default. */
+    fun linkPreviews() = uiPrefs.getBoolean("linkPreviews", true)
+    fun setLinkPreviews(v: Boolean) = uiPrefs.edit().putBoolean("linkPreviews", v).apply()
     fun setReadReceipts(v: Boolean) = uiPrefs.edit().putBoolean("readReceipts", v).apply()
     fun showPreview() = io.github.za7ef.projectm.ui.Appearance.showPreview
     fun setShowPreview(v: Boolean) { io.github.za7ef.projectm.ui.Appearance.updateShowPreview(v); chats.value = chats.value.toMap() }

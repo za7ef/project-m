@@ -111,6 +111,8 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     // 2.8
     var starred: Bool?             // «مميزة بنجمة» (this device only)
     var ttl: Int?                  // disappearing messages: seconds after `date`, then deleted on both sides
+    // 2.10.4
+    var link: LinkPreview?         // the sender's link preview, sent inside the encrypted message
 }
 
 struct Conversation: Codable, Identifiable, Equatable {

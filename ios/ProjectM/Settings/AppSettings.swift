@@ -76,6 +76,7 @@ struct AppSettings: Codable, Equatable {
     var typingIndicator = true
     var appLock = false
     var hideInSwitcher = false
+    var linkPreviews = true                  // 2.10.4 «معاينة الروابط»
     // المحادثات
     var enterToSend = false
     // 2.5 التحديثات
@@ -119,6 +120,7 @@ struct AppSettings: Codable, Equatable {
         presenceHidden = (try? c.decode(Bool.self, forKey: .presenceHidden)) ?? false
         saveToPhotos = (try? c.decode(Bool.self, forKey: .saveToPhotos)) ?? false
         chatSounds = (try? c.decode(Bool.self, forKey: .chatSounds)) ?? true
+        linkPreviews = (try? c.decode(Bool.self, forKey: .linkPreviews)) ?? true
     }
 
     func receivedFill(_ scheme: ColorScheme) -> Color {

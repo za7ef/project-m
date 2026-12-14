@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -95,6 +96,9 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     }
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
+    // 1.9.2: link preview for the first https URL in the draft (sender-side fetch, 600 ms after typing stops)
+    var linkPreview by remember { mutableStateOf<io.github.za7ef.projectm.core.LinkPreview?>(null) }
+    var linkDismissed by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var showSafety by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
@@ -251,6 +255,15 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     color = PM.secondary, fontSize = 14.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp))
             } else Column {
+              val previewUrl = if (editing == null && core.linkPreviews() && !restricted) io.github.za7ef.projectm.core.LinkPreview.firstUrl(draft) else null
+              LaunchedEffect(previewUrl, linkDismissed) {
+                  if (previewUrl == null || previewUrl == linkDismissed) { linkPreview = null; return@LaunchedEffect }
+                  if (linkPreview?.url == previewUrl) return@LaunchedEffect
+                  linkPreview = null
+                  kotlinx.coroutines.delay(600)
+                  linkPreview = io.github.za7ef.projectm.core.LinkPreview.fetch(previewUrl)
+              }
+              linkPreview?.takeIf { it.url == previewUrl }?.let { lp -> ComposerLinkPreview(lp) { linkDismissed = lp.url; linkPreview = null } }
               Composer(draft, { if (it.length > draft.length) core.userTyping(peer); draft = it }, editing = editing != null, preparing = preparing,
                 sendOriginal = sendOriginal, onToggleOriginal = { sendOriginal = !sendOriginal }, recorder = recorder,
                 sendOnEnter = core.sendOnEnter(),
@@ -269,8 +282,8 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 onSend = {
                     val e = editing
                     if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, L.s(R.string.s0448), Toast.LENGTH_SHORT).show(); editing = null }
-                    else core.send(draft, peer)
-                    draft = ""
+                    else core.send(draft, peer, linkPreview?.takeIf { it.url == previewUrl })
+                    draft = ""; linkPreview = null; linkDismissed = null
                 })
               // 1.8 (iOS 2.8.3): the sticker panel takes the keyboard's place, same height
               if (showStickers) StickerPanel(core, peer, Modifier.fillMaxWidth().height(290.dp))
@@ -566,10 +579,13 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         }
                     }
                     val body = when {
-                        m.deleted == true -> L.s(R.string.s1109)
-                        m.hasGame -> L.s(R.string.s1104)
-                        else -> m.text
+                        m.deleted == true -> AnnotatedString(L.s(R.string.s1109))
+                        m.hasGame -> AnnotatedString(L.s(R.string.s1104))
+                        else -> linkified(m.text, ink)
                     }
+                    // 1.9.2: the sender's link preview (never in a restricted chat)
+                    if (m.deleted != true && !core.isRestricted(peer)) remember(m.extra["link"]) { io.github.za7ef.projectm.core.LinkPreview.fromJson(m.extra["link"]) }
+                        ?.let { LinkPreviewCard(it, ink) }
                     Text(body, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = if (m.deleted == true) PM.secondary else ink,
                         style = TextStyle(textDirection = TextDirection.Content))
                     if (m.edited == true || core.isStarred(m)) Text((if (core.isStarred(m)) "★ " else "") + (if (m.edited == true) L.s(R.string.s1006) else ""),

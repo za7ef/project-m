@@ -143,3 +143,9 @@ val ChatMessage.sentTo: Int? get() = (extra["sentTo"] as? JsonPrimitive)?.intOrN
 fun ChatMessage.withExtra(k: String, v: JsonElement?): ChatMessage =
     copy(extra = JsonObject(if (v == null) extra - k else extra + (k to v)))
 
+/** 1.9.2: an edit that removes the previewed URL removes the preview too (both sides decide the same way). */
+fun ChatMessage.dropStaleLink(): ChatMessage {
+    val u = ((extra["link"] as? JsonObject)?.get("url") as? JsonPrimitive)?.content ?: return this
+    return if (text.contains(u)) this else withExtra("link", null)
+}
+

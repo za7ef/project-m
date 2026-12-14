@@ -54,7 +54,7 @@ struct AppearanceSettingsView: View {
                 Button("استعادة الافتراضي", role: .destructive) {
                     let keep = m.settings
                     var d = AppSettings()
-                    d.readReceipts = keep.readReceipts; d.typingIndicator = keep.typingIndicator
+                    d.readReceipts = keep.readReceipts; d.typingIndicator = keep.typingIndicator; d.linkPreviews = keep.linkPreviews
                     d.appLock = keep.appLock; d.hideInSwitcher = keep.hideInSwitcher
                     d.enterToSend = keep.enterToSend
                     d.autoPhoto = keep.autoPhoto; d.autoVoice = keep.autoVoice; d.autoVideo = keep.autoVideo; d.autoFile = keep.autoFile
@@ -286,6 +286,9 @@ struct PrivacySettingsView: View {
             Section {
                 Toggle("إشعارات القراءة", isOn: $m.settings.readReceipts)
             } footer: { Text("عند إيقافها لا تُرسل إشعارات قراءتك، ولا ترى إشعارات قراءة الآخرين. لا تؤثّر على المجموعات للمرسل نفسه.") }
+            Section {
+                Toggle("معاينة الروابط", isOn: $m.settings.linkPreviews)
+            } footer: { Text("يجلب جهازك معاينة الرابط أثناء الكتابة، وتُرسل مشفّرة مع الرسالة، فلا يفتح المستلم الرابط أبدًا. لا تظهر المعاينات في الدردشات المقيّدة.") }
             Section {
                 Picker("آخر ظهور والاتصال", selection: Binding(get: { m.settings.presenceHidden }, set: { m.settings.presenceHidden = $0; model.sendPresenceConfig() })) {
                     Text("جهات الاتصال").tag(false)

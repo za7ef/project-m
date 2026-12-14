@@ -887,4 +887,7 @@
     <string name="a0100">Telepono</string>
     <string name="a0101">Audio</string>
     <string name="a0102">Headphones</string>
+    <string name="a0103">Mga preview ng link</string>
+    <string name="a0104">Kinukuha ng phone mo ang preview habang nagta-type ka, at ipinapadala ito nang end-to-end encrypted kasama ng mensahe, kaya hindi kailanman binubuksan ng tatanggap ang link. Walang preview sa mga restricted na chat.</string>
+    <string name="a0105">Alisin ang preview</string>
 </resources>

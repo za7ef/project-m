@@ -781,6 +781,8 @@ final class AppModel {
             var m = ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(10000)), outgoing: false, date: date, status: .received)
             if gid != nil { m.sender = peer }
             if gid == nil, let r = p["sref"] as? String { m.statusRef = String(r.prefix(120)) }   // reply to one of our statuses
+            // 2.10.4: the sender's link preview (fetched on their phone); none in a restricted chat
+            if c.restricted != true { m.link = LinkPreview(payload: p["link"]) }
             c.messages.append(m)
             if activePeer != chat { c.unread += 1 } else { chats[chat] = c; Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }
             notifyIncoming(chat)
@@ -811,6 +813,7 @@ final class AppModel {
                date.timeIntervalSince(c.messages[i].date) <= Self.editWindow + Self.clockGrace {
                 c.messages[i].text = String((p["text"] as? String ?? "").prefix(10000))
                 c.messages[i].edited = true
+                if let l = c.messages[i].link, !c.messages[i].text.contains(l.url) { c.messages[i].link = nil }   // 2.10.4
             }
         case "delete":
             // the author, or a group admin, within 48 h (+ grace)
@@ -820,6 +823,7 @@ final class AppModel {
                 MediaStore.delete(c.messages[i].attachment?.localFile)
                 c.messages[i].attachment = nil
                 c.messages[i].game = nil
+                c.messages[i].link = nil
                 c.messages[i].text = ""
                 c.messages[i].deleted = true
                 c.messages[i].edited = nil
@@ -912,8 +916,10 @@ final class AppModel {
     }
 
     /// `cid` lets the chat screen match its send-animation ghost to the new row (2.8).
-    func send(_ text: String, to chat: String, cid: String = UUID().uuidString) async {
-        let msg = ChatMessage(id: cid, text: text, outgoing: true, date: Date(), status: .sending)
+    func send(_ text: String, to chat: String, cid: String = UUID().uuidString, link: LinkPreview? = nil) async {
+        var msg = ChatMessage(id: cid, text: text, outgoing: true, date: Date(), status: .sending)
+        // 2.10.4: the preview goes only with a text that still contains its URL, never into a restricted chat
+        if let link, settings.linkPreviews, chats[chat]?.restricted != true, text.contains(link.url) { msg.link = link }
         chats[chat, default: Conversation(peer: chat)].messages.append(msg)
         lastTypingSent[chat] = nil
         persist()
@@ -932,12 +938,15 @@ final class AppModel {
     }
 
     func deliver(cid: String, to chat: String) async {
-        guard let text = chats[chat]?.messages.first(where: { $0.id == cid })?.text else { return }
+        guard let m = chats[chat]?.messages.first(where: { $0.id == cid }) else { return }
+        let text = m.text
+        var payload: [String: Any] = ["kind": "text", "text": text, "cid": cid, "v": 1]
+        if let l = m.link { payload["link"] = l.payload }   // 2.10.4: older apps ignore unknown keys
         var status = ChatStatus.sent
         if !connected {
             status = .queued   // sent automatically on reconnect
         } else {
-            do { try await transmit(chat: chat, payload: ["kind": "text", "text": text, "cid": cid, "v": 1], cid: cid) }
+            do { try await transmit(chat: chat, payload: payload, cid: cid) }
             catch { status = connected ? .failed : .queued }
         }
         // never downgrade: a read receipt can arrive before this await returns
@@ -991,7 +1000,7 @@ final class AppModel {
     func edit(cid: String, chat: String, text: String) async {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, let m = chats[chat]?.messages.first(where: { $0.id == cid }), canEdit(m) else { return }
-        updateMessage(cid, chat) { $0.text = t; $0.edited = true }
+        updateMessage(cid, chat) { $0.text = t; $0.edited = true; if let l = $0.link, !t.contains(l.url) { $0.link = nil } }
         try? await transmit(chat: chat, payload: ["kind": "edit", "cid": cid, "text": t, "v": 1])
     }
 
@@ -1010,7 +1019,7 @@ final class AppModel {
         try? await transmit(chat: chat, payload: ["kind": "delete", "cid": cid, "v": 1])
         updateMessage(cid, chat) {
             MediaStore.delete($0.attachment?.localFile)
-            $0.attachment = nil; $0.game = nil; $0.text = ""; $0.deleted = true; $0.edited = nil; $0.reaction = nil
+            $0.attachment = nil; $0.game = nil; $0.link = nil; $0.text = ""; $0.deleted = true; $0.edited = nil; $0.reaction = nil
         }
     }
 

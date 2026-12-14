@@ -10326,6 +10326,59 @@
         }
       }
     },
+    "إزالة المعاينة": {
+      "extractionState": "manual",
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "প্রিভিউ সরান"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove preview"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alisin ang preview"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer l’aperçu"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्रीव्यू हटाएँ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus pratinjau"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önizlemeyi kaldır"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیش منظر ہٹائیں"
+          }
+        }
+      }
+    },
     "إزالة من المجموعة": {
       "extractionState": "manual",
       "localizations": {
@@ -49932,6 +49985,59 @@
         }
       }
     },
+    "معاينة الروابط": {
+      "extractionState": "manual",
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "লিংক প্রিভিউ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link previews"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mga preview ng link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçus des liens"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "लिंक प्रीव्यू"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratinjau tautan"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantı önizlemeleri"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لنک کا پیش منظر"
+          }
+        }
+      }
+    },
     "معرّفك العام هو نفسه اسم الدخول": {
       "extractionState": "manual",
       "localizations": {
@@ -54497,6 +54603,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "La couleur du texte s’ajuste automatiquement pour rester lisible."
+          }
+        }
+      }
+    },
+    "يجلب جهازك معاينة الرابط أثناء الكتابة، وتُرسل مشفّرة مع الرسالة، فلا يفتح المستلم الرابط أبدًا. لا تظهر المعاينات في الدردشات المقيّدة.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি লেখার সময় আপনার ফোন প্রিভিউ আনে, আর সেটি বার্তার সাথে এন্ড-টু-এন্ড এনক্রিপ্ট হয়ে যায়, তাই প্রাপক কখনো লিংকটি খোলেন না। সীমিত চ্যাটে প্রিভিউ দেখানো হয় না।"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your phone fetches the preview while you type, and it is sent end-to-end encrypted with the message, so the recipient never opens the link. Restricted chats never show previews."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kinukuha ng phone mo ang preview habang nagta-type ka, at ipinapadala ito nang end-to-end encrypted kasama ng mensahe, kaya hindi kailanman binubuksan ng tatanggap ang link. Walang preview sa mga restricted na chat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre téléphone récupère l’aperçu pendant la saisie et l’envoie chiffré de bout en bout avec le message : le destinataire n’ouvre jamais le lien. Aucun aperçu dans les discussions restreintes."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "टाइप करते समय आपका फ़ोन प्रीव्यू लाता है और वह संदेश के साथ एंड-टू-एंड एन्क्रिप्टेड भेजा जाता है, इसलिए प्राप्तकर्ता लिंक कभी नहीं खोलता। प्रतिबंधित चैट में प्रीव्यू नहीं दिखते।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponsel Anda mengambil pratinjau saat Anda mengetik, lalu mengirimnya terenkripsi end-to-end bersama pesan, sehingga penerima tidak pernah membuka tautannya. Chat terbatas tidak menampilkan pratinjau."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonunuz önizlemeyi siz yazarken alır ve mesajla birlikte uçtan uca şifreli gönderir; alıcı bağlantıyı hiç açmaz. Kısıtlı sohbetlerde önizleme gösterilmez."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آپ کا فون لکھتے وقت پیش منظر حاصل کرتا ہے اور یہ پیغام کے ساتھ اینڈ ٹو اینڈ انکرپٹ ہو کر جاتا ہے، اس لیے وصول کنندہ لنک کبھی نہیں کھولتا۔ محدود چیٹس میں پیش منظر نہیں دکھائے جاتے۔"
           }
         }
       }

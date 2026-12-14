@@ -30,6 +30,9 @@ struct ChatView: View {
     @AppStorage("sendOriginalMedia") private var sendOriginal = false
     // 2.4
     @State private var editing: ChatMessage?
+    // 2.10.4: link preview for the first https URL in the draft (sender-side fetch, 600 ms after typing stops)
+    @State private var linkPreview: LinkPreview?
+    @State private var linkDismissed: String?
     @State private var deleting: ChatMessage?
     @State private var showGroupInfo = false
     @State private var showListInfo = false
@@ -300,7 +303,24 @@ struct ChatView: View {
                 if !model.connected { offlineBanner }
                 if let editing { EditingBar(message: editing) { self.editing = nil; draft = "" } }
                 if gid != nil { MentionSuggestions(chat: peer, draft: $draft) }
-                if model.canSend(in: peer) { inputBar } else { groupLockedBar }
+                if model.canSend(in: peer) {
+                    if let lp = linkPreview, lp.url == previewURL {
+                        ComposerLinkPreview(preview: lp) { linkDismissed = lp.url; linkPreview = nil }
+                            .padding(.horizontal, 12)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    inputBar
+                        .task(id: (previewURL ?? "") + "|" + (linkDismissed ?? "")) {
+                            guard let u = previewURL, u != linkDismissed else { linkPreview = nil; return }
+                            if linkPreview?.url == u { return }
+                            linkPreview = nil
+                            try? await Task.sleep(for: .milliseconds(600))
+                            guard !Task.isCancelled else { return }
+                            let lp = await LinkPreviewFetcher.fetch(u)
+                            guard !Task.isCancelled, previewURL == u else { return }
+                            withAnimation(.spring(duration: 0.3)) { linkPreview = lp }
+                        }
+                } else { groupLockedBar }
                 // 2.8.3: the sticker panel takes the keyboard's place (iMessage/WhatsApp), same height
                 if showStickers {
                     StickerPanel(chat: peer, inline: true)
@@ -638,10 +658,18 @@ struct ChatView: View {
         return CGRect(x: 12, y: fieldFrame.maxY - h, width: w, height: h)
     }
 
+    /// 2.10.4: the URL to preview, or nil (editing, setting off, restricted chat, no https link).
+    var previewURL: String? {
+        guard editing == nil, model.settings.linkPreviews, model.chats[peer]?.restricted != true else { return nil }
+        return LinkPreview.firstURL(in: draft)
+    }
+
     func submit() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let link = linkPreview.flatMap { $0.url == previewURL ? $0 : nil }
         draft = ""
+        linkPreview = nil; linkDismissed = nil
         if let e = editing {
             editing = nil
             Task { await model.edit(cid: e.id, chat: peer, text: text) }
@@ -653,7 +681,7 @@ struct ChatView: View {
                 // safety: never leave a ghost (and a hidden row) behind
                 Task { try? await Task.sleep(for: .milliseconds(900)); if ghost?.id == cid { ghost = nil } }
             }
-            Task { await model.send(text, to: peer, cid: cid) }
+            Task { await model.send(text, to: peer, cid: cid, link: link) }
         }
         if model.settings.enterToSend { focused = true }
     }
@@ -958,6 +986,13 @@ struct BubbleRow: View {
     /// Search matches get a yellow mark; the current one stronger.
     var bodyText: AttributedString {
         var a = MentionText.render(message.text, members: model.mentionables(peer), me: model.me, color: textColor)
+        // 2.10.4: tappable links (the system opens the app that handles them, or Safari)
+        var at = a.startIndex
+        for u in LinkPreview.urls(in: message.text) {
+            guard let url = URL(string: u), let r = a[at...].range(of: u) else { continue }
+            a[r].link = url; a[r].foregroundColor = textColor
+            at = r.upperBound
+        }
         let q = highlight.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return a }
         var from = a.startIndex
@@ -996,6 +1031,10 @@ struct BubbleRow: View {
                 // uniform 3 pt border around photos, videos and maps (the tail has its own extra inset)
                 AttachmentContent(message: message, peer: peer).padding(isSticker ? 0 : 3)
             } else {
+                // 2.10.4: the sender's link preview (never shown in a restricted chat)
+                if let lp = message.link, model.chats[peer]?.restricted != true {
+                    LinkPreviewCard(preview: lp, color: textColor).padding(.horizontal, 6).padding(.top, showSender ? 2 : 6)
+                }
                 Text(bodyText)
                     .font(Theme.plex("Regular", model.settings.textSize))
                     .foregroundStyle(textColor)

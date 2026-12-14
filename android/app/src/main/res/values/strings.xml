@@ -887,4 +887,7 @@
     <string name="a0100">الجوال</string>
     <string name="a0101">الصوت</string>
     <string name="a0102">سماعة الرأس</string>
+    <string name="a0103">معاينة الروابط</string>
+    <string name="a0104">يجلب جهازك معاينة الرابط أثناء الكتابة، وتُرسل مشفّرة مع الرسالة، فلا يفتح المستلم الرابط أبدًا. لا تظهر المعاينات في الدردشات المقيّدة.</string>
+    <string name="a0105">إزالة المعاينة</string>
 </resources>

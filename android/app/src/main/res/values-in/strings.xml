@@ -887,4 +887,7 @@
     <string name="a0100">Ponsel</string>
     <string name="a0101">Audio</string>
     <string name="a0102">Headphone</string>
+    <string name="a0103">Pratinjau tautan</string>
+    <string name="a0104">Ponsel Anda mengambil pratinjau saat Anda mengetik, lalu mengirimnya terenkripsi end-to-end bersama pesan, sehingga penerima tidak pernah membuka tautannya. Chat terbatas tidak menampilkan pratinjau.</string>
+    <string name="a0105">Hapus pratinjau</string>
 </resources>

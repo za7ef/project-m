@@ -240,6 +240,11 @@ private fun PrivacyPage(core: Core, back: () -> Unit) {
             IOSFooter(L.s(R.string.s0764))
         }
         item {
+            // 1.9.2: link previews (fetched by the sender, sent encrypted)
+            IOSCard { IOSToggleRow(L.s(R.string.a0103), core.linkPreviews()) { core.setLinkPreviews(it) } }
+            IOSFooter(L.s(R.string.a0104))
+        }
+        item {
             IOSCard {
                 // iOS Picker: جهات الاتصال / لا أحد
                 Box {

@@ -887,4 +887,7 @@
     <string name="a0100">Téléphone</string>
     <string name="a0101">Audio</string>
     <string name="a0102">Casque</string>
+    <string name="a0103">Aperçus des liens</string>
+    <string name="a0104">Votre téléphone récupère l’aperçu pendant la saisie et l’envoie chiffré de bout en bout avec le message : le destinataire n’ouvre jamais le lien. Aucun aperçu dans les discussions restreintes.</string>
+    <string name="a0105">Retirer l’aperçu</string>
 </resources>
