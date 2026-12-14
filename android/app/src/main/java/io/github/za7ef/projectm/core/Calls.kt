@@ -145,6 +145,8 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val sender = ScreenSender(ctx, r).apply {
             onState = { on -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(sharing = on) } } }
             onCamera = { on -> scope.launch(Dispatchers.Main) { if (cur === c) { update { it.copy(cameraOn = on) }; serviceControl?.invoke(true) } } }
+            // 1.8: show the real reason instead of a silent stop
+            onCameraFailed = { why -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(error = "تعذّر تشغيل الكاميرا ($why).") } } }
         }
         rx = receiver; tx = sender
         r.onPacket = onPacket@{ kind, _, data ->
@@ -388,7 +390,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         if (!hasCamera()) { update { it.copy(error = "اسمح للتطبيق باستخدام الكاميرا لمكالمات الفيديو.") }; return }
         if (!st.speaker) { CallAudio.setSpeaker(ctx, true); update { it.copy(speaker = true) } }
         serviceControl?.invoke(true)      // camera foreground-service type before opening the camera
-        if (!t.startCamera(st.frontCamera, st.phase == CallPhase.active)) update { it.copy(error = "تعذّر تشغيل الكاميرا.") }
+        if (!t.startCamera(st.frontCamera, st.phase == CallPhase.active)) update { it.copy(error = "تعذّر تشغيل الكاميرا" + (t.lastError?.let { e -> " ($e)." } ?: ".")) }
     }
     fun stopCamera() { tx?.stopCamera() }
     fun toggleCamera() { if (state.value?.cameraOn == true) stopCamera() else startCamera() }

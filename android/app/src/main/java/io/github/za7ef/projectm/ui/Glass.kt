@@ -116,7 +116,8 @@ fun Modifier.glass(shape: Shape, tint: Color = Color.White.copy(alpha = 0.08f), 
         .onGloballyPositioned { pos = it.positionInRoot() + view.screenOffset() }
         .drawBehind {
             val outline = shape.createOutline(size, layoutDirection, this)
-            if (backdrop != null && Build.VERSION.SDK_INT >= 31) {
+            // 1.8: live blur only where the device profile says it is cheap enough; a flat fill otherwise
+            if (backdrop != null && Build.VERSION.SDK_INT >= 31 && io.github.za7ef.projectm.core.DeviceProfile.get(view.context).richGlass) {
                 // the backdrop is a live RenderNode reference: when the content behind redraws, this glass updates with it
                 val off = pos - backdrop.origin
                 local.record(size = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))) {
@@ -133,7 +134,7 @@ fun Modifier.glass(shape: Shape, tint: Color = Color.White.copy(alpha = 0.08f), 
                 } else BlurEffect(r, r, TileMode.Clamp)
                 clipOutline(outline) { drawLayer(local) }
             }
-            drawOutline(outline, tint)
+            drawOutline(outline, if (backdrop != null && !io.github.za7ef.projectm.core.DeviceProfile.get(view.context).richGlass) tint.copy(alpha = minOf(1f, tint.alpha + 0.1f)) else tint)
             if (rim) {
                 // specular rim: bright along the top-left, fading, faint again at the bottom
                 drawOutline(outline, Brush.linearGradient(
@@ -167,7 +168,7 @@ fun GlassCircleButton(icon: PMIcon, description: String, tint: Color = PM.text, 
 
 /** iOS toolbar group: several icons in one glass capsule (e.g. camera + pencil on «التحديثات»). */
 @Composable
-fun GlassCapsule(vararg buttons: Triple<PMIcon, String, () -> Unit>, tint: Color = PM.accent, height: Dp = 48.dp) {
+fun GlassCapsule(vararg buttons: Triple<PMIcon, String, () -> Unit>, tint: Color = PM.accent, height: Dp = 44.dp) {
     Row(Modifier.height(height).glass(RoundedCornerShape(50)).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         buttons.forEach { (icon, desc, click) ->
             Box(Modifier.size(height - 4.dp, height).clip(RoundedCornerShape(50))

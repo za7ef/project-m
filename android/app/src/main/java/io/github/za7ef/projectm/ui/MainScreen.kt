@@ -30,6 +30,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -175,11 +180,14 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
                 c.isGroup -> groups.containsKey(c.peer.removePrefix("g:")) || c.messages.isNotEmpty()
                 c.isList -> lists.containsKey(c.peer.removePrefix("b:"))
                 else -> c.messages.isNotEmpty()
-            }
+            } && !core.isLocked(c.peer)   // 1.8 (iOS 2.8): locked chats live behind «الدردشات المقفلة», never in the list or its search
         }.sortedByDescending { if (it.messages.isEmpty()) Long.MAX_VALUE else it.lastDate }
     }
     var menu by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
+    var lockedOpen by remember { mutableStateOf(false) }
+    val lockedChats = remember(chats) { chats.values.filter { core.isLocked(it.peer) }.sortedByDescending { it.lastDate } }
+    LaunchedEffect(Unit) { core.startPurgeLoop() }
     val q = search.trim().lowercase().let { if (it.startsWith("@")) it.drop(1) else it }
     val shown = if (q.isEmpty()) list else list.filter { it.peer.contains(q) || core.chatTitle(it.peer).contains(q, ignoreCase = true) }
     var newGroup by remember { mutableStateOf(false) }
@@ -193,6 +201,14 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
             item { LargeTitle(Tab.chats.title) }
             item { GlassSearchField(search, { search = it }, "بحث", Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) }
             if (update != null) item { UpdateBanner(update) }
+            if (lockedChats.isNotEmpty() && search.isEmpty()) item {
+                Row(Modifier.fillMaxWidth().clickable {
+                    AppLock.authenticate(ctx, "الدردشات المقفلة") { ok -> if (ok) lockedOpen = true }
+                }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(PMIcon.lock, PM.accent, Modifier.size(20.dp))
+                    Text("الدردشات المقفلة", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
             // iOS ContentUnavailableView
             if (list.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 120.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -202,8 +218,13 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            itemsIndexed(shown, key = { _, c -> c.peer }) { i, c -> ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0,
-                onLongClick = { deleteAsk = c.peer }) { open(c.peer) } }
+            // 1.7.4: iOS swipe-to-delete (drag the row toward the right: a round accent trash «حذف» appears; a long swipe deletes)
+            itemsIndexed(shown, key = { _, c -> c.peer }) { i, c ->
+                SwipeToDelete(onDelete = {
+                    val gid = io.github.za7ef.projectm.data.ChatID.gid(c.peer)
+                    if (gid != null && groups[gid]?.left == false) deleteAsk = c.peer else core.deleteChat(c.peer)
+                }) { ChatRow(core, c, profiles.hashCode() + groups.hashCode() + lists.hashCode(), separator = i > 0) { open(c.peer) } }
+            }
         }
         // iOS: wifi.exclamationmark on the leading (right) side while offline; compose menu on the trailing (left)
         SoftTopBar(if (scrolled) Tab.chats.title else "", leading = {
@@ -217,6 +238,18 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
                     GlassMenuItem("رسالة جماعية", PMIcon.megaphone) { newList = true }))
             }
         })
+    }
+    if (lockedOpen) FullScreen({ lockedOpen = false }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+            itemsIndexed(lockedChats, key = { _, c -> c.peer }) { i, c ->
+                ChatRow(core, c, profiles.hashCode(), separator = i > 0) { lockedOpen = false; open(c.peer) }
+            }
+            if (lockedChats.isEmpty()) item {
+                Text("لا توجد دردشات مقفلة", color = PM.secondary, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 120.dp))
+            }
+        }
+        SoftTopBar("الدردشات المقفلة", back = { lockedOpen = false })
     }
     deleteAsk?.let { p ->
         GlassAlertDialog(onDismissRequest = { deleteAsk = null },
@@ -241,14 +274,23 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
 private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean,
                     onLongClick: () -> Unit = {}, onClick: () -> Unit) {
     val last = c.messages.lastOrNull()?.takeIf { core.showPreview() }   // 1.7: «معاينة آخر رسالة»
+    val typingMap by core.typing.collectAsStateWithLifecycle()
+    val typingLine = remember(typingMap, c.peer) { core.typingText(c.peer, typingMap) }
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.padding(start = 12.dp)) { ChatAvatar(core, c.peer, 50.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             if (separator) Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
             Row(Modifier.padding(top = 10.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(core.chatTitle(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(last?.let { m -> (if (m.sender != null && !m.outgoing && m.system != true && m.deleted != true) core.displayName(m.sender) + ": " else "") + preview(m) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(core.chatTitle(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
+                        // 1.8 (iOS): bell.slash next to the name of a muted chat
+                        if (core.isMuted(c.peer)) BellSlash(PM.secondary, Modifier.padding(start = 6.dp).size(13.dp))
+                    }
+                    // 1.8 (iOS): «يكتب…» replaces the preview while someone is typing
+                    if (typingLine.isNotEmpty()) Text(typingLine, color = PM.accent, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                    else Text(last?.let { m -> (if (m.sender != null && !m.outgoing && m.system != true && m.deleted != true) core.displayName(m.sender) + ": " else "") + preview(m) }
                         ?: core.chatSubtitle(c.peer), color = PM.secondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 3.dp))
                 }
@@ -271,15 +313,28 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
     }
 }
 
+@Composable
+fun BellSlash(color: Color, modifier: Modifier) {
+    Box(modifier) {
+        Glyph(PMIcon.bell, color, Modifier.fillMaxSize())
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawLine(color, androidx.compose.ui.geometry.Offset(size.width * 0.1f, size.height * 0.1f),
+                androidx.compose.ui.geometry.Offset(size.width * 0.9f, size.height * 0.9f), size.width * 0.11f, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
 fun preview(m: io.github.za7ef.projectm.data.ChatMessage): String = when {
     m.deleted == true -> "تم حذف هذه الرسالة"
-    m.hasGame -> "🎮 لعبة"
+    m.hasGame -> m.text.ifEmpty { "🎮 لعبة" }
     m.attachment != null -> (if (m.outgoing) "أنت: " else "") + when (m.attachment!!.kind) {
         io.github.za7ef.projectm.data.AttachmentKind.image -> "📷 صورة"
         io.github.za7ef.projectm.data.AttachmentKind.video -> "🎥 فيديو"
         io.github.za7ef.projectm.data.AttachmentKind.file -> "📄 " + (m.attachment!!.name ?: "ملف")
         io.github.za7ef.projectm.data.AttachmentKind.voice -> "🎙️ رسالة صوتية"
         io.github.za7ef.projectm.data.AttachmentKind.location -> "📍 موقع"
+        io.github.za7ef.projectm.data.AttachmentKind.sticker -> "ملصق"
+        io.github.za7ef.projectm.data.AttachmentKind.gif -> "GIF"
     } + if (m.text.isNotEmpty()) ": ${m.text}" else ""
     else -> (if (m.outgoing) "أنت: " else "") + m.text
 }
@@ -321,5 +376,37 @@ fun UpdateBanner(u: UpdateInfo) {
             Text("يتوفر تحديث جديد: ${u.version} (${u.build})", fontWeight = FontWeight.SemiBold)
             Text("اضغط للتحديث من داخل التطبيق.", color = PM.secondary, fontSize = 13.sp)
         }
+    }
+}
+
+/** 1.7.4: copy of the iOS List swipe action in RTL: the row slides right, revealing a 56 dp accent circle with a trash glyph
+ *  and «حذف» under it on the left; the moved row gets a rounded dark card like iOS. Tap the circle or swipe far to delete. */
+@Composable
+fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val open = with(density) { 84.dp.toPx() }
+    val x = remember { androidx.compose.animation.core.Animatable(0f) }
+    var width by remember { mutableStateOf(1f) }
+    fun settle(to: Float) = scope.launch { x.animateTo(to, spring(dampingRatio = 0.85f, stiffness = 500f)) }
+    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat() }) {
+        if (x.value > 1f) Column(Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterLeft).padding(start = 12.dp)
+            .graphicsLayer { val p = (x.value / open).coerceIn(0f, 1f); alpha = p; scaleX = 0.6f + 0.4f * p; scaleY = scaleX },
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(58.dp).clip(CircleShape).background(PM.accent).clickable { settle(0f); onDelete() }, contentAlignment = Alignment.Center) {
+                Glyph(PMIcon.trash, Color.White, Modifier.size(24.dp))
+            }
+            Text("حذف", color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), 0) }
+            .then(if (x.value > 1f) Modifier.clip(RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 26.dp, bottomEnd = 26.dp)).background(PM.surface2) else Modifier)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(onDragEnd = {
+                    when { x.value > width * 0.55f -> scope.launch { x.animateTo(width); onDelete(); x.snapTo(0f) }
+                           x.value > open / 2 -> settle(open); else -> settle(0f) }
+                }, onDragCancel = { settle(0f) }) { ch, d ->
+                    ch.consume(); scope.launch { x.snapTo((x.value + d).coerceIn(0f, width)) }
+                }
+            }) { content() }
     }
 }

@@ -10,6 +10,10 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,11 +82,29 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     val conv = chats[peer]
     val messages = conv?.messages ?: emptyList()
     val reversed = remember(messages) { messages.asReversed() }
+    // 1.8: restricted chat (iOS 2.8). iOS can only report screenshots after the fact; Android blocks them here instead.
+    val restricted = remember(chats) { core.isRestricted(peer) }
+    val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    DisposableEffect(restricted) {
+        val w = act?.window
+        if (restricted) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (restricted && !core.hideContent.value) w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var showSafety by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showContact by remember { mutableStateOf(false) }
+    // 1.8: «بحث» inside the chat (iOS): newest match first, ˄ ˅ step through, the match gets a yellow ring
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var hit by remember { mutableStateOf(0) }
+    val matches = remember(messages, query) {
+        if (query.isBlank()) emptyList() else messages.filter { it.deleted != true && it.system != true && it.text.contains(query.trim(), ignoreCase = true) }.map { it.id }.reversed()
+    }
+    val hitId = matches.getOrNull(hit)
+    val confirmResetGlobal = remember { mutableStateOf(false) }
     val startCall = rememberCallStarter(core)
     val groups by core.groups.collectAsStateWithLifecycle()
     val lists by core.lists.collectAsStateWithLifecycle()
@@ -94,6 +116,9 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var preparing by remember { mutableStateOf(false) }
     var sendOriginal by rememberSaveable { mutableStateOf(false) }
     var showLocation by remember { mutableStateOf(false) }
+    var showGames by remember { mutableStateOf(false) }
+    var showStickers by remember { mutableStateOf(false) }
+    val openGame by core.openGame.collectAsStateWithLifecycle()
     var viewer by remember { mutableStateOf<Triple<File, Boolean, String>?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -138,7 +163,8 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     // ids on screen when the chat opened: only messages that arrive after that animate in / make a sound
     val seen = remember(peer) { messages.map { it.id }.toHashSet() }
     val reduceMotion = remember {
-        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
+            io.github.za7ef.projectm.core.DeviceProfile.get(ctx).tier == 0   // 1.8: low-end phones get the light fade
     }
     LaunchedEffect(messages.size) {
         val last = messages.lastOrNull() ?: return@LaunchedEffect
@@ -162,12 +188,22 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     }
                 } else {
                     val rows = remember(messages) { buildRows(messages, ChatID.listId(peer) != null) }
+                    LaunchedEffect(hitId) {
+                        val i = rows.indexOfFirst { it is Row_.Msg && it.m.id == hitId }
+                        if (i >= 0) listState.animateScrollToItem(i + 1)   // +1: the typing row sits first
+                    }
                     LazyColumn(
                         state = listState, reverseLayout = true,
                         verticalArrangement = Arrangement.Top,
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topInset + 72.dp, bottom = 6.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        item(key = "typing") {
+                            val typing by core.typing.collectAsStateWithLifecycle()
+                            androidx.compose.animation.AnimatedVisibility(core.typingText(peer, typing).isNotEmpty(),
+                                enter = androidx.compose.animation.scaleIn(initialScale = 0.6f) + androidx.compose.animation.fadeIn(),
+                                exit = androidx.compose.animation.scaleOut(targetScale = 0.6f) + androidx.compose.animation.fadeOut()) { TypingBubble() }
+                        }
                         items(rows, key = { it.key }) { r ->
                             when (r) {
                                 is Row_.Day -> DayCapsule(r.label)
@@ -179,7 +215,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                     onEdit = { editing = r.m; draft = r.m.text }, onCopy = {
                                     val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("text", r.m.text))
-                                }) }
+                                }, highlight = r.m.id == hitId) }
                             }
                         }
                     }
@@ -198,7 +234,8 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 Text(if (g == null || g.left) "لم تعد عضوًا في هذه المجموعة." else "الإرسال في هذه المجموعة للمشرفين فقط.",
                     color = PM.secondary, fontSize = 14.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp))
-            } else Composer(draft, { draft = it }, editing = editing != null, preparing = preparing,
+            } else Column {
+              Composer(draft, { if (it.length > draft.length) core.userTyping(peer); draft = it }, editing = editing != null, preparing = preparing,
                 sendOriginal = sendOriginal, onToggleOriginal = { sendOriginal = !sendOriginal }, recorder = recorder,
                 sendOnEnter = core.sendOnEnter(),
                 onAttach = { act ->
@@ -213,8 +250,11 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                         }
                         AttachAction.file -> pickFile.launch(arrayOf("*/*"))
                         AttachAction.location -> showLocation = true
+                        AttachAction.games -> showGames = true
                     }
                 },
+                gamesAllowed = ChatID.listId(peer) == null,
+                stickersOpen = showStickers, onStickers = { showStickers = !showStickers },
                 onVoice = { data, meta -> core.sendAttachment(data, meta, "", peer) },
                 onSend = {
                     val e = editing
@@ -222,20 +262,34 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     else core.send(draft, peer)
                     draft = ""
                 })
+              // 1.8 (iOS 2.8.3): the sticker panel takes the keyboard's place, same height
+              if (showStickers) StickerPanel(core, peer, Modifier.fillMaxWidth().height(290.dp))
+              androidx.activity.compose.BackHandler(enabled = showStickers) { showStickers = false }
+            }
         }
     }, overlay = {
-        ChatHeader(core, peer, connected, groups.hashCode() + lists.hashCode(), back, onInfo = { if (direct) showSafety = true else showInfo = true },
+        if (searching) ChatSearchBar(query, { query = it; hit = 0 }, if (query.isBlank()) "" else if (matches.isEmpty()) "لا نتائج" else "${hit + 1} من ${matches.size}",
+            up = { if (matches.isNotEmpty()) hit = (hit + 1) % matches.size }, down = { if (matches.isNotEmpty()) hit = (hit - 1 + matches.size) % matches.size },
+            close = { searching = false; query = "" })
+        else ChatHeader(core, peer, connected, groups.hashCode() + lists.hashCode(), back, onInfo = { if (direct) showContact = true else showInfo = true },
             onCall = { startCall(peer, it) })
     })
 
+    if (showGames) GamePickerSheet(core, peer) { showGames = false }
+    openGame?.let { (gid_, chat_) -> if (chat_ == peer) FullScreen({ core.openGame.value = null }) { GameScreen(core, gid_, chat_) { core.openGame.value = null } } }
+
+    if (showContact) ContactInfoScreen(core, peer, onDismiss = { showContact = false }, onCall = { startCall(peer, it) },
+        onSearch = { searching = true },
+        onEncryption = { showContact = false; showSafety = true }, onReset = { showContact = false; confirmResetGlobal.value = true },
+        onCleared = { showContact = false })
     if (showInfo) ChatInfoScreen(core, peer, onDismiss = { showInfo = false }, onDeleted = { showInfo = false; back() })
     if (showLocation) LocationSheet(core.chatTitle(peer), onSend = { lat, lon, place -> core.sendLocation(lat, lon, place, peer) },
         onDismiss = { showLocation = false })
-    viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime) { viewer = null } }
+    viewer?.let { (f, video, mime) -> MediaViewer(f, video, mime, allowExport = core.canExport(peer)) { viewer = null } }
 
     val safetyReq by SafetyRequest.open
     LaunchedEffect(safetyReq) { if (safetyReq) { SafetyRequest.open.value = false; if (direct) showSafety = true } }
-    var confirmReset by remember { mutableStateOf(false) }
+    var confirmReset by confirmResetGlobal
     var confirmDeleteChat by remember { mutableStateOf(false) }
     if (confirmReset) GlassAlertDialog(onDismissRequest = { confirmReset = false },
         title = { Text("إعادة ضبط التشفير؟") },
@@ -274,24 +328,31 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
 private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("UNUSED_PARAMETER") namesKey: Int, back: () -> Unit, onInfo: () -> Unit, onCall: (Boolean) -> Unit) {
     Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
         0f to PM.chatTop, 0.55f to PM.chatTop.copy(alpha = 0.8f), 1f to PM.chatTop.copy(alpha = 0f)))) {
-        Box(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp)) {
-            Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.chevronBack, "رجوع", size = 48.dp, onClick = back) }
-            // iOS principal item: avatar 30 + title (SemiBold 14) + subtitle (11) in one glass capsule
-            Row(Modifier.align(Alignment.Center).widthIn(max = 220.dp).height(48.dp).glass(RoundedCornerShape(50))
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onInfo).padding(start = 9.dp, end = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                ChatAvatar(core, peer, 30.dp)
-                Column(Modifier.padding(start = 8.dp)) {
-                    Text(core.chatTitle(peer), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PM.text, maxLines = 1)
-                    val sub = if (connected) core.chatSubtitle(peer) else "جارٍ الاتصال…"
-                    if (sub.isNotEmpty()) Text(sub, fontSize = 11.sp, color = PM.secondary, maxLines = 1,
-                        style = TextStyle(textDirection = TextDirection.Content))
+        // 1.8: iOS nav bar: every item 44 high (back circle, name capsule, call capsule), 8 apart, never touching
+        Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassCircleButton(PMIcon.chevronBack, "رجوع", onClick = back)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Row(Modifier.height(44.dp).glass(RoundedCornerShape(50))
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onInfo).padding(start = 7.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    ChatAvatar(core, peer, 30.dp)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text(core.chatTitle(peer), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PM.text, maxLines = 1)
+                        val typing by core.typing.collectAsStateWithLifecycle()
+                        val presence by core.presence.collectAsStateWithLifecycle()
+                        // 1.8 (iOS 2.8): «يكتب…» first, then last seen / online; groups keep the member count
+                        val sub = if (!connected) "جارٍ الاتصال…" else core.typingText(peer, typing).ifEmpty {
+                            if (ChatID.isDirect(peer)) core.presenceText(peer).also { presence.size } else core.chatSubtitle(peer) }
+                        if (sub.isNotEmpty()) Text(sub, fontSize = 11.sp, color = PM.secondary, maxLines = 1,
+                            style = TextStyle(textDirection = TextDirection.Content))
+                    }
                 }
             }
-            if (ChatID.isDirect(peer) && core.isContact(peer)) Box(Modifier.align(Alignment.CenterEnd)) {
-                // 2.8: video call next to the voice call, like WhatsApp
+            Spacer(Modifier.width(8.dp))
+            if (ChatID.isDirect(peer) && core.isContact(peer)) {
                 GlassCapsule(Triple<PMIcon, String, () -> Unit>(PMIcon.video, "مكالمة فيديو") { onCall(true) }, Triple<PMIcon, String, () -> Unit>(PMIcon.phone, "اتصال صوتي") { onCall(false) })
-            }
+            } else Spacer(Modifier.width(44.dp))   // keeps the name centred
         }
     }
 }
@@ -427,7 +488,10 @@ private fun KeyChangedBanner(accept: () -> Unit) {
 
 @Composable
 private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onOpen: (File, AttachmentKind) -> Unit,
-                   onEdit: () -> Unit, onCopy: () -> Unit) {
+                   onEdit: () -> Unit, onCopy: () -> Unit, highlight: Boolean = false) {
+    // 1.8: «سمة الدردشة» colours (per chat, like iOS); text turns black on light bubbles
+    val fill = (if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")) ?: (if (m.outgoing) PM.outBubble else PM.inBubble)
+    val ink = if (fill.luminance() > 0.6f) Color.Black else Color.White
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -445,20 +509,23 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             maxLines = 1, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 2.dp))
         Box {
             val att = m.deleted != true && m.attachment != null
-            val media = att && m.attachment?.kind.let { it == AttachmentKind.image || it == AttachmentKind.video || it == AttachmentKind.location }
+            val sticker = att && m.attachment?.kind == AttachmentKind.sticker
+            val media = att && m.attachment?.kind.let { it == AttachmentKind.image || it == AttachmentKind.video || it == AttachmentKind.location || it == AttachmentKind.gif }
             val inset = if (media) 3.dp else if (att) 4.dp else 14.dp
             val shape = BubbleShape(tail, tailOnRight = !m.outgoing)   // iOS: tailOnRight = (RTL) != outgoing
             val tailPad = 6.dp
             Column(
                 Modifier.widthIn(max = 290.dp)
-                    .clip(shape)
-                    .background(if (m.outgoing) PM.outBubble else PM.inBubble)
+                    .then(if (sticker) Modifier else Modifier.clip(shape).background(fill))
+                    .then(if (highlight) Modifier.border(2.dp, Color(0xFFFFD60A), shape) else Modifier)
                     .combinedClickable(onClick = {}, onLongClick = { if (m.deleted != true) menu = true })
                     // the tail lives in the extra 6 dp on the outer side (RTL: end = left for mine, start = right for theirs)
                     .padding(start = inset + (if (m.outgoing) 0.dp else tailPad),
                         end = inset + (if (m.outgoing) tailPad else 0.dp), top = if (media) 3.dp else if (att) 4.dp else 8.dp, bottom = if (media) 3.dp else if (att) 4.dp else 8.dp)
             ) {
-                if (att) {
+                if (m.hasGame && m.deleted != true) {
+                    GameCard(core, peer, m, ink)
+                } else if (att) {
                     AttachmentContent(core, peer, m, onOpen)
                     if (m.text.isNotEmpty()) Text(m.text, fontSize = 17.sp, lineHeight = 22.sp, color = Color.White,
                         style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
@@ -473,15 +540,20 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         m.hasGame -> "🎮 لعبة (تُفتح في إصدار قادم)"
                         else -> m.text
                     }
-                    Text(body, fontSize = 17.sp, lineHeight = 22.sp, color = if (m.deleted == true) PM.secondary else Color.White,
+                    Text(body, fontSize = 17.sp, lineHeight = 22.sp, color = if (m.deleted == true) PM.secondary else ink,
                         style = TextStyle(textDirection = TextDirection.Content))
-                    if (m.edited == true) Text("مُعدّلة", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+                    if (m.edited == true || core.isStarred(m)) Text((if (core.isStarred(m)) "★ " else "") + (if (m.edited == true) "مُعدّلة" else ""),
+                        fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
                 }
             }
             val file = core.localFile(m)
             GlassMenu(menu, { menu = false }, alignLeft = m.outgoing, preferAbove = false, items = buildList {
+                add(GlassMenuItem(if (core.isStarred(m)) "إلغاء التمييز" else "تمييز بنجمة", PMIcon.star) { core.toggleStar(peer, m.id) })
                 if (m.text.isNotEmpty()) add(GlassMenuItem("نسخ", PMIcon.doc) { onCopy() })
-                if (file != null) add(GlassMenuItem("مشاركة", PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
+                val export = core.canExport(peer)   // 1.8: restricted chat: no share / save on either side
+                if (file != null && export) add(GlassMenuItem("مشاركة", PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
+                if (file != null && export && m.attachment?.kind == AttachmentKind.sticker) add(GlassMenuItem("إضافة إلى ملصقاتي", PMIcon.sticker) { core.stickers.addMine(file.readBytes()) })
+                if (file != null && export && m.attachment?.kind == AttachmentKind.gif) add(GlassMenuItem("حفظ GIF", PMIcon.download) { core.stickers.saveGif(file.readBytes(), m.attachment!!) })
                 if (core.canEdit(m)) add(GlassMenuItem("تعديل", PMIcon.compose) { onEdit() })
                 if (m.outgoing && m.status == ChatStatus.failed) add(GlassMenuItem("إعادة الإرسال", PMIcon.send) { core.retry(m.id, peer) })
                 add(GlassMenuItem("حذف", PMIcon.trash, danger = true) { confirmDelete = true })
@@ -519,3 +591,42 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
 
 /** 1.7: lets a chat line ask the chat screen to show the safety number. */
 object SafetyRequest { val open = androidx.compose.runtime.mutableStateOf(false) }
+
+/** 1.8: iOS TypingBubble: three dots pulsing in a received-colour bubble. */
+@Composable
+private fun TypingBubble() {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "typing")
+    val phase: Float by t.animateFloat(initialValue = 0f, targetValue = 3f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "p")
+    Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)) {
+        Row(Modifier.align(Alignment.CenterStart).clip(RoundedCornerShape(18.dp)).background(PM.inBubble).padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(3) { i ->
+                val d: Float = ((phase - i + 3f) % 3f).let { v -> if (v < 1f) v else 0f }
+                val a: Float = 0.35f + 0.65f * kotlin.math.sin(d * 3.1415927f)
+                Box(Modifier.size(8.dp).clip(CircleShape).background(PM.secondary.copy(alpha = a)))
+            }
+        }
+    }
+}
+
+/** 1.8: iOS-style search field in place of the chat header, with ˄ ˅ and «إلغاء». */
+@Composable
+private fun ChatSearchBar(q: String, set: (String) -> Unit, count: String, up: () -> Unit, down: () -> Unit, close: () -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to PM.chatTop, 0.6f to PM.chatTop.copy(alpha = 0.85f), 1f to PM.chatTop.copy(alpha = 0f)))) {
+        Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(44.dp).glass(RoundedCornerShape(50)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(PMIcon.search, PM.secondary, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(q, set, singleLine = true, textStyle = TextStyle(color = PM.text, fontSize = 17.sp, textDirection = TextDirection.Content),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(PM.accent), modifier = Modifier.weight(1f).focusRequester(focus),
+                    decorationBox = { inner -> Box { if (q.isEmpty()) Text("بحث", color = PM.tertiary, fontSize = 17.sp); inner() } })
+                if (count.isNotEmpty()) Text(count, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                Glyph(PMIcon.chevronUp, PM.accent, Modifier.size(28.dp).clip(CircleShape).clickable(onClick = up).padding(5.dp))
+                Glyph(PMIcon.chevronDown, PM.accent, Modifier.size(28.dp).clip(CircleShape).clickable(onClick = down).padding(5.dp))
+            }
+            Text("إلغاء", color = PM.accent, fontSize = 17.sp, modifier = Modifier.padding(start = 12.dp).clickable(onClick = close))
+        }
+    }
+}

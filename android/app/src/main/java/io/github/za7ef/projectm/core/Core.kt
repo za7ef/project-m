@@ -618,7 +618,9 @@ class Core(private val context: Context) {
                 refreshContacts()
                 if (ev == "request" && new != null) notifier?.invoke("contacts", "طلب إضافة", "@$new يريد إضافتك.")
             }
-            else -> {}   // relay (typing), pong: later phases
+            "relay" -> handleRelay(o)          // 1.8: typing
+            "presence" -> handlePresence(o)    // 1.8: last seen / online
+            else -> {}
         }
     }
 
@@ -699,7 +701,7 @@ class Core(private val context: Context) {
                 val onScreen = activePeer == chat
                 updateChat(chat) { it.copy(messages = it.messages + msg, unread = if (onScreen) it.unread else it.unread + 1) }
                 if (onScreen) scope.launch { sendRead(chat, listOf(msg)) }
-                else {
+                else if (!isMuted(chat)) {   // 1.8: muted chats stay quiet (same as iOS)
                     val body = if (att != null) attachmentLabel(att.kind) + (if (text.isNotEmpty()) ": $text" else "") else text
                     notifier?.invoke(chat, chatTitle(chat), if (gid != null) displayName(peer) + ": " + body else body)
                 }
@@ -748,7 +750,9 @@ class Core(private val context: Context) {
             }
             "call" -> if (gid == null) { val pp = p; scope.launch(Dispatchers.Main) { calls.handleSignal(pp, peer) } }
             "status", "statusSeen", "statusDelete" -> if (gid == null) runCatching { handleStatusPayload(kind, p, peer, date) }
-            else -> {}   // sync, game…: later phases
+            "game" -> handleGamePayload(p, peer, chat, gid, date)
+            "chatctl" -> if (gid == null) handleChatControl(p, peer, date)   // 1.8: disappearing / restricted (iOS 2.8)
+            else -> {}   // sync: not used on Android
         }
     }
 
@@ -760,9 +764,10 @@ class Core(private val context: Context) {
         }) }
     }
 
-    private fun attachmentLabel(k: AttachmentKind) = when (k) {
+    fun attachmentLabel(k: AttachmentKind) = when (k) {
         AttachmentKind.image -> "📷 صورة"; AttachmentKind.video -> "🎥 فيديو"; AttachmentKind.voice -> "🎙️ رسالة صوتية"
         AttachmentKind.location -> "📍 موقع"; AttachmentKind.file -> "📄 ملف"
+        AttachmentKind.sticker -> "ملصق"; AttachmentKind.gif -> "GIF"
     }
 
     /** A1 kept incoming attachments as the raw PM1 payload ("attachmentPayload"); turn them into real attachments. */
@@ -831,7 +836,7 @@ class Core(private val context: Context) {
     private suspend fun deliver(cid: String, chat: String) {
         val m = chats.value[chat]?.messages?.firstOrNull { it.id == cid } ?: return
         if (m.hasAttachment) { deliverAttachment(cid, chat, null); return }
-        if (m.hasGame) return   // games arrive in a later Android phase
+        if (m.hasGame) { m.game?.let { resendGameInvite(it, chat) }; return }
         var status = ChatStatus.sent
         if (!connected.value) status = ChatStatus.queued
         else try {
@@ -904,13 +909,14 @@ class Core(private val context: Context) {
 
     fun open(chat: String) = scope.launch {
         activePeer = chat
+        watchPresence(chat)
         val unread = chats.value[chat]?.messages?.filter { !it.outgoing && it.status == ChatStatus.received && it.system != true } ?: emptyList()
         updateChat(chat) { c -> c.copy(unread = 0, messages = c.messages.map { if (!it.outgoing && it.status == ChatStatus.received && it.system != true) it.copy(status = ChatStatus.read) else it }) }
         persist()
         if (unread.isNotEmpty()) sendRead(chat, unread)
     }
 
-    fun close(chat: String) { if (activePeer == chat) activePeer = null }
+    fun close(chat: String) { if (activePeer == chat) { activePeer = null; watchPresence(null) } }
 
     /** Read receipts: 1:1 as before; in groups, pairwise to each author; none in broadcast lists. */
     private suspend fun sendRead(chat: String, msgs: List<ChatMessage>) {
@@ -1006,6 +1012,8 @@ class Core(private val context: Context) {
         AttachmentKind.image, AttachmentKind.voice -> true
         AttachmentKind.video, AttachmentKind.file -> !onCellular()
         AttachmentKind.location -> false
+        AttachmentKind.sticker -> true            // a few KB, shown without tapping (like WhatsApp / iOS)
+        AttachmentKind.gif -> true
     }
 
     private fun onCellular(): Boolean = runCatching {
@@ -1629,4 +1637,472 @@ class Core(private val context: Context) {
         for (s in statuses.value.filter { !it.ready && !it.expired && it.owner != me.value }) downloadStatus(s.id)
     }
 
+
+    // MARK: 1.8 — iOS parity: presence, typing, password, handle, app lock
+
+    data class PresenceInfo(val online: Boolean = false, val lastSeen: Long? = null, val hidden: Boolean = false)
+    val presence = MutableStateFlow<Map<String, PresenceInfo>>(emptyMap())
+    /** chat → (sender → shown until ms) */
+    val typing = MutableStateFlow<Map<String, Map<String, Long>>>(emptyMap())
+    private val lastTypingSent = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun typingIndicator() = uiPrefs.getBoolean("typingIndicator", true)
+    fun setTypingIndicator(v: Boolean) { uiPrefs.edit().putBoolean("typingIndicator", v).apply(); if (!v) typing.value = emptyMap() }
+    fun presenceHidden() = uiPrefs.getBoolean("presenceHidden", false)
+    fun setPresenceHidden(v: Boolean) {
+        uiPrefs.edit().putBoolean("presenceHidden", v).apply()
+        if (v) presence.value = emptyMap()
+        scope.launch { runCatching { sendFrame(buildJsonObject { put("t", "presence_cfg"); put("hidden", v) }) }; activePeer?.let { watchPresence(it) } }
+    }
+    fun appLock() = uiPrefs.getBoolean("appLock", false)
+    fun setAppLock(v: Boolean) = uiPrefs.edit().putBoolean("appLock", v).apply()
+    fun saveToPhotos() = uiPrefs.getBoolean("saveToPhotos", false)
+    fun setSaveToPhotos(v: Boolean) = uiPrefs.edit().putBoolean("saveToPhotos", v).apply()
+
+    /** Watches one contact while their chat is open (null stops). */
+    fun watchPresence(chat: String?) = scope.launch {
+        val sub: JsonElement = chat?.takeIf { ChatID.gid(it) == null && ChatID.listId(it) == null && isContact(it) }?.let { JsonPrimitive(it) } ?: JsonNull
+        runCatching { sendFrame(buildJsonObject { put("t", "presence"); put("sub", sub) }) }
+    }
+
+    private fun handlePresence(o: JsonObject) {
+        val user = o["user"]?.jsonPrimitive?.contentOrNull ?: return
+        val hidden = o["hidden"]?.jsonPrimitive?.booleanOrNull ?: false
+        val online = !hidden && (o["online"]?.jsonPrimitive?.booleanOrNull ?: false)
+        val ls = if (hidden) null else o["lastSeen"]?.jsonPrimitive?.doubleOrNull?.toLong()
+        presence.value = presence.value + (user to PresenceInfo(online, ls, hidden))
+    }
+
+    /** «متصل الآن» / «آخر ظهور اليوم 10:45 م» / «آخر ظهور أمس …» / «آخر ظهور 12/3/2026»; empty when unknown or hidden (same as iOS). */
+    fun presenceText(peer: String): String {
+        if (presenceHidden()) return ""
+        val p = presence.value[peer] ?: return ""
+        if (p.hidden) return ""
+        if (p.online) return "متصل الآن"
+        val d = p.lastSeen ?: return ""
+        val loc = java.util.Locale.forLanguageTag("ar-u-nu-latn")
+        val time = java.text.SimpleDateFormat("h:mm a", loc).format(java.util.Date(d))
+        fun day(t: Long) = java.util.Calendar.getInstance().apply { timeInMillis = t }.let { it.get(java.util.Calendar.YEAR) * 400 + it.get(java.util.Calendar.DAY_OF_YEAR) }
+        val today = day(System.currentTimeMillis()); val that = day(d)
+        return when {
+            that == today -> "آخر ظهور اليوم $time"
+            that == day(System.currentTimeMillis() - 86_400_000L) -> "آخر ظهور أمس $time"
+            else -> "آخر ظهور " + java.text.SimpleDateFormat("d/M/yyyy", loc).format(java.util.Date(d))
+        }
+    }
+
+    /** 1:1: HKDF over X25519 of the two identity keys; groups: the group key (same as iOS 2.8). */
+    private fun typingKey(chat: String): ByteArray? {
+        val s = secrets ?: return null
+        ChatID.gid(chat)?.let { return s.groupKeys[it]?.groupKey }
+        val their = s.trusted[chat]?.takeIf { it.size >= 32 } ?: return null
+        val shared = runCatching { X25519.dh(s.identity.dhPriv, their.copyOfRange(0, 32)) }.getOrNull() ?: return null
+        return Prim.hkdf(shared, ByteArray(0), "ProjectM_Typing_v1".toByteArray(), 32)
+    }
+
+    /** Called as the user types: at most one signal every 3 s per chat. */
+    fun userTyping(chat: String) {
+        if (!typingIndicator() || !connected.value || ChatID.listId(chat) != null) return
+        val now = System.currentTimeMillis()
+        if (now - (lastTypingSent[chat] ?: 0L) < 3_000) return
+        lastTypingSent[chat] = now
+        scope.launch {
+            val k = typingKey(chat) ?: return@launch
+            val nonce = Prim.random(12)
+            val aad = "typing|${me.value}|${now / 1000 / 30}".toByteArray()
+            val body = Prim.b64(nonce + Prim.gcmSeal(k, nonce, "1".toByteArray(), aad))
+            runCatching {
+                val gid = ChatID.gid(chat)
+                sendFrame(if (gid != null) buildJsonObject { put("t", "grelay"); put("gid", gid); put("kind", "typing"); put("body", body) }
+                          else buildJsonObject { put("t", "relay"); put("to", chat); put("kind", "typing"); put("body", body) })
+            }
+        }
+    }
+
+    private fun handleRelay(o: JsonObject) {
+        if (o["kind"]?.jsonPrimitive?.contentOrNull != "typing" || !typingIndicator()) return
+        val sender = o["sender"]?.jsonPrimitive?.contentOrNull ?: return
+        val body = o["body"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Prim.unb64(it) }.getOrNull() }?.takeIf { it.size > 28 } ?: return
+        val chat = o["gid"]?.jsonPrimitive?.contentOrNull?.let(ChatID::group) ?: sender
+        val k = typingKey(chat) ?: return
+        val slot = System.currentTimeMillis() / 1000 / 30
+        val ok = listOf(slot, slot - 1).any { sl -> runCatching { Prim.gcmOpen(k, body.copyOfRange(0, 12), body.copyOfRange(12, body.size), "typing|$sender|$sl".toByteArray()) }.isSuccess }
+        if (!ok) return
+        val until = System.currentTimeMillis() + 5_000
+        typing.value = typing.value + (chat to ((typing.value[chat] ?: emptyMap()) + (sender to until)))
+        scope.launch {
+            kotlinx.coroutines.delay(5_200)
+            val cur = typing.value[chat]?.get(sender)
+            if (cur != null && cur <= System.currentTimeMillis()) typing.value = typing.value + (chat to (typing.value[chat]!! - sender))
+        }
+    }
+
+    /** «يكتب…» for 1:1; «أحمد، سارة يكتب…» in groups; empty otherwise. */
+    fun typingText(chat: String, t: Map<String, Map<String, Long>> = typing.value): String {
+        val now = System.currentTimeMillis()
+        val who = (t[chat] ?: emptyMap()).filter { it.value > now }.keys.sorted()
+        if (who.isEmpty()) return ""
+        if (ChatID.gid(chat) == null) return "يكتب…"
+        return who.take(2).joinToString("، ") { displayName(it) } + (if (who.size > 2) " وآخرون" else "") + " يكتب…"
+    }
+
+    val hasPassword: Boolean get() = secrets?.vaultKey != null
+
+    /** Change the password, or set one (same server call as iOS). Returns an Arabic error or null. */
+    suspend fun changePassword(old: String?, new: String): String? {
+        val s = secrets ?: return "غير متصل."
+        val a = api ?: return "غير متصل."
+        return try {
+            var oldAuth: String? = null
+            if (old != null && s.vaultKey != null) {
+                val pj = a.request("POST", "v1/login/params", buildJsonObject { put("login", s.loginName ?: s.username) })
+                val salt = pj["salt"]?.jsonPrimitive?.contentOrNull?.let(Prim::unb64) ?: return "تعذّر الاتصال بالخادم."
+                val iter = pj["iterations"]?.jsonPrimitive?.intOrNull ?: return "تعذّر الاتصال بالخادم."
+                oldAuth = Prim.b64(derive(old, salt, iter).auth)
+            }
+            val salt = Prim.random(16)
+            val keys = derive(new, salt, PM1Vault.ITERATIONS)
+            a.request("PUT", "v1/account/password", buildJsonObject {
+                put("auth", buildJsonObject { put("key", Prim.b64(keys.auth)); put("salt", Prim.b64(salt)); put("iterations", PM1Vault.ITERATIONS) })
+                put("keyBlob", Prim.b64(PM1Vault.sealIdentity(s.identity, keys.vault, s.username)))
+                oldAuth?.let { put("oldAuthKey", it) }
+            })
+            s.vaultKey = keys.vault
+            persist(false)
+            uploadBackupNow()
+            null
+        } catch (e: ApiException) {
+            if (e.code == "bad_credentials") "كلمة المرور الحالية غير صحيحة." else e.arabic
+        }
+    }
+
+    /** null = unknown (offline). */
+    suspend fun handleAvailable(handle: String): Boolean? {
+        val h = handle.lowercase()
+        if (!HANDLE_RE.matches(h)) return false
+        val a = api ?: return null
+        return runCatching { a.request("GET", "v1/handle/$h")["available"]?.jsonPrimitive?.booleanOrNull }.getOrNull()
+    }
+
+    /** Next allowed handle change (ms), or null when allowed now. */
+    suspend fun nextHandleChange(): Long? {
+        val a = api ?: return null
+        val j = runCatching { a.request("GET", "v1/account") }.getOrNull() ?: return null
+        val ms = j["nextHandleChangeAt"]?.jsonPrimitive?.doubleOrNull?.toLong() ?: return null
+        return ms.takeIf { it > System.currentTimeMillis() }
+    }
+
+    /** Returns an Arabic error, or null on success (same as iOS changeHandle). */
+    suspend fun changeHandle(newHandle: String): String? {
+        val s = secrets ?: return "غير متصل."
+        val a = api ?: return "غير متصل."
+        val h = newHandle.lowercase()
+        if (!HANDLE_RE.matches(h)) return "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _."
+        if (h == s.username) return null
+        val vault = s.vaultKey ?: return "عيّن كلمة مرور أولًا."
+        return try {
+            a.request("PUT", "v1/account/handle", buildJsonObject { put("handle", h); put("keyBlob", Prim.b64(PM1Vault.sealIdentity(s.identity, vault, h))) })
+            val old = s.username
+            if (s.loginName == null) s.loginName = old
+            s.username = h
+            profiles.value[old]?.let { mine -> profiles.value = profiles.value - old + (h to mine) }
+            saveProfiles()
+            me.value = h
+            persist(false)
+            profiles.value[h]?.let { if (s.profileKey != null) saveProfileNow(it) }
+            uploadBackupNow()
+            null
+        } catch (e: ApiException) {
+            when (e.code) { "too_soon" -> "يمكن تغيير المعرّف مرة كل 14 يومًا."; "username_taken" -> "هذا المعرّف محجوز أو مستخدم."; else -> e.arabic }
+        }
+    }
+
+    /** iOS «مسح المحادثة»: keeps the chat, drops its messages and media. */
+    fun clearChat(chat: String) = scope.launch {
+        chats.value[chat]?.messages?.forEach { MediaFiles.delete(context, it.attachment?.localFile) }
+        updateChat(chat) { it.copy(messages = emptyList(), unread = 0) }
+        persist()
+    }
+
+    // MARK: 1.8 per-chat settings (same JSON keys as iOS, so they survive the backup both ways)
+
+    private fun JsonObject.with(k: String, v: JsonElement?): JsonObject = JsonObject(if (v == null) this - k else this + (k to v))
+
+    fun isStarred(m: ChatMessage) = (m.extra["starred"] as? JsonPrimitive)?.booleanOrNull == true
+    fun toggleStar(chat: String, cid: String) {
+        updateMessage(chat, cid) { m -> m.copy(extra = m.extra.with("starred", if (isStarred(m)) null else JsonPrimitive(true))) }
+        persist(false)
+    }
+    fun mutedUntil(chat: String): Long? = chats.value[chat]?.extra?.get("mutedUntil")?.let { SwiftJson.date(it) }
+    fun isMuted(chat: String) = (mutedUntil(chat) ?: 0L) > System.currentTimeMillis()
+    /** null unmutes; Long.MAX_VALUE = always (Swift Date.distantFuture) */
+    fun setMuted(chat: String, until: Long?) {
+        val v: JsonElement? = when (until) { null -> null; Long.MAX_VALUE -> JsonPrimitive(63113904000.0); else -> SwiftJson.date(until) }
+        updateChat(chat) { it.copy(extra = it.extra.with("mutedUntil", v)) }
+        persist(false)
+    }
+    fun isVerified(chat: String) = (chats.value[chat]?.extra?.get("verified") as? JsonPrimitive)?.booleanOrNull == true && chats.value[chat]?.keyChanged != true
+    fun setVerified(chat: String, v: Boolean) {
+        updateChat(chat) { it.copy(extra = it.extra.with("verified", if (v) JsonPrimitive(true) else null)) }
+        persist(false)
+    }
+    /** «سمة الدردشة»: RGBA (0…1) like iOS; null = app colours */
+    fun chatColor(chat: String, key: String): androidx.compose.ui.graphics.Color? {
+        val o = chats.value[chat]?.extra?.get(key) as? JsonObject ?: return null
+        fun d(k: String, def: Double = 0.0) = (o[k] as? JsonPrimitive)?.doubleOrNull ?: def
+        return androidx.compose.ui.graphics.Color(d("r").toFloat(), d("g").toFloat(), d("b").toFloat(), d("a", 1.0).toFloat())
+    }
+    fun setChatColor(chat: String, key: String, c: androidx.compose.ui.graphics.Color?) {
+        val v = c?.let { buildJsonObject { put("r", it.red.toDouble()); put("g", it.green.toDouble()); put("b", it.blue.toDouble()); put("a", it.alpha.toDouble()) } }
+        updateChat(chat) { it.copy(extra = it.extra.with(key, v)) }
+        persist(false)
+    }
+
+    // MARK: 1.8 synced chat controls (iOS AppModel+ChatInfo: end-to-end encrypted «chatctl» payloads, same keys)
+
+    object DisappearTimer {
+        val options = listOf(0, 86_400, 604_800, 7_776_000)
+        fun title(s: Int?): String = when (s ?: 0) { 86_400 -> "24 ساعة"; 604_800 -> "7 أيام"; 7_776_000 -> "90 يومًا"; 0 -> "متوقفة"; else -> "${maxOf(1, (s ?: 0) / 3600)} ساعة" }
+    }
+    private fun convInt(chat: String, k: String) = (chats.value[chat]?.extra?.get(k) as? JsonPrimitive)?.intOrNull
+    private fun convBool(chat: String, k: String) = (chats.value[chat]?.extra?.get(k) as? JsonPrimitive)?.booleanOrNull == true
+    fun disappear(chat: String): Int = convInt(chat, "disappear") ?: 0
+    fun isRestricted(chat: String) = convBool(chat, "restricted")
+    fun isLocked(chat: String) = convBool(chat, "locked")
+    /** Restricted chats: no save, export, share or forward, on either side. */
+    fun canExport(chat: String) = !isRestricted(chat)
+
+    fun setDisappear(seconds: Int, chat: String) = scope.launch {
+        if (!ChatID.isDirect(chat)) return@launch
+        applyDisappear(seconds, chat, true, System.currentTimeMillis())
+        runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "chatctl"); put("disappear", seconds); put("v", 1) }) }
+    }
+    fun setRestricted(on: Boolean, chat: String) = scope.launch {
+        if (!ChatID.isDirect(chat)) return@launch
+        applyRestricted(on, chat, true, System.currentTimeMillis())
+        runCatching { encryptAndSend(chat, buildJsonObject { put("kind", "chatctl"); put("restrict", on); put("v", 1) }) }
+    }
+    /** This device only, like iOS (hidden from the list; the toggle is behind the app-lock prompt in the UI). */
+    fun setLocked(chat: String, on: Boolean) {
+        updateChat(chat) { it.copy(extra = it.extra.with("locked", if (on) JsonPrimitive(true) else null)) }
+        persist(false)
+    }
+    private fun handleChatControl(p: JsonObject, peer: String, date: Long) {
+        (p["disappear"] as? JsonPrimitive)?.intOrNull?.let { applyDisappear(it, peer, false, date) }
+        (p["restrict"] as? JsonPrimitive)?.booleanOrNull?.let { applyRestricted(it, peer, false, date) }
+        if ((p["shot"] as? JsonPrimitive)?.booleanOrNull == true) addNote(peer, "${displayName(peer)} التقط لقطة شاشة", date)
+        persist()
+    }
+    private fun applyDisappear(seconds: Int, chat: String, byMe: Boolean, date: Long) {
+        val s = if (seconds in DisappearTimer.options) seconds else 0
+        if (disappear(chat) == s) return
+        updateChat(chat) { it.copy(extra = it.extra.with("disappear", if (s == 0) null else JsonPrimitive(s))
+            .with("disappearSince", if (s == 0) null else SwiftJson.date(date))) }
+        val who = if (byMe) "أنت" else displayName(chat)
+        addNote(chat, if (s == 0) "$who أوقف الرسائل ذاتية الاختفاء" else "$who فعّل الرسائل ذاتية الاختفاء: ${DisappearTimer.title(s)}", date)
+        persist()
+    }
+    private fun applyRestricted(on: Boolean, chat: String, byMe: Boolean, date: Long) {
+        if (isRestricted(chat) == on) return
+        updateChat(chat) { it.copy(extra = it.extra.with("restricted", if (on) JsonPrimitive(true) else null)) }
+        val who = if (byMe) "أنت" else displayName(chat)
+        addNote(chat, if (on) "$who فعّل الدردشة المقيّدة" else "$who أوقف الدردشة المقيّدة", date)
+        persist()
+    }
+    /** A centred system capsule in the chat. */
+    private fun addNote(chat: String, text: String, date: Long) {
+        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(UUID.randomUUID().toString(), text, false, date, ChatStatus.read, system = true)) }
+    }
+    private fun msgTtl(m: ChatMessage) = (m.extra["ttl"] as? JsonPrimitive)?.intOrNull
+    /** Stamps new messages of chats with a timer, then deletes everything past its time (with its media). Both sides run it. */
+    fun purgeExpired() {
+        val now = System.currentTimeMillis(); var changed = false
+        val m = chats.value.toMutableMap()
+        for ((k, c0) in m) {
+            var c = c0; var touched = false
+            val t = (c.extra["disappear"] as? JsonPrimitive)?.intOrNull ?: 0
+            val since = c.extra["disappearSince"]?.let { SwiftJson.date(it) }
+            if (t > 0 && since != null && c.messages.any { msgTtl(it) == null && it.date >= since }) {
+                c = c.copy(messages = c.messages.map { if (msgTtl(it) == null && it.date >= since) it.copy(extra = it.extra.with("ttl", JsonPrimitive(t))) else it })
+                touched = true
+            }
+            val expired = c.messages.filter { x -> msgTtl(x)?.let { x.date + it * 1000L <= now } ?: false }
+            if (expired.isNotEmpty()) {
+                expired.forEach { MediaFiles.delete(context, it.attachment?.localFile) }
+                val ids = expired.map { it.id }.toSet()
+                c = c.copy(messages = c.messages.filter { it.id !in ids }); touched = true
+            }
+            if (touched) { m[k] = c; changed = true }
+        }
+        if (changed) { chats.value = m; persist() }
+    }
+    private var purgeJob: kotlinx.coroutines.Job? = null
+    /** Started once the chats are loaded; every 15 s (iOS uses a timer too). */
+    fun startPurgeLoop() {
+        if (purgeJob?.isActive == true) return
+        purgeJob = scope.launch { while (isActive) { runCatching { purgeExpired() }; delay(15_000) } }
+    }
+
+    // MARK: games (1.8, port of iOS AppModel+Games.swift; same wire ops and checks)
+
+    val stickers by lazy { StickerStore(context) { d, a, chat -> sendAttachment(d, a, "", chat) } }
+
+    val openGame = MutableStateFlow<Pair<String, String>?>(null)   // (game id, chat)
+    private val gameOpLimit = 600
+    private fun gstr(p: JsonObject, k: String) = (p[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    fun game(id: String, chat: String): GameSession? = chats.value[chat]?.messages?.firstOrNull { it.id == id }?.game
+
+    private fun gameMsg(m: ChatMessage, s: GameSession) = m.copy(text = "🎮 " + s.kind.title, extra = m.extra.with("game", s.toJson()))
+
+    private fun mutateGame(id: String, chat: String, f: (GameSession) -> GameSession) {
+        updateMessage(chat, id) { m -> m.game?.let { gameMsg(m, f(it)) } ?: m }
+    }
+
+    private fun sendGame(p: JsonObject, chat: String, cid: String? = null) = scope.launch {
+        var st = ChatStatus.sent
+        try { transmit(chat, p, cid) } catch (e: Exception) { st = if (connected.value) ChatStatus.failed else ChatStatus.queued }
+        if (cid != null) updateMessage(chat, cid) { if (it.status == ChatStatus.sending) it.copy(status = st) else it }
+        persist()
+    }
+
+    private fun gp(op: String, id: String, more: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject {
+        put("kind", "game"); put("op", op); put("id", id); more(); put("v", 1)
+    }
+
+    fun inviteGame(kind: GameKind, chat: String, invitee: String? = null, rematchOf: String? = null) {
+        if (ChatID.listId(chat) != null) return
+        val me = me.value ?: return
+        val id = UUID.randomUUID().toString().uppercase()
+        val target = invitee ?: if (ChatID.gid(chat) == null) chat else null
+        val s = GameSession(id, kind, me, target, listOf(me), GamePhase.invited)
+        updateChat(chat) { it.copy(messages = it.messages + gameMsg(ChatMessage(id, "", true, System.currentTimeMillis(), ChatStatus.sending), s)) }
+        if (rematchOf != null) mutateGame(rematchOf, chat) { it.copy(rematch = id) }
+        persist()
+        sendGame(gp("invite", id) { put("game", kind.name); target?.let { put("to", it) }; rematchOf?.let { put("re", it) } }, chat, id)
+    }
+
+    fun acceptGame(id: String, chat: String) {
+        val s = game(id, chat) ?: return; val me = me.value
+        if (s.phase != GamePhase.invited || s.inviter == me || (s.invitee != null && s.invitee != me)) return
+        mutateGame(id, chat) { it.copy(phase = GamePhase.starting) }
+        sendGame(gp("accept", id), chat)
+    }
+
+    fun declineGame(id: String, chat: String) {
+        val s = game(id, chat) ?: return
+        if (s.phase != GamePhase.invited || s.inviter == me.value || s.invitee != me.value) return
+        mutateGame(id, chat) { it.copy(phase = GamePhase.declined) }
+        sendGame(gp("decline", id), chat)
+    }
+
+    fun cancelGame(id: String, chat: String) {
+        val s = game(id, chat) ?: return
+        if (s.inviter != me.value || (s.phase != GamePhase.invited && s.phase != GamePhase.starting)) return
+        mutateGame(id, chat) { it.copy(phase = GamePhase.cancelled) }
+        sendGame(gp("cancel", id), chat)
+    }
+
+    fun playGame(id: String, chat: String, move: String): Boolean {
+        val s = game(id, chat) ?: return false
+        val mi = s.index(me.value) ?: return false
+        if (s.phase != GamePhase.active) return false
+        val g = Rules.replay(s.kind, s.moves) ?: return false
+        if (g.outcome != null || g.turn != mi || !g.play(move)) return false
+        val moves = s.moves + move
+        val done = if (g.outcome != null) GamePhase.finished else s.phase
+        mutateGame(id, chat) { it.copy(moves = moves, phase = done) }
+        persist()
+        sendGame(gp("move", id) { put("seq", moves.size); put("move", move) }, chat)
+        return true
+    }
+
+    fun resignGame(id: String, chat: String) {
+        val s = game(id, chat) ?: return
+        if (s.phase != GamePhase.active || s.index(me.value) == null) return
+        mutateGame(id, chat) { it.copy(phase = GamePhase.finished, resigned = me.value) }
+        sendGame(gp("resign", id) { put("seq", s.moves.size) }, chat)
+    }
+
+    fun rematchGame(id: String, chat: String) {
+        val s = game(id, chat) ?: return
+        if (s.phase != GamePhase.finished || s.rematch != null || s.index(me.value) == null) return
+        val other = s.players.firstOrNull { it != me.value } ?: return
+        inviteGame(s.kind, chat, other, id)
+    }
+
+    private fun resendGameInvite(s: GameSession, chat: String) {
+        if (s.inviter != me.value || s.phase != GamePhase.invited) { updateMessage(chat, s.id) { it.copy(status = ChatStatus.sent) }; return }
+        sendGame(gp("invite", s.id) { put("game", s.kind.name); s.invitee?.let { put("to", it) } }, chat, s.id)
+    }
+
+    /** Sent when a game opens: lets the other side catch up on any of our moves it missed. */
+    fun syncGame(id: String, chat: String) {
+        val s = game(id, chat) ?: return
+        if ((s.phase != GamePhase.active && s.phase != GamePhase.finished) || s.index(me.value) == null || s.moves.isEmpty()) return
+        if (s.resigned != null && s.resigned == me.value) sendGame(gp("resign", id) { put("moves", JsonArray(s.moves.map(::JsonPrimitive))); put("seq", s.moves.size) }, chat)
+        else sendGame(gp("sync", id) { put("moves", JsonArray(s.moves.map(::JsonPrimitive))) }, chat)
+    }
+
+    /** Every rule is checked here, so a modified client can't make an illegal move or play out of turn. */
+    private fun handleGamePayload(p: JsonObject, peer: String, chat: String, gid: String?, date: Long) {
+        val op = gstr(p, "op") ?: return
+        val id = gstr(p, "id")?.takeIf { it.length <= 64 } ?: return
+        val me = me.value ?: return
+        if (op == "invite") {
+            val k = GameKind.of(gstr(p, "game")) ?: return
+            if (chats.value[chat]?.messages?.any { it.id == id } == true) return
+            val to = if (gid == null) me else gstr(p, "to")
+            val s = GameSession(id, k, peer, to, listOf(peer), GamePhase.invited)
+            val m = gameMsg(ChatMessage(id, "", false, date, ChatStatus.received, sender = if (gid != null) peer else null), s)
+            updateChat(chat) { c ->
+                var msgs = c.messages + m
+                gstr(p, "re")?.let { re -> msgs = msgs.map { x -> val old = x.game; if (x.id == re && old != null && old.index(peer) != null) gameMsg(x, old.copy(rematch = id)) else x } }
+                c.copy(messages = msgs, unread = if (activePeer != chat) c.unread + 1 else c.unread)
+            }
+            persist()
+            if (activePeer != chat && !isMuted(chat)) notifier?.invoke(chat, chatTitle(chat), (if (gid != null) displayName(peer) + ": " else "") + "🎮 " + k.title)
+            return
+        }
+        val s = game(id, chat) ?: return
+        when (op) {
+            "accept" -> {
+                if (s.inviter != me || s.phase != GamePhase.invited || peer == me || (s.invitee != null && s.invitee != peer)) return
+                val rematch = chats.value[chat]?.messages?.any { it.game?.rematch == id } == true
+                val players = if (rematch) listOf(peer, me) else listOf(me, peer)
+                mutateGame(id, chat) { it.copy(players = players, phase = GamePhase.active) }
+                sendGame(gp("start", id) { put("players", JsonArray(players.map(::JsonPrimitive))) }, chat)
+            }
+            "start" -> {
+                val pl = (p["players"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: return
+                if (peer != s.inviter || (s.phase != GamePhase.invited && s.phase != GamePhase.starting) || pl.size != 2 || pl.toSet().size != 2 || peer !in pl) return
+                mutateGame(id, chat) { it.copy(players = pl, phase = GamePhase.active) }
+            }
+            "decline" -> { if (s.inviter == me && s.phase == GamePhase.invited && s.invitee == peer) mutateGame(id, chat) { it.copy(phase = GamePhase.declined) } }
+            "cancel" -> { if (peer == s.inviter && (s.phase == GamePhase.invited || s.phase == GamePhase.starting)) mutateGame(id, chat) { it.copy(phase = GamePhase.cancelled) } }
+            "move" -> {
+                val who = s.index(peer) ?: return
+                val mv = gstr(p, "move")?.takeIf { it.length <= 8 } ?: return
+                val seq = (p["seq"] as? JsonPrimitive)?.intOrNull ?: return
+                if (s.phase != GamePhase.active || seq != s.moves.size + 1 || seq > gameOpLimit) return
+                val g = Rules.replay(s.kind, s.moves) ?: return
+                if (g.turn != who || !g.play(mv)) return
+                val over = g.outcome != null
+                mutateGame(id, chat) { it.copy(moves = it.moves + mv, phase = if (over) GamePhase.finished else it.phase) }
+            }
+            "sync" -> {
+                val who = s.index(peer) ?: return
+                val list = (p["moves"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: return
+                if (s.phase != GamePhase.active || list.size <= s.moves.size || list.size > gameOpLimit || list.take(s.moves.size) != s.moves) return
+                val g = Rules.replay(s.kind, s.moves) ?: return
+                val added = mutableListOf<String>()
+                for (mv in list.drop(s.moves.size)) { if (g.outcome != null || g.turn != who || mv.length > 8 || !g.play(mv)) break; added.add(mv) }
+                if (added.isEmpty()) return
+                val over = g.outcome != null
+                mutateGame(id, chat) { it.copy(moves = it.moves + added, phase = if (over) GamePhase.finished else it.phase) }
+            }
+            "resign" -> { if (s.phase == GamePhase.active && s.index(peer) != null) mutateGame(id, chat) { it.copy(phase = GamePhase.finished, resigned = peer) } }
+        }
+        persist()
+    }
 }

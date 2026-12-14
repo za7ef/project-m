@@ -11,6 +11,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.za7ef.projectm.core.DeviceProfile.warmUp(this)   // 1.8: silent background capability check
         instance = this
         core = Core(this)
         MessagingService.createChannels(this)

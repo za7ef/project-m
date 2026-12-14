@@ -109,20 +109,32 @@ fun GlassAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable ()
                      title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null) {
     Dialog(onDismissRequest) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Column(Modifier.widthIn(max = 320.dp).fillMaxWidth().glass(RoundedCornerShape(26.dp), tint = MENU_TINT, blur = 24.dp)
-                .padding(horizontal = 20.dp, vertical = 18.dp)) {
-                title?.let {
-                    androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PM.text)) { it() }
+            // 1.7.4: iOS UIAlertController copy: 270 dp, centred title (17 semibold) + message (13), full-width buttons split by hairlines
+            Column(Modifier.width(270.dp).glass(RoundedCornerShape(14.dp), tint = MENU_TINT, blur = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 19.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    title?.let {
+                        androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.text,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)) { it() }
+                    }
+                    text?.let {
+                        Spacer(Modifier.height(4.dp))
+                        androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 13.sp, color = PM.text,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)) { it() }
+                    }
                 }
-                text?.let {
-                    Spacer(Modifier.height(8.dp))
-                    androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 15.sp, color = PM.secondary)) { it() }
-                }
-                Spacer(Modifier.height(14.dp))
                 Box(Modifier.fillMaxWidth().height(0.5.dp).background(HAIRLINE))
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    dismissButton?.invoke()
-                    confirmButton()
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    // iOS order in RTL: cancel on the right (start), the action on the left
+                    dismissButton?.let { d ->
+                        Box(Modifier.weight(1f).heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = PM.accent)) { d() }
+                        }
+                        Box(Modifier.width(0.5.dp).fillMaxHeight().background(HAIRLINE))
+                    }
+                    Box(Modifier.weight(1f).heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = PM.accent)) { confirmButton() }
+                    }
                 }
             }
         }
