@@ -237,6 +237,9 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         scope.launch {
             try {
                 openRelay(c, 1)
+                // 1.7.4: answered a video call: the camera and encoder warm up while the media connects, so the first
+                // keyframe goes out as soon as it does (it used to start cold only after media arrived: 1–2 s of black)
+                if (state.value?.video == true && cur === c) startCamera()
                 signal(c, "accept")
                 startMedia()
             } catch (e: Exception) {

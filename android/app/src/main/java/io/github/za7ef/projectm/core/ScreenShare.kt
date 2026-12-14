@@ -144,7 +144,9 @@ class ScreenReceiver {
         if (type != ScreenWire.FRAME || body.size <= 6) return
         val key = isKey(body)
         if (needKey && !key) { pli(); return }
-        if (!ensureCodec()) { needKey = true; return }
+        // 1.7.4: a keyframe with no usable config (the config unit was lost) asks for a new keyframe right away,
+        // instead of waiting silently for the periodic one 4 s later
+        if (!ensureCodec()) { needKey = true; pli(); return }
         if (key) needKey = false
         val rot = body[1].toInt() and 0xFF
         if (rot != rotation) { rotation = rot; val cb = onRotation; Handler(Looper.getMainLooper()).post { cb?.invoke(rot) } }
@@ -200,7 +202,7 @@ class ScreenReceiver {
         val it = partial.entries.iterator()
         while (it.hasNext()) {
             val (_, p) = it.next()
-            if (now - p.born > 400) { it.remove(); lost++; if (p.type == ScreenWire.FRAME) { needKey = true; pli() } }
+            if (now - p.born > 800) { it.remove(); lost++; if (p.type == ScreenWire.FRAME) { needKey = true; pli() } }
         }
         if (partial.size > 64) { partial.clear(); needKey = true; pli() }
     }
@@ -378,6 +380,8 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
         cam.live = true
         relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STARTED.toByte(), ScreenWire.SRC_CAMERA.toByte()))
         codec?.let { c -> runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } }
+        // 1.7.4: a second keyframe shortly after, in case the first one is lost while the path settles
+        main.postDelayed({ if (cameraLive) codec?.let { c -> runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } } }, 600)
     }
 
     fun switchCamera(front: Boolean) { camera?.switch(front) }

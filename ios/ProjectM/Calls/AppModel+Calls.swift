@@ -196,6 +196,9 @@ extension AppModel {
             }
             do {
                 try await openRelay(c, side: 1)
+                // 2.8.7: answered a video call: the camera and encoder warm up while the media connects (preview only),
+                // so the first keyframe goes out as soon as it does; it used to start cold only after media arrived
+                if c.video, call === c { startCamera() }
                 await signal(c.peer, "accept", c)
                 startMediaIfReady()
             } catch {

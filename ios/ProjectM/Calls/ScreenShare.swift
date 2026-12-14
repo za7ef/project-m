@@ -208,6 +208,8 @@ final class ScreenSender: @unchecked Sendable {
         cameraLive = true
         relay?.send(.videoCtl, Data([ScreenWire.started, ScreenWire.srcCamera]))
         cam.encoder.requestKeyframe()
+        // 2.8.7: a second keyframe shortly after, in case the first one is lost while the path settles
+        queue.asyncAfter(deadline: .now() + 0.6) { [weak self] in if self?.cameraLive == true { self?.camera?.encoder.requestKeyframe() } }
     }
 
     func switchCamera(front: Bool) { queue.async { [self] in camera?.switchTo(front: front) } }
@@ -345,6 +347,9 @@ final class ScreenReceiver: @unchecked Sendable {
         guard type == ScreenLink.frame, body.count > 6 else { return }
         let key = isKey(body)
         if needKey && !key { pli(); return }
+        // 2.8.7: a keyframe with no format (its config unit was lost) asks for a new keyframe right away,
+        // instead of showing nothing until the periodic keyframe 4 s later
+        if format == nil { needKey = true; pli(force: key); return }
         if key { needKey = false }
         let rot = body[body.startIndex + 1]
         if rot != rotation { rotation = rot; let cb = onRotation; DispatchQueue.main.async { cb?(rot) } }
