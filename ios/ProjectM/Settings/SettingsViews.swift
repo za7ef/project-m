@@ -277,7 +277,7 @@ struct PrivacySettingsView: View {
     var biometryName: String {
         let c = LAContext()
         _ = c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
-        switch c.biometryType { case .faceID: return "Face ID"; case .touchID: return "Touch ID"; case .opticID: return "Optic ID"; default: return "رمز الجهاز" }
+        switch c.biometryType { case .faceID: return "Face ID"; case .touchID: return "Touch ID"; case .opticID: return "Optic ID"; default: return String(localized: "رمز الجهاز") }
     }
 
     var body: some View {

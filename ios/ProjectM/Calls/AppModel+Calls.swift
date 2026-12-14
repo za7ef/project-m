@@ -227,7 +227,7 @@ extension AppModel {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             if self.call === c {
-                if case .ended = c.phase {} else { c.phase = .ended("انتهت المكالمة") }
+                if case .ended = c.phase {} else { c.phase = .ended(String(localized: "انتهت المكالمة")) }
                 self.call = nil
             }
         }

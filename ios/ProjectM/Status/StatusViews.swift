@@ -30,7 +30,7 @@ struct StatusTabView: View {
                 let muted = model.statusOwners(muted: true)
                 if !muted.isEmpty {
                     Section {
-                        DisclosureGroup("مكتومة (\(muted.count))", isExpanded: $showMuted) {
+                        DisclosureGroup(String(localized: "مكتومة (\(String(describing: muted.count)))"), isExpanded: $showMuted) {
                             ForEach(muted, id: \.self) { o in ownerRow(o).opacity(0.6) }
                         }
                     }

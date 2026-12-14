@@ -22,16 +22,16 @@ enum EditFilter: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .none: return "بدون"
-        case .vivid: return "حيوي"
-        case .warm: return "دافئ"
-        case .cool: return "بارد"
-        case .mono: return "أبيض وأسود"
-        case .fade: return "باهت"
-        case .chrome: return "كروم"
-        case .dramatic: return "درامي"
-        case .sepia: return "بني قديم"
-        case .vignette: return "إطار معتم"
+        case .none: return String(localized: "بدون")
+        case .vivid: return String(localized: "حيوي")
+        case .warm: return String(localized: "دافئ")
+        case .cool: return String(localized: "بارد")
+        case .mono: return String(localized: "أبيض وأسود")
+        case .fade: return String(localized: "باهت")
+        case .chrome: return String(localized: "كروم")
+        case .dramatic: return String(localized: "درامي")
+        case .sepia: return String(localized: "بني قديم")
+        case .vignette: return String(localized: "إطار معتم")
         }
     }
 

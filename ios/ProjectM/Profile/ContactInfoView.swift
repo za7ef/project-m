@@ -444,7 +444,7 @@ struct SaveMediaView: View {
         let cur = model.chats[peer]?.saveMedia
         List {
             Section {
-                choice("الافتراضي (\(model.settings.saveToPhotos ? "تشغيل" : "إيقاف"))", cur == nil) { model.updateChat(peer) { $0.saveMedia = nil } }
+                choice(String(localized: "الافتراضي (\(String(describing: model.settings.saveToPhotos ? String(localized: "تشغيل") : String(localized: "إيقاف"))))"), cur == nil) { model.updateChat(peer) { $0.saveMedia = nil } }
                 choice(String(localized: "دائمًا"), cur == .always) { model.updateChat(peer) { $0.saveMedia = .always } }
                 choice(String(localized: "أبدًا"), cur == .never) { model.updateChat(peer) { $0.saveMedia = .never } }
             } footer: { Text("يحفظ الصور والفيديو الواردة في تطبيق الصور تلقائيًا بعد تنزيلها. لا يعمل في الدردشات المقيّدة.") }

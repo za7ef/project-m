@@ -567,9 +567,9 @@ final class AppModel {
             return nil
         } catch let e as APIError {
             switch e.code {
-            case "self": return "لا يمكن إضافة الحساب نفسه."
-            case "blocked_by_you": return "هذا المستخدم محظور. ألغِ الحظر أولًا."
-            case "too_many_requests": return "طلبات معلّقة كثيرة. ألغِ بعضها أولًا."
+            case "self": return String(localized: "لا يمكن إضافة الحساب نفسه.")
+            case "blocked_by_you": return String(localized: "هذا المستخدم محظور. ألغِ الحظر أولًا.")
+            case "too_many_requests": return String(localized: "طلبات معلّقة كثيرة. ألغِ بعضها أولًا.")
             default: return e.localizedDescription
             }
         } catch {
@@ -1077,7 +1077,7 @@ final class AppModel {
         c.keyChanged = false
         c.verified = nil
         chats[peer] = c
-        var m = ChatMessage(id: UUID().uuidString, text: "تغيّر رمز الأمان مع \(displayName(peer)). اضغط للعرض.", outgoing: false, date: Date(), status: .read)
+        var m = ChatMessage(id: UUID().uuidString, text: String(localized: "تغيّر رمز الأمان مع \(String(describing: displayName(peer))). اضغط للعرض."), outgoing: false, date: Date(), status: .read)
         m.system = true
         m.keyNote = true
         chats[peer]?.messages.append(m)

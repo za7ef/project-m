@@ -54,6 +54,59 @@
         }
       }
     },
+    "\nالسبب: %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nReason: %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nوجہ: %1$lf"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nকারণ: %1$lf"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nकारण: %1$lf"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nAlasan: %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nDahilan: %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nNeden: %1$lf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nMotif : %1$lf"
+          }
+        }
+      }
+    },
     "\nالسبب: %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -425,6 +478,59 @@
         }
       }
     },
+    " · قرأها %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Read by %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %1$lf نے پڑھ لیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %1$lf পড়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %1$lf ने पढ़ा"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Dibaca oleh %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Nabasa ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %1$lf okudu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Lu par %1$lf"
+          }
+        }
+      }
+    },
     " · قرأها %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -580,6 +686,59 @@
           "stringUnit": {
             "state": "translated",
             "value": " jusqu’à %1$@"
+          }
+        }
+      }
+    },
+    " حتى %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " until %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " %1$lf تک"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " %1$lf পর্যন্ত"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " %1$lf तक"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " hingga %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " hanggang %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " %1$lf tarihine kadar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " jusqu’à %1$lf"
           }
         }
       }
@@ -2386,6 +2545,1013 @@
         }
       }
     },
+    "%lf أحرف على الأقل.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At least %1$lf characters."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کم از کم %1$lf حروف۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "কমপক্ষে %1$lfটি অক্ষর।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कम से कम %1$lf अक्षर।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimal %1$lf karakter."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi bababa sa %1$lf character."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En az %1$lf karakter."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au moins %1$lf caractères."
+          }
+        }
+      }
+    },
+    "%lf أزال ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf removed "
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے ہٹایا "
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf সরিয়েছেন "
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने हटाया "
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf mengeluarkan "
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inalis ni %1$lf si "
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf çıkardı: "
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a retiré "
+          }
+        }
+      }
+    },
+    "%lf أزالك من المجموعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf removed you from the group"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے آپ کو گروپ سے ہٹا دیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf আপনাকে গ্রুপ থেকে সরিয়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने आपको ग्रुप से हटा दिया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf mengeluarkan Anda dari grup"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inalis ka ni %1$lf sa grupo"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf sizi gruptan çıkardı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf vous a retiré du groupe"
+          }
+        }
+      }
+    },
+    "%lf أصبح مشرفًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf is now an admin"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ایڈمن بن گیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf অ্যাডমিন হয়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf एडमिन बन गए"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf sekarang admin"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin na si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf yönetici oldu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf est maintenant admin"
+          }
+        }
+      }
+    },
+    "%lf أضاف ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf added "
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے شامل کیا "
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf যোগ করেছেন "
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने जोड़ा "
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf menambahkan "
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idinagdag ni %1$lf si "
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ekledi: "
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a ajouté "
+          }
+        }
+      }
+    },
+    "%lf أضافك إلى المجموعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf added you to the group"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے آپ کو گروپ میں شامل کیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf আপনাকে গ্রুপে যোগ করেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने आपको ग्रुप में जोड़ा"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf menambahkan Anda ke grup"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idinagdag ka ni %1$lf sa grupo"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf sizi gruba ekledi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf vous a ajouté au groupe"
+          }
+        }
+      }
+    },
+    "%lf أعضاء": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf members"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf اراکین"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf জন সদস্য"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf सदस्य"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf anggota"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf miyembro"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf üye"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf membres"
+          }
+        }
+      }
+    },
+    "%lf أوقف الدردشة المقيّدة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf turned off restricted chat"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے محدود چیٹ بند کر دی"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf সীমাবদ্ধ চ্যাট বন্ধ করেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने प्रतिबंधित चैट बंद की"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf menonaktifkan chat terbatas"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinatay ni %1$lf ang restricted chat"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kısıtlı sohbeti kapattı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a désactivé la discussion restreinte"
+          }
+        }
+      }
+    },
+    "%lf أوقف الرسائل ذاتية الاختفاء": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf turned off disappearing messages"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے غائب ہونے والے پیغامات بند کر دیے"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf অদৃশ্য মেসেজ বন্ধ করেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने गायब होने वाले संदेश बंद किए"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf menonaktifkan pesan sementara"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinatay ni %1$lf ang mga nawawalang mensahe"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kaybolan mesajları kapattı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a désactivé les messages éphémères"
+          }
+        }
+      }
+    },
+    "%lf التقط لقطة شاشة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf took a screenshot"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے اسکرین شاٹ لیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf স্ক্রিনশট নিয়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने स्क्रीनशॉट लिया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf mengambil tangkapan layar"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nag-screenshot si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ekran görüntüsü aldı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a pris une capture d’écran"
+          }
+        }
+      }
+    },
+    "%lf انسحب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf resigned"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf دستبردار ہو گیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf হার মেনেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने हार मान ली"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf menyerah"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sumuko si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf çekildi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a abandonné"
+          }
+        }
+      }
+    },
+    "%lf ساعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf hr"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf گھنٹے"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ঘণ্টা"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf घंटे"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf jam"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf oras"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf saat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf h"
+          }
+        }
+      }
+    },
+    "%lf غادر المجموعة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf left the group"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے گروپ چھوڑ دیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf গ্রুপ ছেড়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने ग्रुप छोड़ दिया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf keluar dari grup"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umalis si %1$lf sa grupo"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf gruptan ayrıldı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a quitté le groupe"
+          }
+        }
+      }
+    },
+    "%lf غير مقروءة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf unread"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf غیر پڑھے"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lfটি অপঠিত"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf अपठित"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf belum dibaca"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf hindi pa nababasa"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf okunmamış"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf non lus"
+          }
+        }
+      }
+    },
+    "%lf فاز": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf won"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf جیت گیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf জিতেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf जीते"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf menang"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nanalo si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kazandı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a gagné"
+          }
+        }
+      }
+    },
+    "%lf فعّل الدردشة المقيّدة": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf turned on restricted chat"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے محدود چیٹ آن کر دی"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf সীমাবদ্ধ চ্যাট চালু করেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने प्रतिबंधित चैट चालू की"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf mengaktifkan chat terbatas"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binuksan ni %1$lf ang restricted chat"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kısıtlı sohbeti açtı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf a activé la discussion restreinte"
+          }
+        }
+      }
+    },
+    "%lf لم يعد مشرفًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf is no longer an admin"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf اب ایڈمن نہیں رہا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf আর অ্যাডমিন নন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf अब एडमिन नहीं हैं"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf bukan admin lagi"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi na admin si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf artık yönetici değil"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf n’est plus admin"
+          }
+        }
+      }
+    },
+    "%lf مستلمين": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf recipients"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf وصول کنندگان"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf জন প্রাপক"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf प्राप्तकर्ता"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf penerima"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf tatanggap"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf alıcı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf destinataires"
+          }
+        }
+      }
+    },
+    "%lf يدعوك للعب": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf invites you to play"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf آپ کو کھیلنے کی دعوت دے رہا ہے"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf আপনাকে খেলতে আমন্ত্রণ জানিয়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf आपको खेलने के लिए बुला रहे हैं"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf mengajak Anda bermain"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniimbitahan ka ni %1$lf na maglaro"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf sizi oyuna davet ediyor"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf vous invite à jouer"
+          }
+        }
+      }
+    },
     "%lld أحرف على الأقل.": {
       "extractionState": "manual",
       "localizations": {
@@ -2708,15 +3874,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld members"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld member"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld members"
+                }
+              }
+            }
           }
         },
         "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld اراکین"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld رکن"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld اراکین"
+                }
+              }
+            }
           }
         },
         "bn": {
@@ -2726,9 +3916,21 @@
           }
         },
         "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld सदस्य"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सदस्य"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld सदस्य"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -2738,9 +3940,21 @@
           }
         },
         "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld miyembro"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld miyembro"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld na miyembro"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -2750,9 +3964,69 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld membres"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld membre"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld membres"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld membres"
+                }
+              }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لا أعضاء"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "عضو واحد"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "عضوان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld أعضاء"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld عضوًا"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld عضو"
+                }
+              }
+            }
           }
         }
       }
@@ -2973,15 +4247,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld hr"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld hour"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld hours"
+                }
+              }
+            }
           }
         },
         "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld گھنٹے"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld گھنٹہ"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld گھنٹے"
+                }
+              }
+            }
           }
         },
         "bn": {
@@ -2991,9 +4289,21 @@
           }
         },
         "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld घंटे"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld घंटा"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld घंटे"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -3003,9 +4313,21 @@
           }
         },
         "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld oras"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld oras"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld oras"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -3015,9 +4337,69 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld h"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld heure"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld heures"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld heures"
+                }
+              }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ساعة"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ساعة"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ساعتان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ساعات"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ساعة"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ساعة"
+                }
+              }
+            }
           }
         }
       }
@@ -3503,15 +4885,39 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld recipients"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld recipient"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld recipients"
+                }
+              }
+            }
           }
         },
         "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld وصول کنندگان"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld وصول کنندہ"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld وصول کنندگان"
+                }
+              }
+            }
           }
         },
         "bn": {
@@ -3521,9 +4927,21 @@
           }
         },
         "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld प्राप्तकर्ता"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्राप्तकर्ता"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld प्राप्तकर्ता"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -3533,9 +4951,21 @@
           }
         },
         "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld tatanggap"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tatanggap"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld na tatanggap"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -3545,9 +4975,69 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld destinataires"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld destinataire"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld destinataires"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld destinataires"
+                }
+              }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لا مستلمين"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مستلم واحد"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مستلمان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مستلمين"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مستلمًا"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مستلم"
+                }
+              }
+            }
           }
         }
       }
@@ -3707,6 +5197,149 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld vous invite à jouer"
+          }
+        }
+      }
+    },
+    "%lld يوم": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld يوم"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "يوم"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "يومان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld أيام"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld يومًا"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld يوم"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld day"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld days"
+                }
+              }
+            }
+          }
+        },
+        "ur": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld دن"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld دن"
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld दिन"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld दिन"
+                }
+              }
+            }
+          }
+        },
+        "fil": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld araw"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld araw"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld jour"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld jours"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld jours"
+                }
+              }
+            }
           }
         }
       }
@@ -4131,6 +5764,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "@%1$@ fait partie de vos contacts"
+          }
+        }
+      }
+    },
+    "@%lf ضمن جهات الاتصال": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf is in your contacts"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf رابطوں میں شامل ہے"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf পরিচিতিতে আছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf संपर्कों में है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf ada di kontak"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nasa mga contact mo si @%1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf kişilerinizde"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf fait partie de vos contacts"
           }
         }
       }
@@ -4824,6 +6510,59 @@
         }
       }
     },
+    "، حتى %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", until %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "، %1$lf تک"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", %1$lf পর্যন্ত"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", %1$lf तक"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", hingga %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", hanggang %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", %1$lf tarihine kadar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", jusqu’à %1$lf"
+          }
+        }
+      }
+    },
     "، حتى %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -5036,6 +6775,59 @@
         }
       }
     },
+    "آخر ظهور %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last seen %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخری بار دیکھا گیا %1$lf"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সর্বশেষ দেখা %1$lf"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आखिरी बार देखा गया %1$lf"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terakhir dilihat %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huling nakita %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son görülme %1$lf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vu %1$lf"
+          }
+        }
+      }
+    },
     "آخر ظهور %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -5142,6 +6934,59 @@
         }
       }
     },
+    "آخر ظهور أمس %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last seen yesterday at %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخری بار دیکھا گیا کل %1$lf"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সর্বশেষ দেখা গতকাল %1$lf"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आखिरी बार देखा गया कल %1$lf"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terakhir dilihat kemarin %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huling nakita kahapon %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son görülme dün %1$lf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vu hier à %1$lf"
+          }
+        }
+      }
+    },
     "آخر ظهور أمس %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -5244,6 +7089,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vu aujourd’hui à %1$@"
+          }
+        }
+      }
+    },
+    "آخر ظهور اليوم %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last seen today at %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخری بار دیکھا گیا آج %1$lf"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সর্বশেষ দেখা আজ %1$lf"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आखिरी बार देखा गया आज %1$lf"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terakhir dilihat hari ini %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huling nakita ngayon %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son görülme bugün %1$lf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vu aujourd’hui à %1$lf"
           }
         }
       }
@@ -6679,6 +8577,59 @@
         }
       }
     },
+    "أنشأت المجموعة «%lf»": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You created the group “%1$lf”"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آپ نے گروپ «%1$lf» بنایا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি «%1$lf» গ্রুপটি তৈরি করেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपने ग्रुप «%1$lf» बनाया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anda membuat grup \"%1$lf\""
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ginawa mo ang grupong “%1$lf”"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%1$lf» grubunu oluşturdunuz"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez créé le groupe « %1$lf »"
+          }
+        }
+      }
+    },
     "أنشأت المجموعة «%lld»": {
       "extractionState": "manual",
       "localizations": {
@@ -6834,6 +8785,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Envoyé à %1$@"
+          }
+        }
+      }
+    },
+    "أُرسلت إلى %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کو بھیجا گیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-কে পাঠানো হয়েছে"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf को भेजा गया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terkirim ke %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ipinadala kay %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kişisine gönderildi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyé à %1$lf"
           }
         }
       }
@@ -7580,6 +9584,59 @@
         }
       }
     },
+    "إرسال طلب إضافة إلى %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send a contact request to %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کو شامل کرنے کی درخواست بھیجیں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-কে যোগ করার অনুরোধ পাঠান"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf को जोड़ने का अनुरोध भेजें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirim permintaan pertemanan ke %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magpadala ng request kay %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kişisine ekleme isteği gönder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer une demande d’ajout à %1$lf"
+          }
+        }
+      }
+    },
     "إرسال طلب إضافة إلى %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -8053,6 +10110,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retirer @%1$@ ?"
+          }
+        }
+      }
+    },
+    "إزالة @%lf؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove @%1$lf?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کو ہٹائیں؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf-কে সরাবেন?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf को हटाएं?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus @%1$lf?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alisin si @%1$lf?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf kaldırılsın mı?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer @%1$lf ?"
           }
         }
       }
@@ -10544,6 +12654,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appeler %1$@"
+          }
+        }
+      }
+    },
+    "اتصال بـ %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Call %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کو کال کریں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-কে কল করুন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf को कॉल करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panggil %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tawagan si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf aranıyor"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appeler %1$lf"
           }
         }
       }
@@ -13410,6 +15573,59 @@
         }
       }
     },
+    "الأعضاء (%lf)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Members (%1$lf)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اراکین (%1$lf)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সদস্য (%1$lf)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सदस्य (%1$lf)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anggota (%1$lf)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mga miyembro (%1$lf)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üyeler (%1$lf)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Membres (%1$lf)"
+          }
+        }
+      }
+    },
     "الأعضاء (%lld)": {
       "extractionState": "manual",
       "localizations": {
@@ -13671,6 +15887,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Signaler @%1$@"
+          }
+        }
+      }
+    },
+    "الإبلاغ عن @%lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report @%1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کی رپورٹ کریں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf-কে রিপোর্ট করুন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf की रिपोर्ट करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporkan @%1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I-report si @%1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf kişisini şikayet et"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaler @%1$lf"
           }
         }
       }
@@ -14837,6 +17106,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Par défaut (%1$@)"
+          }
+        }
+      }
+    },
+    "الافتراضي (%lf)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default (%1$lf)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ڈیفالٹ (%1$lf)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ডিফল্ট (%1$lf)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "डिफ़ॉल्ट (%1$lf)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default (%1$lf)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default (%1$lf)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılan (%1$lf)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par défaut (%1$lf)"
           }
         }
       }
@@ -17809,6 +20131,59 @@
         }
       }
     },
+    "الصور المرفقة (%lf)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attached photos (%1$lf)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "منسلک تصاویر (%1$lf)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সংযুক্ত ছবি (%1$lf)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अटैच की गई फ़ोटो (%1$lf)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar terlampir (%1$lf)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mga naka-attach na larawan (%1$lf)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekli resimler (%1$lf)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images jointes (%1$lf)"
+          }
+        }
+      }
+    },
     "الصور المرفقة (%lld)": {
       "extractionState": "manual",
       "localizations": {
@@ -20190,6 +22565,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’identifiant est ce que les autres recherchent pour vous ajouter ; il s’affiche sous la forme @%1$@. Il peut être modifié plus tard, une fois tous les 14 jours. Le nom de connexion n’est visible par personne."
+          }
+        }
+      }
+    },
+    "المعرّف هو ما يبحث به الآخرون لإضافتك، ويظهر بصيغة @%lf. يمكن تغييره لاحقًا مرة كل 14 يومًا. اسم الدخول لا يظهر لأحد.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your username is what others search to add you, shown as @%1$lf. You can change it later once every 14 days. Your login name isn't shown to anyone."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یوزرنیم وہ ہے جس سے دوسرے آپ کو شامل کرنے کے لیے تلاش کرتے ہیں، اور یہ @%1$lf کی شکل میں نظر آتا ہے۔ اسے بعد میں ہر 14 دن میں ایک بار بدلا جا سکتا ہے۔ لاگ ان نام کسی کو نظر نہیں آتا۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ইউজারনেম দিয়ে অন্যরা আপনাকে খুঁজে যোগ করেন, এটি @%1$lf আকারে দেখায়। পরে প্রতি 14 দিনে একবার বদলানো যায়। লগইন নাম কেউ দেখতে পায় না।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यूज़रनेम वह है जिससे दूसरे आपको जोड़ने के लिए खोजते हैं, और यह @%1$lf के रूप में दिखता है। इसे बाद में हर 14 दिन में एक बार बदला जा सकता है। लॉगिन नाम किसी को नहीं दिखता।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID adalah yang dicari orang lain untuk menambahkan Anda, dan tampil sebagai @%1$lf. Dapat diubah nanti sekali setiap 14 hari. Nama login tidak terlihat oleh siapa pun."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ang handle ang hinahanap ng iba para idagdag ka, at lumalabas ito bilang @%1$lf. Puwede itong palitan mamaya, isang beses kada 14 na araw. Walang nakakakita ng login name."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanıcı adı, başkalarının sizi eklemek için aradığı addır ve @%1$lf biçiminde görünür. Daha sonra 14 günde bir değiştirilebilir. Giriş adı kimseye görünmez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’identifiant est ce que les autres recherchent pour vous ajouter ; il s’affiche sous la forme @%1$lf. Il peut être modifié plus tard, une fois tous les 14 jours. Le nom de connexion n’est visible par personne."
           }
         }
       }
@@ -22685,6 +25113,59 @@
         }
       }
     },
+    "بانتظار %lf…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for %1$lf…"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کا انتظار…"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-এর অপেক্ষায়…"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf का इंतज़ार…"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menunggu %1$lf…"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinihintay si %1$lf…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf bekleniyor…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de %1$lf…"
+          }
+        }
+      }
+    },
     "بانتظار %lld…": {
       "extractionState": "manual",
       "localizations": {
@@ -23374,6 +25855,59 @@
         }
       }
     },
+    "بلاغ عن @%lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report on @%1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کی رپورٹ"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf সম্পর্কে রিপোর্ট"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf की रिपोर्ट"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan tentang @%1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ulat tungkol kay @%1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf hakkında şikayet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalement de @%1$lf"
+          }
+        }
+      }
+    },
     "بلاغ عن @%lld": {
       "extractionState": "manual",
       "localizations": {
@@ -23582,6 +26116,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Votre signalement de @%1$@"
+          }
+        }
+      }
+    },
+    "بلاغك عن @%lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your report on @%1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کے بارے میں آپ کی رپورٹ"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf সম্পর্কে আপনার রিপোর্ট"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf के बारे में आपकी रिपोर्ट"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan Anda tentang @%1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ang ulat mo tungkol kay @%1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf hakkındaki şikayetiniz"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre signalement de @%1$lf"
           }
         }
       }
@@ -25759,6 +28346,59 @@
         }
       }
     },
+    "تعذّر الاتصال بالخادم (%lf).": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't connect to the server (%1$lf)."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سرور سے کنکشن نہیں ہو سکا (%1$lf)۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সার্ভারের সঙ্গে সংযোগ করা যায়নি (%1$lf)।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सर्वर से कनेक्ट नहीं हो सका (%1$lf)।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal terhubung ke server (%1$lf)."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi makakonekta sa server (%1$lf)."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunucuya bağlanılamadı (%1$lf)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de se connecter au serveur (%1$lf)."
+          }
+        }
+      }
+    },
     "تعذّر الاتصال بالخادم (%lld).": {
       "extractionState": "manual",
       "localizations": {
@@ -27296,6 +29936,59 @@
         }
       }
     },
+    "تغيير الصور (%lf)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change Photos (%1$lf)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصاویر تبدیل کریں (%1$lf)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ছবি পরিবর্তন (%1$lf)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो बदलें (%1$lf)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubah foto (%1$lf)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palitan ang mga larawan (%1$lf)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğrafları değiştir (%1$lf)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier les photos (%1$lf)"
+          }
+        }
+      }
+    },
     "تغيير الصور (%lld)": {
       "extractionState": "manual",
       "localizations": {
@@ -27561,6 +30254,59 @@
         }
       }
     },
+    "تغيير المعرّف إلى @%lf؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change username to @%1$lf?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یوزر نیم @%1$lf میں تبدیل کریں؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ইউজারনেম @%1$lf এ পরিবর্তন করবেন?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यूज़रनेम को @%1$lf में बदलें?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubah nama pengguna menjadi @%1$lf?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palitan ang username sa @%1$lf?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanıcı adı @%1$lf olarak değiştirilsin mi?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer l’identifiant en @%1$lf ?"
+          }
+        }
+      }
+    },
     "تغيير المعرّف إلى @%lld؟": {
       "extractionState": "manual",
       "localizations": {
@@ -27769,6 +30515,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le code de sécurité avec %1$@ a changé. Touchez pour afficher."
+          }
+        }
+      }
+    },
+    "تغيّر رمز الأمان مع %lf. اضغط للعرض.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your security code with %1$lf changed. Tap to view."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کے ساتھ سیکیورٹی کوڈ بدل گیا ہے۔ دیکھنے کے لیے ٹیپ کریں۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-এর সাথে সিকিউরিটি কোড বদলে গেছে। দেখতে ট্যাপ করুন।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf के साथ सुरक्षा कोड बदल गया है। देखने के लिए टैप करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kode keamanan dengan %1$lf telah berubah. Ketuk untuk melihat."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nagbago ang security code ninyo ni %1$lf. I-tap para makita."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ile güvenlik kodunuz değişti. Görüntülemek için dokunun."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le code de sécurité avec %1$lf a changé. Touchez pour afficher."
           }
         }
       }
@@ -28091,6 +30890,59 @@
         }
       }
     },
+    "تقارير الأعطال من Apple (%lf)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crash Reports from Apple (%1$lf)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple کی کریش رپورٹس (%1$lf)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple থেকে ক্র্যাশ রিপোর্ট (%1$lf)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple की क्रैश रिपोर्ट (%1$lf)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan kerusakan dari Apple (%1$lf)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mga crash report mula sa Apple (%1$lf)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple çökme raporları (%1$lf)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapports de plantage d’Apple (%1$lf)"
+          }
+        }
+      }
+    },
     "تقارير الأعطال من Apple (%lld)": {
       "extractionState": "manual",
       "localizations": {
@@ -28193,6 +31045,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rapport de %1$@ KB"
+          }
+        }
+      }
+    },
+    "تقرير %lf KB": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report %1$lf KB"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رپورٹ %1$lf KB"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "রিপোর্ট %1$lf KB"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिपोर्ट %1$lf KB"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan %1$lf KB"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report %1$lf KB"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapor %1$lf KB"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapport de %1$lf KB"
           }
         }
       }
@@ -28405,6 +31310,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Demande envoyée à @%1$@"
+          }
+        }
+      }
+    },
+    "تم إرسال الطلب إلى @%lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request sent to @%1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کو درخواست بھیج دی گئی"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf-কে অনুরোধ পাঠানো হয়েছে"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf को अनुरोध भेजा गया"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permintaan terkirim ke @%1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naipadala ang request kay @%1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstek @%1$lf kullanıcısına gönderildi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demande envoyée à @%1$lf"
           }
         }
       }
@@ -31006,6 +33964,59 @@
         }
       }
     },
+    "حذف @%lf من جهات الاتصال؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove @%1$lf from contacts?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کو رابطوں سے حذف کریں؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf-কে কন্টাক্ট থেকে মুছবেন?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf को संपर्कों से डिलीट करें?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus @%1$lf dari kontak?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alisin si @%1$lf sa mga contact?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf kişilerden silinsin mi?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer @%1$lf des contacts ?"
+          }
+        }
+      }
+    },
     "حذف @%lld من جهات الاتصال؟": {
       "extractionState": "manual",
       "localizations": {
@@ -31960,6 +34971,112 @@
         }
       }
     },
+    "حظر %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کو بلاک کریں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-কে ব্লক করুন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf को ब्लॉक करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blokir %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I-block si %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf kişisini engelle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquer %1$lf"
+          }
+        }
+      }
+    },
+    "حظر %lf؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block %1$lf?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کو بلاک کریں؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-কে ব্লক করবেন?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf को ब्लॉक करें?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blokir %1$lf?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I-block si %1$lf?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf engellensin mi?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquer %1$lf ?"
+          }
+        }
+      }
+    },
     "حظر %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -32115,6 +35232,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bloquer @%1$@ ?"
+          }
+        }
+      }
+    },
+    "حظر @%lf؟": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block @%1$lf?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کو بلاک کریں؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf-কে ব্লক করবেন?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf को ब्लॉक करें?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blokir @%1$lf?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I-block si @%1$lf?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf engellensin mi?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquer @%1$lf ?"
           }
         }
       }
@@ -33179,6 +36349,59 @@
         }
       }
     },
+    "دعوة لـ %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite for %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کو دعوت"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-কে আমন্ত্রণ"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf को आमंत्रण"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undangan untuk %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imbitasyon para kay %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf için davet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invitation pour %1$lf"
+          }
+        }
+      }
+    },
     "دعوة لـ %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -33285,6 +36508,59 @@
         }
       }
     },
+    "دقة ±%lf م": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accuracy ±%1$lf m"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "درستگی ±%1$lf م"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নির্ভুলতা ±%1$lf মি"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सटीकता ±%1$lf मी"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akurasi ±%1$lf m"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accuracy ±%1$lf m"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doğruluk ±%1$lf m"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Précision ±%1$lf m"
+          }
+        }
+      }
+    },
     "دقة ±%lld م": {
       "extractionState": "manual",
       "localizations": {
@@ -33387,6 +36663,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Au tour de %1$@"
+          }
+        }
+      }
+    },
+    "دور %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf's turn"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کی باری"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-এর পালা"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf की बारी"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giliran %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sıra %1$lf kişisinde"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au tour de %1$lf"
           }
         }
       }
@@ -33974,19 +37303,96 @@
         }
       }
     },
-    "رسالة جماعية · %lld مستلمين": {
+    "رسالة جماعية · %lf مستلمين": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Broadcast · %1$lld recipients"
+            "value": "Broadcast · %1$lf recipients"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "براڈکاسٹ پیغام · %1$lld وصول کنندگان"
+            "value": "براڈکاسٹ پیغام · %1$lf وصول کنندگان"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ব্রডকাস্ট মেসেজ · %1$lf জন প্রাপক"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ब्रॉडकास्ट मैसेज · %1$lf प्राप्तकर्ता"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesan siaran · %1$lf penerima"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Broadcast · %1$lf recipient"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toplu mesaj · %1$lf alıcı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diffusion · %1$lf destinataires"
+          }
+        }
+      }
+    },
+    "رسالة جماعية · %lld مستلمين": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Broadcast · %lld recipient"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Broadcast · %lld recipients"
+                }
+              }
+            }
+          }
+        },
+        "ur": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "براڈکاسٹ · %lld وصول کنندہ"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "براڈکاسٹ · %lld وصول کنندگان"
+                }
+              }
+            }
           }
         },
         "bn": {
@@ -33996,9 +37402,21 @@
           }
         },
         "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ब्रॉडकास्ट मैसेज · %1$lld प्राप्तकर्ता"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ब्रॉडकास्ट · %lld प्राप्तकर्ता"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ब्रॉडकास्ट · %lld प्राप्तकर्ता"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -34008,9 +37426,21 @@
           }
         },
         "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Broadcast · %1$lld recipient"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Broadcast · %lld tatanggap"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Broadcast · %lld na tatanggap"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -34020,9 +37450,69 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diffusion · %1$lld destinataires"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Diffusion · %lld destinataire"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Diffusion · %lld destinataires"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Diffusion · %lld destinataires"
+                }
+              }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "رسالة جماعية · لا مستلمين"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "رسالة جماعية · مستلم واحد"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "رسالة جماعية · مستلمان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "رسالة جماعية · %lld مستلمين"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "رسالة جماعية · %lld مستلمًا"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "رسالة جماعية · %lld مستلم"
+                }
+              }
+            }
           }
         }
       }
@@ -34928,6 +38418,59 @@
         }
       }
     },
+    "سجل الأخطاء (%lf سطر)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error Log (%1$lf lines)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خرابیوں کا لاگ (%1$lf لائنیں)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ত্রুটির লগ (%1$lf লাইন)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "एरर लॉग (%1$lf लाइनें)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log kesalahan (%1$lf baris)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error log (%1$lf linya)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hata günlüğü (%1$lf satır)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journal des erreurs (%1$lf lignes)"
+          }
+        }
+      }
+    },
     "سجل الأخطاء (%lld سطر)": {
       "extractionState": "manual",
       "localizations": {
@@ -35193,6 +38736,59 @@
         }
       }
     },
+    "سيُستعاد من: %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will be restored from: %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہاں سے بحال ہوگا: %1$lf"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "যেখান থেকে রিস্টোর হবে: %1$lf"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यहाँ से रीस्टोर होगा: %1$lf"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akan dipulihkan dari: %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ire-restore mula sa: %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şuradan geri yüklenecek: %1$lf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sera restauré depuis : %1$lf"
+          }
+        }
+      }
+    },
     "سيُستعاد من: %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -35352,6 +38948,59 @@
         }
       }
     },
+    "شاشة %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf's screen"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کی اسکرین"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-এর স্ক্রিন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf की स्क्रीन"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ekranı"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écran de %1$lf"
+          }
+        }
+      }
+    },
     "شاشة %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -35454,6 +39103,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vu par %1$@"
+          }
+        }
+      }
+    },
+    "شاهده %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seen by %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے دیکھا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf দেখেছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने देखा"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dilihat %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nakita ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf görüntüledi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vu par %1$lf"
           }
         }
       }
@@ -36461,6 +40163,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voir l’écran de %1$@"
+          }
+        }
+      }
+    },
+    "عرض شاشة %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View %1$lf's Screen"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کی اسکرین دیکھیں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-এর স্ক্রিন দেখুন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf की स्क्रीन देखें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lihat layar %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tingnan ang screen ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ekranını görüntüle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir l’écran de %1$lf"
           }
         }
       }
@@ -38055,6 +41810,112 @@
         }
       }
     },
+    "قارن هذا الرقم مع %lf وجهًا لوجه أو عبر مكالمة. إذا تطابق، فالمحادثة آمنة من أي طرف وسيط.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare this number with %1$lf in person or over a call. If it matches, the chat is safe from any man-in-the-middle."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہ نمبر %1$lf کے ساتھ آمنے سامنے یا کال پر ملائیں۔ اگر میل کھائے تو چیٹ کسی درمیانی فریق سے محفوظ ہے۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই নম্বরটি %1$lf-এর সাথে সামনাসামনি বা কলে মিলিয়ে দেখুন। মিলে গেলে চ্যাটটি যেকোনো মধ্যস্থতাকারী থেকে নিরাপদ।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस नंबर को %1$lf से आमने-सामने या कॉल पर मिलाएँ। अगर यह मेल खाता है, तो चैट किसी बिचौलिए से सुरक्षित है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bandingkan nomor ini dengan %1$lf secara langsung atau lewat panggilan. Jika cocok, chat aman dari pihak perantara."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihambing ang numerong ito kay %1$lf nang harapan o sa isang tawag. Kung tugma, ligtas ang chat mula sa anumang tagapamagitan."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu numarayı %1$lf ile yüz yüze veya bir arama üzerinden karşılaştırın. Eşleşirse sohbet aracı saldırılara karşı güvendedir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparez ce numéro avec %1$lf en personne ou lors d’un appel. S’il correspond, la discussion est protégée contre tout intermédiaire."
+          }
+        }
+      }
+    },
+    "قارن هذا الرقم مع %lf وجهًا لوجه، أو امسح رمز QR من جهازه. إذا تطابق فلا يوجد طرف وسيط في المحادثة.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare this number with %1$lf in person, or scan the QR code on their device. If it matches, there's no man-in-the-middle in the chat."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہ نمبر %1$lf کے ساتھ آمنے سامنے ملائیں، یا ان کے آلے سے QR کوڈ اسکین کریں۔ اگر میل کھائے تو چیٹ میں کوئی درمیانی فریق نہیں ہے۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই নম্বরটি %1$lf-এর সাথে সামনাসামনি মিলিয়ে দেখুন, অথবা তার ডিভাইস থেকে QR কোড স্ক্যান করুন। মিলে গেলে চ্যাটে কোনো মধ্যস্থতাকারী নেই।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस नंबर को %1$lf से आमने-सामने मिलाएँ, या उनके डिवाइस से QR कोड स्कैन करें। अगर यह मेल खाता है, तो चैट में कोई बिचौलिया नहीं है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bandingkan nomor ini dengan %1$lf secara langsung, atau pindai kode QR dari perangkatnya. Jika cocok, tidak ada pihak perantara dalam chat."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihambing ang numerong ito kay %1$lf nang harapan, o i-scan ang QR code mula sa device niya. Kung tugma, walang tagapamagitan sa chat."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu numarayı %1$lf ile yüz yüze karşılaştırın veya onun cihazındaki QR kodunu tarayın. Eşleşirse sohbette aracı yoktur."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparez ce numéro avec %1$lf en personne, ou scannez le code QR sur son appareil. S’il correspond, il n’y a aucun intermédiaire dans la discussion."
+          }
+        }
+      }
+    },
     "قارن هذا الرقم مع %lld وجهًا لوجه أو عبر مكالمة. إذا تطابق، فالمحادثة آمنة من أي طرف وسيط.": {
       "extractionState": "manual",
       "localizations": {
@@ -38320,6 +42181,59 @@
         }
       }
     },
+    "قبول طلب @%lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept @%1$lf's request"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf کی درخواست قبول کریں"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf-এর অনুরোধ গ্রহণ করুন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf का अनुरोध स्वीकार करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terima permintaan @%1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanggapin ang request ni @%1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%1$lf isteğini kabul et"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accepter la demande de @%1$lf"
+          }
+        }
+      }
+    },
     "قبول طلب @%lld": {
       "extractionState": "manual",
       "localizations": {
@@ -38532,6 +42446,59 @@
         }
       }
     },
+    "قرأها %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read by %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf نے پڑھ لیا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf পড়েছেন"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ने पढ़ा"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibaca oleh %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nabasa ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf okudu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lu par %1$lf"
+          }
+        }
+      }
+    },
     "قرأها %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -38687,6 +42654,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verrouiller l’app avec %1$@"
+          }
+        }
+      }
+    },
+    "قفل التطبيق بـ%lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock App with %1$lf"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf سے ایپ لاک"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf দিয়ে অ্যাপ লক"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf से ऐप लॉक"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunci aplikasi dengan %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I-lock ang app gamit ang %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamayı %1$lf ile kilitle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller l’app avec %1$lf"
           }
         }
       }
@@ -39747,6 +43767,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le mot de passe doit contenir au moins %1$@ caractères."
+          }
+        }
+      }
+    },
+    "كلمة المرور %lf أحرف على الأقل.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password must be at least %1$lf characters."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پاس ورڈ کم از کم %1$lf حروف کا ہو۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পাসওয়ার্ড কমপক্ষে %1$lf অক্ষরের হতে হবে।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पासवर्ड कम से कम %1$lf अक्षरों का हो।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kata sandi minimal %1$lf karakter."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dapat hindi bababa sa %1$lf character ang password."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parola en az %1$lf karakter olmalı."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mot de passe doit contenir au moins %1$lf caractères."
           }
         }
       }
@@ -42295,6 +46368,17 @@
         }
       }
     },
+    "لمدة ": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "for "
+          }
+        }
+      }
+    },
     "لن تتمكن من تغييره مرة أخرى قبل 14 يومًا.": {
       "extractionState": "manual",
       "localizations": {
@@ -43832,19 +47916,96 @@
         }
       }
     },
-    "مجموعة · %lld أعضاء": {
+    "مجموعة · %lf أعضاء": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Group · %1$lld members"
+            "value": "Group · %1$lf members"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "گروپ · %1$lld اراکین"
+            "value": "گروپ · %1$lf اراکین"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "গ্রুপ · %1$lf জন সদস্য"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ग्रुप · %1$lf सदस्य"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grup · %1$lf anggota"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grupo · %1$lf miyembro"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grup · %1$lf üye"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groupe · %1$lf membres"
+          }
+        }
+      }
+    },
+    "مجموعة · %lld أعضاء": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Group · %lld member"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Group · %lld members"
+                }
+              }
+            }
+          }
+        },
+        "ur": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "گروپ · %lld رکن"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "گروپ · %lld اراکین"
+                }
+              }
+            }
           }
         },
         "bn": {
@@ -43854,9 +48015,21 @@
           }
         },
         "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ग्रुप · %1$lld सदस्य"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ग्रुप · %lld सदस्य"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ग्रुप · %lld सदस्य"
+                }
+              }
+            }
           }
         },
         "id": {
@@ -43866,9 +48039,21 @@
           }
         },
         "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Grupo · %1$lld miyembro"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Grupo · %lld miyembro"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Grupo · %lld na miyembro"
+                }
+              }
+            }
           }
         },
         "tr": {
@@ -43878,9 +48063,69 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Groupe · %1$lld membres"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Groupe · %lld membre"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Groupe · %lld membres"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Groupe · %lld membres"
+                }
+              }
+            }
+          }
+        },
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مجموعة · لا أعضاء"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مجموعة · عضو واحد"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مجموعة · عضوان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مجموعة · %lld أعضاء"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مجموعة · %lld عضوًا"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مجموعة · %lld عضو"
+                }
+              }
+            }
           }
         }
       }
@@ -45740,6 +49985,59 @@
         }
       }
     },
+    "معلومات %lf": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf Info"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf کی معلومات"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf-এর তথ্য"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf की जानकारी"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Info %1$lf"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Info ni %1$lf"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf bilgisi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Infos de %1$lf"
+          }
+        }
+      }
+    },
     "معلومات %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -47224,6 +51522,59 @@
         }
       }
     },
+    "مكتومة (%lf)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted (%1$lf)"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خاموش (%1$lf)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "মিউট করা (%1$lf)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "म्यूट (%1$lf)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibisukan (%1$lf)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naka-mute (%1$lf)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessizde (%1$lf)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En silence (%1$lf)"
+          }
+        }
+      }
+    },
     "مكتومة (%lld)": {
       "extractionState": "manual",
       "localizations": {
@@ -48439,6 +52790,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Texte"
+          }
+        }
+      }
+    },
+    "نهائيًا": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "permanently"
           }
         }
       }
@@ -49874,6 +54236,59 @@
         }
       }
     },
+    "يبدأ جلسة تشفير جديدة مع %lf بمفتاحه الحالي من الخادم. استخدمه إذا تعذّر فك الرسائل أو اختلف رقم الأمان بين الجهازين.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts a new encryption session with %1$lf using their current key from the server. Use this if messages can't be decrypted or the safety number differs between the two devices."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سرور سے %1$lf کی موجودہ کلید کے ساتھ نیا انکرپشن سیشن شروع کرتا ہے۔ اگر پیغامات ڈیکرپٹ نہ ہوں یا دونوں آلات پر سیفٹی نمبر مختلف ہو تو اسے استعمال کریں۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সার্ভার থেকে %1$lf-এর বর্তমান কী দিয়ে নতুন এনক্রিপশন সেশন শুরু করে। মেসেজ ডিক্রিপ্ট না হলে বা দুই ডিভাইসে সেফটি নম্বর আলাদা হলে এটি ব্যবহার করুন।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सर्वर से %1$lf की मौजूदा कुंजी के साथ नया एन्क्रिप्शन सेशन शुरू करता है। अगर मैसेज डिक्रिप्ट नहीं हो रहे या दोनों डिवाइस पर सेफ़्टी नंबर अलग है, तो इसका इस्तेमाल करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memulai sesi enkripsi baru dengan %1$lf menggunakan kuncinya saat ini dari server. Gunakan jika pesan tidak dapat didekripsi atau nomor keamanan berbeda di kedua perangkat."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magsisimula ng bagong encryption session kay %1$lf gamit ang kasalukuyan niyang key mula sa server. Gamitin ito kung hindi ma-decrypt ang mga mensahe o magkaiba ang safety number sa dalawang device."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lf ile, sunucudaki mevcut anahtarını kullanarak yeni bir şifreleme oturumu başlatır. Mesajların şifresi çözülemiyorsa veya güvenlik numarası iki cihazda farklıysa kullanın."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarre une nouvelle session chiffrée avec %1$lf à l’aide de sa clé actuelle sur le serveur. À utiliser si des messages ne peuvent pas être déchiffrés ou si le numéro de sécurité diffère entre les deux appareils."
+          }
+        }
+      }
+    },
     "يبدأ جلسة تشفير جديدة مع %lld بمفتاحه الحالي من الخادم. استخدمه إذا تعذّر فك الرسائل أو اختلف رقم الأمان بين الجهازين.": {
       "extractionState": "manual",
       "localizations": {
@@ -51305,6 +55720,59 @@
         }
       }
     },
+    "يمكن تغيير المعرّف مرة كل 14 يومًا. التغيير القادم متاح %lf.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your username can be changed once every 14 days. Next change available %1$lf."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یوزر نیم ہر 14 دن میں ایک بار بدلا جا سکتا ہے۔ اگلی تبدیلی %1$lf دستیاب ہوگی۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ইউজারনেম প্রতি 14 দিনে একবার বদলানো যায়। পরের পরিবর্তন করা যাবে %1$lf।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यूज़रनेम हर 14 दिन में एक बार बदला जा सकता है। अगला बदलाव %1$lf उपलब्ध होगा।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nama pengguna dapat diubah sekali setiap 14 hari. Perubahan berikutnya tersedia %1$lf."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puwedeng palitan ang username isang beses kada 14 na araw. Available ang susunod na pagpapalit %1$lf."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanıcı adı 14 günde bir değiştirilebilir. Bir sonraki değişiklik: %1$lf."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’identifiant peut être changé une fois tous les 14 jours. Prochain changement possible : %1$lf."
+          }
+        }
+      }
+    },
     "يمكن تغيير المعرّف مرة كل 14 يومًا. التغيير القادم متاح %lld.": {
       "extractionState": "manual",
       "localizations": {
@@ -51513,6 +55981,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "La position est envoyée à %1$@ chiffrée de bout en bout, une seule fois ; ce n’est pas une position en direct."
+          }
+        }
+      }
+    },
+    "يُرسل الموقع إلى %lf مشفّرًا من طرف لطرف، مرة واحدة وليس موقعًا مباشرًا.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your location is sent to %1$lf end-to-end encrypted, once, not as a live location."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مقام %1$lf کو اینڈ ٹو اینڈ انکرپٹڈ بھیجا جائے گا، ایک بار، لائیو مقام نہیں۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "লোকেশন %1$lf-কে এন্ড-টু-এন্ড এনক্রিপ্টেড হয়ে একবার পাঠানো হবে, লাইভ লোকেশন নয়।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "लोकेशन %1$lf को एंड-टू-एंड एन्क्रिप्टेड भेजी जाएगी, एक बार, लाइव लोकेशन नहीं।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokasi dikirim ke %1$lf terenkripsi end-to-end, sekali saja dan bukan lokasi langsung."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ipapadala ang lokasyon kay %1$lf nang end-to-end encrypted, isang beses lang at hindi live na lokasyon."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konum %1$lf kişisine uçtan uca şifreli olarak bir kez gönderilir; canlı konum değildir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La position est envoyée à %1$lf chiffrée de bout en bout, une seule fois ; ce n’est pas une position en direct."
           }
         }
       }
@@ -51937,6 +56458,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "⚠︎ Impossible de déchiffrer un message de %1$@."
+          }
+        }
+      }
+    },
+    "⚠︎ تعذّر فك تشفير رسالة من %lf.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ Couldn't decrypt a message from %1$lf."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ %1$lf کا ایک پیغام ڈیکرپٹ نہیں ہو سکا۔"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ %1$lf-এর একটি মেসেজ ডিক্রিপ্ট করা যায়নি।"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ %1$lf का एक मैसेज डिक्रिप्ट नहीं हो सका।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ Tidak dapat mendekripsi pesan dari %1$lf."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ Hindi ma-decrypt ang isang mensahe mula kay %1$lf."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ %1$lf kişisinden gelen bir mesajın şifresi çözülemedi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠︎ Impossible de déchiffrer un message de %1$lf."
           }
         }
       }

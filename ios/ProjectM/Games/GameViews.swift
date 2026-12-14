@@ -51,9 +51,9 @@ struct GamePickerSheet: View {
 
     static func subtitle(_ k: GameKind) -> String {
         switch k {
-        case .ttt: return "ثلاثة في خط على لوحة ٣×٣"
-        case .connect4: return "أسقط القطع وصفّ أربعًا"
-        case .chess: return "القواعد كاملة: التبييت والأخذ بالتجاوز والترقية"
+        case .ttt: return String(localized: "ثلاثة في خط على لوحة ٣×٣")
+        case .connect4: return String(localized: "أسقط القطع وصفّ أربعًا")
+        case .chess: return String(localized: "القواعد كاملة: التبييت والأخذ بالتجاوز والترقية")
         }
     }
 }
@@ -73,16 +73,16 @@ struct GameCard: View {
         let s = session
         switch s.phase {
         case .invited:
-            if s.inviter == me { return s.invitee.map { "بانتظار \(name($0))…" } ?? String(localized: "بانتظار من يقبل…") }
-            return s.invitee == nil || s.invitee == me ? "\(name(s.inviter)) يدعوك للعب" : "دعوة لـ \(name(s.invitee!))"
-        case .starting: return "جارٍ البدء…"
-        case .declined: return s.inviter == me ? "رُفضت الدعوة" : "رفضت الدعوة"
-        case .cancelled: return "أُلغيت الدعوة"
+            if s.inviter == me { return s.invitee.map { String(localized: "بانتظار \(String(describing: name($0)))…") } ?? String(localized: "بانتظار من يقبل…") }
+            return s.invitee == nil || s.invitee == me ? String(localized: "\(String(describing: name(s.inviter))) يدعوك للعب") : String(localized: "دعوة لـ \(String(describing: name(s.invitee!)))")
+        case .starting: return String(localized: "جارٍ البدء…")
+        case .declined: return s.inviter == me ? String(localized: "رُفضت الدعوة") : String(localized: "رفضت الدعوة")
+        case .cancelled: return String(localized: "أُلغيت الدعوة")
         case .active:
             guard let g = Rules.replay(s.kind, s.moves), g.turn < s.players.count else { return "" }
             let p = s.players[g.turn]
-            if s.index(of: me) == nil { return "\(name(s.players[0])) ضد \(name(s.players[1]))" }
-            return p == me ? String(localized: "دورك") : "دور \(name(p))"
+            if s.index(of: me) == nil { return String(localized: "\(String(describing: name(s.players[0]))) ضد \(String(describing: name(s.players[1])))") }
+            return p == me ? String(localized: "دورك") : String(localized: "دور \(String(describing: name(p)))")
         case .finished:
             return s.resultText(me: me, name: name) ?? String(localized: "انتهت")
         }

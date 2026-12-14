@@ -73,7 +73,7 @@ extension AppModel {
             groups[gid] = g
             let chat = ChatID.group(gid)
             chats[chat] = Conversation(peer: chat)
-            appendEvent(chat, "أنشأت المجموعة «\(g.name)»")
+            appendEvent(chat, String(localized: "أنشأت المجموعة «\(String(describing: g.name))»"))
             try await putGroupState(gid)
             await distributeKeys(gid, to: members)
             persist()
@@ -143,22 +143,22 @@ extension AppModel {
         await refreshGroups()
         switch event {
         case "created":
-            if by != me { appendEvent(chat, "\(who(by)) أضافك إلى المجموعة") }
+            if by != me { appendEvent(chat, String(localized: "\(String(describing: who(by))) أضافك إلى المجموعة")) }
         case "added":
-            appendEvent(chat, "\(who(by)) أضاف " + users.map(who).joined(separator: String(localized: "، ")))
+            appendEvent(chat, String(localized: "\(String(describing: who(by))) أضاف ") + users.map(who).joined(separator: String(localized: "، ")))
             // new members get our current sender key (and the group key) right away
             if !users.contains(me) { await distributeKeys(gid, to: users) }
         case "removed", "left":
             if users.contains(me) {
                 groups[gid]?.left = true
                 secrets?.groupKeys?.removeValue(forKey: gid)
-                appendEvent(chat, event == "left" ? String(localized: "غادرت المجموعة") : "\(who(by)) أزالك من المجموعة")
+                appendEvent(chat, event == "left" ? String(localized: "غادرت المجموعة") : String(localized: "\(String(describing: who(by))) أزالك من المجموعة"))
             } else {
-                appendEvent(chat, event == "left" ? "\(who(users.first ?? "")) غادر المجموعة" : "\(who(by)) أزال " + users.map(who).joined(separator: String(localized: "، ")))
+                appendEvent(chat, event == "left" ? String(localized: "\(String(describing: who(users.first ?? ""))) غادر المجموعة") : String(localized: "\(String(describing: who(by))) أزال ") + users.map(who).joined(separator: String(localized: "، ")))
                 await rotateAfterRemoval(gid, removed: users)
             }
-        case "promoted": appendEvent(chat, "\(who(users.first ?? "")) أصبح مشرفًا")
-        case "demoted": appendEvent(chat, "\(who(users.first ?? "")) لم يعد مشرفًا")
+        case "promoted": appendEvent(chat, String(localized: "\(String(describing: who(users.first ?? ""))) أصبح مشرفًا"))
+        case "demoted": appendEvent(chat, String(localized: "\(String(describing: who(users.first ?? ""))) لم يعد مشرفًا"))
         case "settings":
             appendEvent(chat, (obj["adminsOnly"] as? Bool ?? false) ? String(localized: "الإرسال للمشرفين فقط") : String(localized: "يمكن لجميع الأعضاء الإرسال"))
         case "state":
@@ -266,7 +266,7 @@ extension AppModel {
             setGroupSecrets(gid, gs)
             apply(payload: plain, from: sender, date: date, gid: gid)
         } catch {
-            appendEvent(ChatID.group(gid), "⚠︎ تعذّر فك تشفير رسالة من \(displayName(sender)).")
+            appendEvent(ChatID.group(gid), String(localized: "⚠︎ تعذّر فك تشفير رسالة من \(String(describing: displayName(sender)))."))
         }
     }
 
@@ -314,9 +314,9 @@ extension AppModel {
             if g.left { return String(localized: "لم تعد عضوًا") }
             let t = typingNames(chat)
             if !t.isEmpty { return t }
-            return "\(g.members.count) أعضاء"
+            return String(localized: "\(Int(g.members.count)) أعضاء")
         }
-        if let lid = ChatID.listId(chat) { return "\(lists[lid]?.members.count ?? 0) مستلمين" }
+        if let lid = ChatID.listId(chat) { return String(localized: "\(Int(lists[lid]?.members.count ?? 0)) مستلمين") }
         // 2.8: presence instead of the @handle (the handle stays on the contact info page)
         return isTyping(chat) ? String(localized: "يكتب…") : presenceText(chat)
     }

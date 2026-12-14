@@ -16,11 +16,11 @@ enum DisappearTimer {
     static let options: [Int] = [0, 86_400, 604_800, 7_776_000]
     static func title(_ s: Int?) -> String {
         switch s ?? 0 {
-        case 86_400: return "24 ساعة"
-        case 604_800: return "7 أيام"
-        case 7_776_000: return "90 يومًا"
-        case 0: return "متوقفة"
-        default: return "\(max(1, (s ?? 0) / 3600)) ساعة"
+        case 86_400: return String(localized: "24 ساعة")
+        case 604_800: return String(localized: "7 أيام")
+        case 7_776_000: return String(localized: "90 يومًا")
+        case 0: return String(localized: "متوقفة")
+        default: return String(localized: "\(Int(max(1, (s ?? 0) / 3600))) ساعة")
         }
     }
 }
@@ -60,9 +60,9 @@ extension AppModel {
         guard let d = p.lastSeen else { return "" }
         let time = Self.presenceTime.string(from: d)
         let cal = Calendar.current
-        if cal.isDateInToday(d) { return "آخر ظهور اليوم \(time)" }
-        if cal.isDateInYesterday(d) { return "آخر ظهور أمس \(time)" }
-        return "آخر ظهور \(Self.presenceDate.string(from: d))"
+        if cal.isDateInToday(d) { return String(localized: "آخر ظهور اليوم \(String(describing: time))") }
+        if cal.isDateInYesterday(d) { return String(localized: "آخر ظهور أمس \(String(describing: time))") }
+        return String(localized: "آخر ظهور \(String(describing: Self.presenceDate.string(from: d)))")
     }
 
     static let presenceTime: DateFormatter = {
@@ -102,7 +102,7 @@ extension AppModel {
     func handleChatControl(_ p: [String: Any], from peer: String, date: Date) {
         if let s = p["disappear"] as? Int { applyDisappear(s, chat: peer, byMe: false, date: date) }
         if let r = p["restrict"] as? Bool { applyRestricted(r, chat: peer, byMe: false, date: date) }
-        if p["shot"] as? Bool == true { addNote(peer, "\(displayName(peer)) التقط لقطة شاشة", date: date) }
+        if p["shot"] as? Bool == true { addNote(peer, String(localized: "\(String(describing: displayName(peer))) التقط لقطة شاشة"), date: date) }
         persist()
     }
 
@@ -114,7 +114,7 @@ extension AppModel {
         c.disappearSince = s == 0 ? nil : date
         chats[chat] = c
         let who = byMe ? String(localized: "أنت") : displayName(chat)
-        addNote(chat, s == 0 ? "\(who) أوقف الرسائل ذاتية الاختفاء" : "\(who) فعّل الرسائل ذاتية الاختفاء: \(DisappearTimer.title(s))", date: date)
+        addNote(chat, s == 0 ? String(localized: "\(String(describing: who)) أوقف الرسائل ذاتية الاختفاء") : String(localized: "\(String(describing: who)) فعّل الرسائل ذاتية الاختفاء: \(String(describing: DisappearTimer.title(s)))"), date: date)
         persist()
     }
 
@@ -124,7 +124,7 @@ extension AppModel {
         c.restricted = on ? true : nil
         chats[chat] = c
         let who = byMe ? String(localized: "أنت") : displayName(chat)
-        addNote(chat, on ? "\(who) فعّل الدردشة المقيّدة" : "\(who) أوقف الدردشة المقيّدة", date: date)
+        addNote(chat, on ? String(localized: "\(String(describing: who)) فعّل الدردشة المقيّدة") : String(localized: "\(String(describing: who)) أوقف الدردشة المقيّدة"), date: date)
         persist()
     }
 

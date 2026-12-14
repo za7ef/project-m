@@ -50,12 +50,12 @@ struct Wallpaper: Codable, Equatable {
 
 enum AutoDownload: String, Codable, CaseIterable {
     case always, wifi, never
-    var title: String { switch self { case .always: "Wi‑Fi والبيانات"; case .wifi: "Wi‑Fi فقط"; case .never: "أبدًا" } }
+    var title: String { switch self { case .always: String(localized: "Wi‑Fi والبيانات"); case .wifi: String(localized: "Wi‑Fi فقط"); case .never: String(localized: "أبدًا") } }
 }
 
 struct AppSettings: Codable, Equatable {
     enum ThemeMode: String, Codable, CaseIterable { case system, light, dark
-        var title: String { switch self { case .system: "تلقائي"; case .light: "فاتح"; case .dark: "داكن" } }
+        var title: String { switch self { case .system: String(localized: "تلقائي"); case .light: String(localized: "فاتح"); case .dark: String(localized: "داكن") } }
         var scheme: ColorScheme? { switch self { case .system: nil; case .light: .light; case .dark: .dark } }
     }
     enum Density: String, Codable, CaseIterable { case regular, compact

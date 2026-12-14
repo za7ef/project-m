@@ -8,9 +8,9 @@ enum GameKind: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .ttt: return "إكس أو"
-        case .connect4: return "أربعة بصف"
-        case .chess: return "شطرنج"
+        case .ttt: return String(localized: "إكس أو")
+        case .connect4: return String(localized: "أربعة بصف")
+        case .chess: return String(localized: "شطرنج")
         }
     }
     var icon: String {

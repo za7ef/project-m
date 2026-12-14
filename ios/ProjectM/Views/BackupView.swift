@@ -57,7 +57,7 @@ struct BackupView: View {
                       document: exportDoc, contentType: .data, defaultFilename: model.localBackupFileName) { result in
             switch result {
             case .success: model.markLocalBackupDone(); message = nil
-            case .failure: message = "لم يُحفظ الملف."
+            case .failure: message = String(localized: "لم يُحفظ الملف.")
             }
         }
         .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { result in

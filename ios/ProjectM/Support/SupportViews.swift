@@ -33,7 +33,7 @@ struct ReportFormView: View {
             }
             Section {
                 PhotosPicker(selection: $items, maxSelectionCount: 4, matching: .images) {
-                    Label(screenshots.isEmpty ? String(localized: "إرفاق صور شاشة (اختياري، حتى 4)") : "تغيير الصور (\(screenshots.count))", systemImage: "photo.on.rectangle")
+                    Label(screenshots.isEmpty ? String(localized: "إرفاق صور شاشة (اختياري، حتى 4)") : String(localized: "تغيير الصور (\(String(describing: screenshots.count)))"), systemImage: "photo.on.rectangle")
                 }
                 if !screenshots.isEmpty {
                     ScrollView(.horizontal) {
@@ -128,7 +128,7 @@ struct ReportPreviewView: View {
             if !draft.crashes.isEmpty {
                 Section("تقارير الأعطال من Apple (\(draft.crashes.count))") {
                     ForEach(Array(draft.crashes.enumerated()), id: \.offset) { _, c in
-                        DisclosureGroup("تقرير \(c.count / 1024) KB") {
+                        DisclosureGroup(String(localized: "تقرير \(String(describing: c.count / 1024)) KB")) {
                             Text(c.prefix(4000)).font(.system(size: 10, design: .monospaced)).environment(\.layoutDirection, .leftToRight)
                         }
                     }
@@ -195,7 +195,7 @@ struct OfficialNoticesView: View {
                         bubble(n.text, date: n.date, title: n.kind == "reply" ? String(localized: "رد على بلاغك") : String(localized: "إعلان"), mine: false,
                                quote: n.kind == "reply" ? quote(n.reportId) : nil)
                     case .report(let r):
-                        bubble(r.text, date: r.date, title: r.kind == "user" ? "بلاغ عن @\(r.target ?? "")" : String(localized: "بلاغ مشكلة"), mine: true, status: r.status)
+                        bubble(r.text, date: r.date, title: r.kind == "user" ? String(localized: "بلاغ عن @\(String(describing: r.target ?? ""))") : String(localized: "بلاغ مشكلة"), mine: true, status: r.status)
                     }
                 }
             }.padding()
@@ -210,7 +210,7 @@ struct OfficialNoticesView: View {
     /// 2.9.2: which report a reply answers (its title and first line).
     func quote(_ reportId: String?) -> (String, String)? {
         guard let r = model.sentReports.first(where: { $0.id == reportId }) else { return nil }
-        return (r.kind == "user" ? "بلاغك عن @\(r.target ?? "")" : String(localized: "بلاغك"), r.text.split(separator: "\n").first.map(String.init) ?? "")
+        return (r.kind == "user" ? String(localized: "بلاغك عن @\(String(describing: r.target ?? ""))") : String(localized: "بلاغك"), r.text.split(separator: "\n").first.map(String.init) ?? "")
     }
 
     static func statusColor(_ s: String?) -> Color {

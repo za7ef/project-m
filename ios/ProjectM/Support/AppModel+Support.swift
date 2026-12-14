@@ -27,10 +27,10 @@ struct SentReport: Codable, Identifiable, Equatable {
 enum ReportStatus {
     static func name(_ s: String?) -> String {
         switch s ?? "new" {
-        case "progress": return "قيد العمل"
-        case "solved": return "تم الحل"
-        case "rejected": return "مرفوض"
-        case "closed": return "مغلق"
+        case "progress": return String(localized: "قيد العمل")
+        case "solved": return String(localized: "تم الحل")
+        case "rejected": return String(localized: "مرفوض")
+        case "closed": return String(localized: "مغلق")
         default: return String(localized: "جديد")
         }
     }
@@ -185,7 +185,7 @@ extension AppModel {
     func setRestrictions(_ r: [String: Any]?) {
         let flags = r?["flags"] as? [String] ?? []
         let until = (r?["until"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
-        let text = flags.isEmpty ? nil : String(localized: "قيّد المطوّر بعض ميزات حسابك") + (until.map { " حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + ":\n" +
+        let text = flags.isEmpty ? nil : String(localized: "قيّد المطوّر بعض ميزات حسابك") + (until.map { String(localized: " حتى \(String(describing: $0.formatted(date: .abbreviated, time: .shortened)))") } ?? "") + ":\n" +
             flags.map { "• " + Self.restrictionNames[$0, default: $0] }.joined(separator: "\n")
         if text != restrictionsNote { restrictionsNote = text; restrictionsAlert = text != nil }
     }
@@ -202,15 +202,15 @@ extension AppModel {
                                    "create_groups": String(localized: "إنشاء مجموعات"), "post_status": String(localized: "نشر التحديثات"), "calls": String(localized: "المكالمات"), "media": String(localized: "إرسال الصور والوسائط والملفات")]
 
     nonisolated static func restrictionMessage(_ action: String, until: Date?) -> String {
-        String(localized: "هذه الميزة مقيّدة لحسابك: ") + restrictionNames[action, default: action] + (until.map { "، حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + "."
+        String(localized: "هذه الميزة مقيّدة لحسابك: ") + restrictionNames[action, default: action] + (until.map { String(localized: "، حتى \(String(describing: $0.formatted(date: .abbreviated, time: .shortened)))") } ?? "") + "."
     }
 
     nonisolated static func blockedMessage(_ code: String, until: Date?, reason: String? = nil) -> String? {
-        let why = reason.map { "\nالسبب: \($0)" } ?? ""
-        let left = until.map { "\nينتهي \($0.formatted(.relative(presentation: .named))) (\($0.formatted(date: .abbreviated, time: .shortened)))." } ?? ""
+        let why = reason.map { String(localized: "\nالسبب: \(String(describing: $0))") } ?? ""
+        let left = until.map { String(localized: "\nينتهي \(String(describing: $0.formatted(.relative(presentation: .named)))) (\(String(describing: $0.formatted(date: .abbreviated, time: .shortened)))).") } ?? ""
         switch code {
-        case "suspended": return "حسابك موقوف مؤقتًا." + left + why
-        case "banned": return until == nil ? "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام." + why : "تم حظر هذا الحساب مؤقتًا." + left + why
+        case "suspended": return String(localized: "حسابك موقوف مؤقتًا.") + left + why
+        case "banned": return until == nil ? String(localized: "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام.") + why : String(localized: "تم حظر هذا الحساب مؤقتًا.") + left + why
         default: return nil
         }
     }

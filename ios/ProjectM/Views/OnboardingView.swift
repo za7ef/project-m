@@ -42,7 +42,7 @@ struct OnboardingView: View {
     }
     var passwordHint: String? {
         guard mode == .signUp else { return nil }
-        if !password.isEmpty && password.count < AppModel.minPasswordLength { return "كلمة المرور \(AppModel.minPasswordLength) أحرف على الأقل." }
+        if !password.isEmpty && password.count < AppModel.minPasswordLength { return String(localized: "كلمة المرور \(String(describing: AppModel.minPasswordLength)) أحرف على الأقل.") }
         if !confirm.isEmpty && confirm != password { return String(localized: "كلمتا المرور غير متطابقتين.") }
         return nil
     }
@@ -143,7 +143,7 @@ struct OnboardingView: View {
 
                     if mode == .login {
                         Button { pickFile = true } label: {
-                            Label(restoreName.map { "سيُستعاد من: \($0)" } ?? String(localized: "استعادة من ملف"), systemImage: "doc.badge.arrow.up")
+                            Label(restoreName.map { String(localized: "سيُستعاد من: \(String(describing: $0))") } ?? String(localized: "استعادة من ملف"), systemImage: "doc.badge.arrow.up")
                         }
                         .buttonStyle(.glass)
                         if restoreName != nil {

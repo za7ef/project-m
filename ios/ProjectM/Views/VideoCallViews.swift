@@ -105,8 +105,8 @@ struct CallStatusText: View {
     let call: ActiveCall
     var body: some View {
         switch call.phase {
-        case .calling: Text(call.peerRinging ? "يرن…" : "جارٍ الاتصال…")
-        case .incoming: Text(call.video ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة")
+        case .calling: Text(call.peerRinging ? String(localized: "يرن…") : String(localized: "جارٍ الاتصال…"))
+        case .incoming: Text(call.video ? String(localized: "مكالمة فيديو واردة") : String(localized: "مكالمة صوتية واردة"))
         case .connecting: Text("جارٍ التوصيل…")
         case .active:
             TimelineView(.periodic(from: .now, by: 1)) { ctx in

@@ -24,10 +24,10 @@ struct GameSession: Codable, Equatable {
 
     /// The finished result as words, from the point of view of `me`.
     func resultText(me: String, name: (String) -> String) -> String? {
-        if let r = resigned { return r == me ? String(localized: "انسحبت") : "\(name(r)) انسحب" }
+        if let r = resigned { return r == me ? String(localized: "انسحبت") : String(localized: "\(String(describing: name(r))) انسحب") }
         guard phase == .finished || phase == .active, let g = Rules.replay(kind, moves), let o = g.outcome else { return nil }
         guard let w = o.winner, w < players.count else { return o.reason }
-        return (players[w] == me ? String(localized: "فزت") : "\(name(players[w])) فاز") + " · " + o.reason
+        return (players[w] == me ? String(localized: "فزت") : String(localized: "\(String(describing: name(players[w]))) فاز")) + " · " + o.reason
     }
 }
 

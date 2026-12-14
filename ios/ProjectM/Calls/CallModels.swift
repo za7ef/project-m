@@ -6,13 +6,13 @@ enum CallOutcome: String, Codable {
     case completed, missed, declined, busy, noAnswer, cancelled, failed
     var label: String {
         switch self {
-        case .completed: return "مكالمة"
-        case .missed: return "فائتة"
-        case .declined: return "مرفوضة"
-        case .busy: return "مشغول"
-        case .noAnswer: return "لم يُرَد"
-        case .cancelled: return "ملغاة"
-        case .failed: return "تعذّر الاتصال"
+        case .completed: return String(localized: "مكالمة")
+        case .missed: return String(localized: "فائتة")
+        case .declined: return String(localized: "مرفوضة")
+        case .busy: return String(localized: "مشغول")
+        case .noAnswer: return String(localized: "لم يُرَد")
+        case .cancelled: return String(localized: "ملغاة")
+        case .failed: return String(localized: "تعذّر الاتصال")
         }
     }
 }

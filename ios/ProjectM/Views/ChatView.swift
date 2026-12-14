@@ -402,7 +402,7 @@ struct ChatView: View {
                     .submitLabel(.search)
                     .onSubmit { jump(to: currentHit) }
                 if !query.isEmpty {
-                    Text(h.isEmpty ? String(localized: "لا نتائج") : "\(h.count - hitIndex) من \(h.count)")
+                    Text(h.isEmpty ? String(localized: "لا نتائج") : String(localized: "\(String(describing: h.count - hitIndex)) من \(String(describing: h.count))"))
                         .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
                 }
             }
@@ -774,7 +774,7 @@ struct ChatView: View {
             Task { await model.sendGif(d, ref: nil, to: peer) }
             return
         }
-        guard case let (data, meta)? = try? MediaPrep.file(url) else { model.lastError = "تعذّر قراءة الملف."; return }
+        guard case let (data, meta)? = try? MediaPrep.file(url) else { model.lastError = String(localized: "تعذّر قراءة الملف."); return }
         Task { await model.sendAttachment(data, meta, caption: caption, to: peer) }
     }
 
@@ -1108,13 +1108,13 @@ struct BubbleRow: View {
         var lines = [(message.outgoing ? String(localized: "أُرسلت: ") : String(localized: "وصلت: ")) + f.string(from: message.date)]
         if message.outgoing {
             switch message.status {
-            case .read: lines.append("الحالة: تمت القراءة")
-            case .failed: lines.append("الحالة: فشل الإرسال")
-            case .sending, .queued: lines.append("الحالة: قيد الإرسال")
+            case .read: lines.append(String(localized: "الحالة: تمت القراءة"))
+            case .failed: lines.append(String(localized: "الحالة: فشل الإرسال"))
+            case .sending, .queued: lines.append(String(localized: "الحالة: قيد الإرسال"))
             default: lines.append(String(localized: "الحالة: تم الإرسال"))
             }
         }
-        if let n = message.readBy?.count, n > 0 { lines.append("قرأها \(n)") }
+        if let n = message.readBy?.count, n > 0 { lines.append(String(localized: "قرأها \(String(describing: n))")) }
         if let a = message.attachment { lines.append(String(localized: "الحجم: ") + ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)) }
         if message.edited == true { lines.append(String(localized: "مُعدّلة")) }
         return lines.joined(separator: "\n")
@@ -1163,11 +1163,11 @@ struct StatusLine: View {
     var multi: String? {
         let read = message.readBy?.count ?? 0
         if ChatID.listId(peer) != nil, message.status != .sending, message.status != .queued, message.status != .failed {
-            let sent = "أُرسلت إلى \(message.sentTo ?? 0)"
-            return model.settings.readReceipts && read > 0 ? sent + " · قرأها \(read)" : sent
+            let sent = String(localized: "أُرسلت إلى \(String(describing: message.sentTo ?? 0))")
+            return model.settings.readReceipts && read > 0 ? sent + String(localized: " · قرأها \(String(describing: read))") : sent
         }
         if ChatID.gid(peer) != nil, message.status == .sent || message.status == .read {
-            return model.settings.readReceipts && read > 0 ? "قرأها \(read)" : String(localized: "تم الإرسال")
+            return model.settings.readReceipts && read > 0 ? String(localized: "قرأها \(String(describing: read))") : String(localized: "تم الإرسال")
         }
         return nil
     }

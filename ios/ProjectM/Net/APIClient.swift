@@ -11,28 +11,28 @@ struct APIError: Error, LocalizedError {
     var errorDescription: String? {
         if let m = AppModel.blockedMessage(code, until: until, reason: info["reason"] as? String) { return m }
         switch code {
-        case "device_banned": return "لا يمكن إنشاء حساب جديد من هذا الجهاز لأن حسابًا سابقًا عليه محظور."
+        case "device_banned": return String(localized: "لا يمكن إنشاء حساب جديد من هذا الجهاز لأن حسابًا سابقًا عليه محظور.")
         case "restricted": return AppModel.restrictionMessage(info["action"] as? String ?? "", until: until)
-        case "username_taken": return "اسم المستخدم محجوز، جرّب اسمًا آخر."
-        case "bad_username": return "اسم المستخدم: من 3 إلى 24 حرفًا إنجليزيًا صغيرًا أو أرقامًا أو _."
-        case "not_found": return "المستخدم غير موجود."
-        case "rate_limited": return "محاولات كثيرة، حاول بعد قليل."
-        case "unauthorized": return "انتهت صلاحية الجلسة. سجّل الدخول من جديد."
-        case "bad_credentials": return "اسم المستخدم أو كلمة المرور غير صحيحة."
-        case "not_contact": return "يمكن المراسلة بعد قبول طلب الإضافة فقط."
-        case "no_request": return "لم يعد الطلب موجودًا."
-        case "too_large": return "الملف أكبر من الحد المسموح (100 ميجابايت)."
-        case "quota": return "امتلأت مساحة المرفقات المعلّقة (1 جيجابايت). انتظر حتى يستلمها الطرف الآخر."
-        case "blob_gone": return "لم يعد الملف متاحًا على الخادم."
-        case "not_member": return "لست عضوًا في هذه المجموعة."
-        case "not_admin": return "هذا الإجراء للمشرفين فقط."
-        case "admins_only": return "الإرسال في هذه المجموعة للمشرفين فقط."
-        case "too_many_members": return "الحد الأقصى 256 عضوًا."
-        case "too_many_statuses": return "وصلت للحد الأقصى (30 تحديثًا خلال 24 ساعة)."
-        case "registration_closed": return "التسجيل مغلق حاليًا."
-        case "invite_required": return "التسجيل حاليًا برمز دعوة فقط. أدخل رمز الدعوة."
-        case "bad_invite": return "رمز الدعوة غير صحيح أو مستخدم."
-        default: return "تعذّر الاتصال بالخادم (\(code))."
+        case "username_taken": return String(localized: "اسم المستخدم محجوز، جرّب اسمًا آخر.")
+        case "bad_username": return String(localized: "اسم المستخدم: من 3 إلى 24 حرفًا إنجليزيًا صغيرًا أو أرقامًا أو _.")
+        case "not_found": return String(localized: "المستخدم غير موجود.")
+        case "rate_limited": return String(localized: "محاولات كثيرة، حاول بعد قليل.")
+        case "unauthorized": return String(localized: "انتهت صلاحية الجلسة. سجّل الدخول من جديد.")
+        case "bad_credentials": return String(localized: "اسم المستخدم أو كلمة المرور غير صحيحة.")
+        case "not_contact": return String(localized: "يمكن المراسلة بعد قبول طلب الإضافة فقط.")
+        case "no_request": return String(localized: "لم يعد الطلب موجودًا.")
+        case "too_large": return String(localized: "الملف أكبر من الحد المسموح (100 ميجابايت).")
+        case "quota": return String(localized: "امتلأت مساحة المرفقات المعلّقة (1 جيجابايت). انتظر حتى يستلمها الطرف الآخر.")
+        case "blob_gone": return String(localized: "لم يعد الملف متاحًا على الخادم.")
+        case "not_member": return String(localized: "لست عضوًا في هذه المجموعة.")
+        case "not_admin": return String(localized: "هذا الإجراء للمشرفين فقط.")
+        case "admins_only": return String(localized: "الإرسال في هذه المجموعة للمشرفين فقط.")
+        case "too_many_members": return String(localized: "الحد الأقصى 256 عضوًا.")
+        case "too_many_statuses": return String(localized: "وصلت للحد الأقصى (30 تحديثًا خلال 24 ساعة).")
+        case "registration_closed": return String(localized: "التسجيل مغلق حاليًا.")
+        case "invite_required": return String(localized: "التسجيل حاليًا برمز دعوة فقط. أدخل رمز الدعوة.")
+        case "bad_invite": return String(localized: "رمز الدعوة غير صحيح أو مستخدم.")
+        default: return String(localized: "تعذّر الاتصال بالخادم (\(String(describing: code))).")
         }
     }
 }

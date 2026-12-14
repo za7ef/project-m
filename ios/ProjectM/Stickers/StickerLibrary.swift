@@ -242,7 +242,7 @@ enum GifTools {
         Array(Set(t.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty }.map { String($0.prefix(30)) })).sorted().prefix(10).map { $0 }
     }
 
-    static func parseTags(_ s: String) -> [String] { cleanTags(s.split(whereSeparator: { $0 == "," || $0 == String(localized: "،") || $0 == " " }).map(String.init)) }
+    static func parseTags(_ s: String) -> [String] { cleanTags(s.split(whereSeparator: { $0 == "," || $0 == "،" || $0 == " " }).map(String.init)) }
 
     /// «إنشاء GIF»: up to 6 s of a video → looping animated GIF, 10 fps, ≤ 360 px (ImageIO, no libraries).
     static func fromVideo(_ url: URL, start: Double, length: Double) async throws -> Data {

@@ -123,12 +123,12 @@ extension ChatMessage {
         guard let a = attachment else { return text }
         let label: String
         switch a.kind {
-        case .image: label = "📷 صورة"
-        case .video: label = "🎥 فيديو"
-        case .file: label = "📄 " + (a.name ?? "ملف")
-        case .voice: label = "🎙️ رسالة صوتية"
-        case .location: label = "📍 موقع"
-        case .sticker: label = "ملصق"
+        case .image: label = String(localized: "📷 صورة")
+        case .video: label = String(localized: "🎥 فيديو")
+        case .file: label = "📄 " + (a.name ?? String(localized: "ملف"))
+        case .voice: label = String(localized: "🎙️ رسالة صوتية")
+        case .location: label = String(localized: "📍 موقع")
+        case .sticker: label = String(localized: "ملصق")
         case .gif: label = "GIF"
         }
         return text.isEmpty ? label : label + ": " + text

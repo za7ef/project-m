@@ -34,7 +34,7 @@ extension AppModel {
     }
 
     func postImageStatus(_ data: Data, caption: String) async -> String? {
-        guard case let (jpeg, _)? = try? MediaPrep.image(data, original: false) else { return "تعذّر تجهيز الصورة." }
+        guard case let (jpeg, _)? = try? MediaPrep.image(data, original: false) else { return String(localized: "تعذّر تجهيز الصورة.") }
         return await postStatus(kind: .image, text: caption, bg: nil, duration: nil, media: jpeg, ext: "jpg")
     }
 
@@ -184,8 +184,8 @@ extension AppModel {
 
     static func statusLabel(_ s: StatusItem) -> String {
         switch s.kind {
-        case .image: return "📷 " + (s.text.map { String($0.prefix(60)) } ?? "صورة")
-        case .video: return "🎥 " + (s.text.map { String($0.prefix(60)) } ?? "فيديو")
+        case .image: return "📷 " + (s.text.map { String($0.prefix(60)) } ?? String(localized: "صورة"))
+        case .video: return "🎥 " + (s.text.map { String($0.prefix(60)) } ?? String(localized: "فيديو"))
         default: return String((s.text ?? "").prefix(80))
         }
     }

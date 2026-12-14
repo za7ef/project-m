@@ -64,8 +64,8 @@ extension AppModel {
             return nil
         } catch let e as APIError {
             switch e.code {
-            case "too_soon": return "يمكن تغيير المعرّف مرة كل 14 يومًا."
-            case "username_taken": return "هذا المعرّف محجوز أو مستخدم."
+            case "too_soon": return String(localized: "يمكن تغيير المعرّف مرة كل 14 يومًا.")
+            case "username_taken": return String(localized: "هذا المعرّف محجوز أو مستخدم.")
             default: return e.localizedDescription
             }
         } catch {
