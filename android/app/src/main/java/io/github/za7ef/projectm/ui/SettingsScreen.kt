@@ -572,6 +572,6 @@ private fun SToggle(icon: PMIcon, title: String, initial: Boolean, onChange: (Bo
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(icon, PM.accent, Modifier.size(20.dp))
         Text(title, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
-        Switch(on, { on = it; onChange(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF30D158), checkedThumbColor = Color.White))
+        IOSSwitch(on) { on = it; onChange(it) }
     }
 }

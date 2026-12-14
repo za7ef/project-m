@@ -26,11 +26,15 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun IOSSwitch(on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val track by animateColorAsState(if (on) PM.accent else Color(0xFF39393D), label = "sw")
-    val x by animateDpAsState(if (on) 22.dp else 2.dp, spring(dampingRatio = 0.7f, stiffness = 600f), label = "swx")
-    // the switch is drawn left-to-right like iOS even in Arabic
-    Box(Modifier.size(51.dp, 31.dp).clip(RoundedCornerShape(50)).background(track)
-        .clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled) { onChange(!on) }) {
-        Box(Modifier.absoluteOffset(x = x, y = 2.dp).size(27.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
+    val x by animateDpAsState(if (on) 22.dp else 2.dp, spring(dampingRatio = 0.8f, stiffness = 500f), label = "swx")
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // iOS mirrors UISwitch in Arabic: OFF thumb at the start (right in RTL), ON at the end. requiredSize stops a long
+    // row title from squeezing the track (that clipped the ON thumb).
+    Box(Modifier.requiredSize(51.dp, 31.dp).clip(RoundedCornerShape(50)).background(track)
+        .clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); onChange(!on)
+        }) {
+        Box(Modifier.offset(x = x, y = 2.dp).requiredSize(27.dp).shadow(3.dp, CircleShape, clip = false).clip(CircleShape).background(Color.White))
     }
 }
 
