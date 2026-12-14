@@ -253,6 +253,8 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var camera: CameraSource? = null
+    /** 1.8: the camera failed after opening started (open/session) — the real reason */
+    var onCameraFailed: ((String) -> Unit)? = null
     private var unitId = 0L
     @Volatile private var bitrate = 1_200_000
     private var lastPLI = 0L
@@ -264,18 +266,41 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
     private var preview: Triple<Surface, Int, Int>? = null
     private val main = Handler(Looper.getMainLooper())
 
+    /** Last failure, for the user-facing error («المرمّز» = encoder, «الكاميرا» = camera). */
+    @Volatile var lastError: String? = null
+
+    /**
+     * 1.8: tries the configuration step by step instead of failing on the first refusal (budget Qualcomm/MediaTek
+     * encoders reject CBR, a fixed profile, or portrait sizes): full → no CBR → no profile → landscape-sized.
+     */
     private fun openEncoder(fps: Int, repeatUs: Long?): Pair<MediaCodec, Surface> {
+        var last: Exception? = null
+        for (attempt in 0..2) {
+            try { return openEncoderOnce(fps, repeatUs, cbr = attempt == 0, profile = attempt <= 1) }
+            catch (e: Exception) { last = e }
+        }
+        throw last ?: IllegalStateException("encoder")
+    }
+
+    private fun openEncoderOnce(fps: Int, repeatUs: Long?, cbr: Boolean, profile: Boolean): Pair<MediaCodec, Surface> {
         val f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4)
             repeatUs?.let { setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, it) }   // static screens still send frames
-            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+            if (profile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            if (cbr) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         }
         val c = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try { configureEncoder(c, f) } catch (e: Exception) { runCatching { c.release() }; throw e }
+        val s = c.createInputSurface()
+        c.start()
+        return c to s
+    }
+
+    private fun configureEncoder(c: MediaCodec, f: MediaFormat) {
         c.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
             override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
@@ -290,9 +315,6 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
         })
         c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val s = c.createInputSurface()
-        c.start()
-        return c to s
     }
 
     /** Starts after the user allowed screen capture (the call service must already run as a mediaProjection service). */
@@ -322,11 +344,21 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
     fun startCamera(front: Boolean, live: Boolean): Boolean {
         if (cameraOn) { if (live) goLive(); return true }
         if (sharing) stopSharing()
-        w = 720; h = 1280
+        lastError = null
+        // 1.8: size / fps / bitrate from what this phone's encoder and camera report, best first, falling back
+        val prof = DeviceProfile.get(ctx)
+        var opened: Pair<MediaCodec, Surface>? = null
+        var mode: DeviceProfile.VideoMode? = null
+        for (m in prof.callModes()) {
+            w = m.w; h = m.h; bitrate = m.bitrate
+            opened = runCatching { openEncoder(m.fps, null) }.onFailure { lastError = "المرمّز: ${it.javaClass.simpleName} ${it.message ?: ""}".trim() }.getOrNull()
+            if (opened != null) { mode = m; break }
+        }
+        if (opened == null || mode == null) { android.util.Log.w("PM.video", "encoder failed: $lastError · ${prof.summary()}"); return false }
         return try {
-            val (c, s) = openEncoder(CameraSource.FPS, null)
+            val (c, s) = opened
             codec = c; inputSurface = s
-            val cam = CameraSource(ctx, s, w, h) { main.post { stopCamera() } }
+            val cam = CameraSource(ctx, s, w, h, mode.fps) { why -> main.post { lastError = "الكاميرا: $why"; android.util.Log.w("PM.video", "camera failed: $why · ${prof.summary()}"); stopCamera(); onCameraFailed?.invoke(why) } }
             camera = cam
             preview?.let { (ps, pw, ph) -> cam.setPreview(ps, pw, ph) }
             cam.start(front)
@@ -335,7 +367,7 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
             onCamera?.invoke(true)
             if (live) goLive()
             true
-        } catch (e: Exception) { stopCamera(); false }
+        } catch (e: Exception) { lastError = "الكاميرا: ${e.javaClass.simpleName} ${e.message ?: ""}".trim(); stopCamera(); false }
     }
 
     /** The call connected: start sending the camera (or it was turned on mid-call). */

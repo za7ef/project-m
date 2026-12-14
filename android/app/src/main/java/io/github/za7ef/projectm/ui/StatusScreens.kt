@@ -177,7 +177,7 @@ fun UpdatesScreen(core: Core) {
             }
         }
         // iOS toolbar: eye.slash alone on the leading (right) side; pencil + camera.fill in one capsule on the trailing (left) side
-        SoftTopBar("", leading = { GlassCircleButton(PMIcon.eyeSlash, "خصوصية التحديثات", tint = PM.accent, size = 48.dp) { privacy = true } }) {
+        SoftTopBar("", leading = { GlassCircleButton(PMIcon.eyeSlash, "خصوصية التحديثات", tint = PM.accent) { privacy = true } }) {
             GlassCapsule(
                 Triple<PMIcon, String, () -> Unit>(PMIcon.pencil, "تحديث نصي") { writing = true },
                 Triple<PMIcon, String, () -> Unit>(PMIcon.cameraFill, "الكاميرا") {

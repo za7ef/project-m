@@ -57,7 +57,7 @@ fun ChatAvatar(core: Core, chat: String, size: Dp) {
 }
 
 @Composable
-private fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun FullScreen(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         PMTheme { Box(Modifier.fillMaxSize().background(PM.bg)) { content() } }
     }

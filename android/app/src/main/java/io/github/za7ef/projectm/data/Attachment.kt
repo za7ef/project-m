@@ -12,7 +12,7 @@ import io.github.za7ef.projectm.crypto.Prim
 import kotlinx.serialization.json.*
 import java.io.File
 
-enum class AttachmentKind { image, video, file, voice, location }
+enum class AttachmentKind { image, video, file, voice, location, sticker, gif }
 
 data class Attachment(
     val kind: AttachmentKind,

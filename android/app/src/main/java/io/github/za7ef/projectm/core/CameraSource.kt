@@ -20,9 +20,8 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executor
 
 class CameraSource(private val ctx: Context, private val encoderSurface: Surface,
-                   private val outW: Int, private val outH: Int, private val onFailed: () -> Unit) {
+                   private val outW: Int, private val outH: Int, private val FPS: Int, private val onFailed: (String) -> Unit) {
     companion object {
-        const val FPS = 24
         private const val VS = """
             attribute vec4 aPos;
             uniform mat4 uTex;
@@ -78,13 +77,14 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
 
     fun start(front: Boolean) = h.post {
         this.front = front
-        try { setupGl(); openCamera() } catch (e: Exception) { onFailed() }
+        try { setupGl() } catch (e: Exception) { onFailed("GL ${e.message ?: ""}"); return@post }
+        try { openCamera() } catch (e: Exception) { onFailed("open ${e.javaClass.simpleName} ${e.message ?: ""}") }
     }
 
     fun switch(front: Boolean) = h.post {
         if (this.front == front) return@post
         this.front = front
-        closeCamera(); runCatching { openCamera() }.onFailure { onFailed() }
+        closeCamera(); runCatching { openCamera() }.onFailure { onFailed("switch ${it.message ?: ""}") }
     }
 
     /** Local preview surface (null removes it). */
@@ -220,19 +220,26 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
     private fun openCamera() {
         val cm = ctx.getSystemService(CameraManager::class.java)
         val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
-        val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
-            ?: cm.cameraIdList.firstOrNull() ?: throw IllegalStateException("no camera")
+        val ids = cm.cameraIdList.toList()
+        if (ids.isEmpty()) throw IllegalStateException("no camera")
+        val ordered = ids.sortedBy { if (cm.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want) 0 else 1 }
+        val id = ordered[triedIds.coerceAtMost(ordered.size - 1)]
         val ch = cm.getCameraCharacteristics(id)
         sensor = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         // largest 16:9 output ≤ 1280×720 for the SurfaceTexture
         val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val sizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { it.width <= 1280 && it.height <= 1280 }
+        // 1.8: never ask for more than the encoder output needs (LEGACY/LIMITED budget sensors refuse big preview streams)
+        val cap = maxOf(outW, outH)
+        val sizes = map?.getOutputSizes(SurfaceTexture::class.java).orEmpty().filter { maxOf(it.width, it.height) <= cap && it.width >= 320 }
+            .ifEmpty { map?.getOutputSizes(SurfaceTexture::class.java).orEmpty().sortedBy { it.width * it.height }.take(1) }
         val size = sizes.filter { it.width * 9 == it.height * 16 }.maxByOrNull { it.width }
             ?: sizes.minWithOrNull(compareBy<android.util.Size>({ Math.abs(it.width.toFloat() / it.height - 16f / 9f) }, { -it.width }))
         srcW = maxOf(size?.width ?: 1280, size?.height ?: 720); srcH = minOf(size?.width ?: 1280, size?.height ?: 720)
         st?.setDefaultBufferSize(size?.width ?: 1280, size?.height ?: 720)
         val ranges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
         val fps: Range<Int>? = ranges.filter { it.upper in FPS..30 }.minWithOrNull(compareBy<Range<Int>>({ it.upper }, { -it.lower }))
+            ?: ranges.filter { it.upper <= 30 }.maxByOrNull { it.upper }
+        val legacy = ch.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) == CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY
         open = true
         cm.openCamera(id, exec, object : CameraDevice.StateCallback() {
             override fun onOpened(d: CameraDevice) {
@@ -245,21 +252,39 @@ class CameraSource(private val ctx: Context, private val encoderSurface: Surface
                             if (device !== d) { s.close(); return }
                             session = s
                             runCatching {
-                                val r = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                // LEGACY: PREVIEW template, no fps/stabilization keys (some HALs reject the request otherwise)
+                                val r = d.createCaptureRequest(if (legacy) CameraDevice.TEMPLATE_PREVIEW else CameraDevice.TEMPLATE_RECORD).apply {
                                     addTarget(surf)
-                                    fps?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
-                                    set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+                                    if (!legacy) {
+                                        fps?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                                        set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+                                    }
                                 }
-                                s.setRepeatingRequest(r.build(), null, h)
-                            }.onFailure { onFailed() }
+                                runCatching { s.setRepeatingRequest(r.build(), null, h) }.recoverCatching {
+                                    s.setRepeatingRequest(d.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(surf) }.build(), null, h)
+                                }.getOrThrow()
+                            }.onFailure { onFailed("request ${it.javaClass.simpleName} ${it.message ?: ""}") }
                         }
-                        override fun onConfigureFailed(s: CameraCaptureSession) { onFailed() }
+                        override fun onConfigureFailed(s: CameraCaptureSession) { retryOther(ids.size, "session ${size?.width}x${size?.height}") }
                     })
-                runCatching { d.createCaptureSession(cfg) }.onFailure { onFailed() }
+                runCatching { d.createCaptureSession(cfg) }.onFailure { onFailed("session ${it.message ?: ""}") }
             }
             override fun onDisconnected(d: CameraDevice) { d.close(); if (device === d) device = null }
-            override fun onError(d: CameraDevice, error: Int) { d.close(); if (device === d) { device = null; onFailed() } }
+            override fun onError(d: CameraDevice, error: Int) {
+                d.close()
+                if (device === d || device == null) { device = null; retryOther(ids.size, "open error $error (" + when (error) {
+                    ERROR_CAMERA_IN_USE -> "in use"; ERROR_MAX_CAMERAS_IN_USE -> "max in use"; ERROR_CAMERA_DISABLED -> "disabled by policy"
+                    ERROR_CAMERA_DEVICE -> "device"; ERROR_CAMERA_SERVICE -> "service"; else -> "?" } + ")") }
+            }
         })
+    }
+
+    /** 1.8: the preferred lens failed: try the next camera once before giving up with the real reason. */
+    private var triedIds = 0
+    private fun retryOther(count: Int, why: String) {
+        closeCamera()
+        if (triedIds + 1 < count) { triedIds++; runCatching { openCamera() }.onFailure { onFailed("$why; then ${it.message ?: ""}") } }
+        else onFailed(why)
     }
 
     private fun closeCamera() {

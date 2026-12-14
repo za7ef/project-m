@@ -128,7 +128,56 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, A
         }
         AttachmentKind.voice -> VoiceNote(core, peer, m, a, local, busy)
         AttachmentKind.location -> LocationCard(a)
+        AttachmentKind.sticker -> StickerTile(local) { if (local == null && !busy) core.download(m.id, peer) }
+        AttachmentKind.gif -> GifTile(a, local, busy) { if (local == null) core.download(m.id, peer) }
     }
+}
+
+/** 1.8: a sticker has no bubble (iOS 2.8): 160 dp, transparent PNG/WebP. */
+@Composable
+fun StickerTile(local: File?, size: androidx.compose.ui.unit.Dp = 160.dp, fetch: () -> Unit) {
+    val img: ImageBitmap? by produceState<ImageBitmap?>(null, local) {
+        value = local?.let { f -> withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(f.path)?.asImageBitmap() }.getOrNull() } }
+    }
+    LaunchedEffect(local) { if (local == null) fetch() }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        val i = img
+        if (i != null) Image(i, "ملصق", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        else CircularProgressIndicator(Modifier.size(24.dp), color = PM.secondary, strokeWidth = 2.dp)
+    }
+}
+
+/** 1.8: an animated GIF loops muted inside the bubble like a photo (AnimatedImageDrawable, API 28+). */
+@Composable
+fun GifTile(a: Attachment, local: File?, busy: Boolean, w: androidx.compose.ui.unit.Dp = 240.dp, onTap: () -> Unit = {}) {
+    val aspect = if ((a.width ?: 0) > 0 && (a.height ?: 0) > 0) (a.width!!.toFloat() / a.height!!).coerceIn(0.5f, 2f) else 1f
+    val thumb = remember(a.thumb) { a.thumb?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    Box(Modifier.width(w).height(w / aspect).clip(RoundedCornerShape(15.dp)).background(PM.surface2).clickable(onClick = onTap), contentAlignment = Alignment.Center) {
+        if (local != null) AnimatedGif(local, Modifier.fillMaxSize())
+        else {
+            thumb?.let { Image(it, null, Modifier.fillMaxSize().blur(6.dp), contentScale = ContentScale.Crop) }
+            if (busy) Box(Modifier.size(54.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.5.dp)
+            } else Text("GIF", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 8.dp))
+        }
+    }
+}
+
+@Composable
+fun AnimatedGif(file: File, modifier: Modifier = Modifier) {
+    androidx.compose.ui.viewinterop.AndroidView({ c ->
+        android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+    }, modifier, update = { v ->
+        if (v.tag != file.path) {
+            v.tag = file.path
+            runCatching {
+                val d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(file))
+                v.setImageDrawable(d)
+                (d as? android.graphics.drawable.AnimatedImageDrawable)?.apply { repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE; start() }
+            }
+        }
+    })
 }
 
 @Composable
@@ -267,7 +316,7 @@ fun saveToGallery(ctx: Context, f: File, mime: String, video: Boolean): Boolean 
 
 /** Full-screen viewer: pinch to zoom and double-tap for photos, the system video view for videos. */
 @Composable
-fun MediaViewer(file: File, video: Boolean, mime: String, onClose: () -> Unit) {
+fun MediaViewer(file: File, video: Boolean, mime: String, allowExport: Boolean = true, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -295,7 +344,7 @@ fun MediaViewer(file: File, video: Boolean, mime: String, onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 GlassCircleButton(PMIcon.close, "إغلاق", onClick = onClose)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (allowExport) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {   // 1.8: hidden in a restricted chat
                     GlassCircleButton(PMIcon.save, "حفظ في الصور") {
                         Toast.makeText(ctx, if (saveToGallery(ctx, file, mime, video)) "تم الحفظ في الصور" else "تعذّر الحفظ", Toast.LENGTH_SHORT).show()
                     }

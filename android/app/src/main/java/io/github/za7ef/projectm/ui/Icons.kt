@@ -25,7 +25,8 @@ import kotlin.math.sin
 
 enum class PMIcon { chats, contacts, calls, updates, settings, compose, chevronBack, chevronSmall, phone, plus, mic, send, lock,
     photo, camera, doc, location, pin, trash, lockOpen, chevronUp, play, pause, download, close, share, save, hourglass, original, check,
-    cameraFill, pencil, eyeSlash, chevronDown, wifiOff, megaphone, phonePlus, arrowOut, arrowIn, eye, video, videoSlash, flipCamera }
+    cameraFill, pencil, eyeSlash, chevronDown, wifiOff, megaphone, phonePlus, arrowOut, arrowIn, eye, video, videoSlash, flipCamera,
+    search, star, bell, palette, at, idCard, hand, key, info, drive, qr, faceId, sticker, block, personMinus, refresh, bubbles, keyFill, gif, game, clock }
 
 private fun svg(d: String): Path = PathParser().parsePathString(d).toPath()
 
@@ -284,5 +285,50 @@ private fun DrawScope.drawGlyph(icon: PMIcon, color: Color) {
             style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         PMIcon.check -> drawPath(Path().apply { moveTo(5f, 12.5f); lineTo(10f, 17.5f); lineTo(19f, 7f) }, color,
             style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // 1.7.4: SF-style outline icons for the iOS-copied lists
+        PMIcon.search -> { drawCircle(color, 6.2f, Offset(10.5f, 10.5f), style = line); drawLine(color, Offset(15f, 15f), Offset(20.5f, 20.5f), 2.4f, StrokeCap.Round) }
+        PMIcon.star -> drawPath(Path().apply {
+            for (i in 0 until 10) { val a = -PI / 2 + i * PI / 5; val r = if (i % 2 == 0) 9.6f else 4.2f
+                val x = 12f + r * cos(a).toFloat(); val y = 12.6f + r * sin(a).toFloat(); if (i == 0) moveTo(x, y) else lineTo(x, y) }; close() }, color, style = line)
+        PMIcon.bell -> { drawPath(svg("M12 3.5c-3.3 0-5.6 2.5-5.6 5.8v3.6L4.6 16.6h14.8l-1.8-3.7V9.3c0-3.3-2.3-5.8-5.6-5.8z"), color, style = line)
+            drawLine(color, Offset(10f, 19.6f), Offset(14f, 19.6f), 2.1f, StrokeCap.Round) }
+        PMIcon.palette -> { drawPath(svg("M12 3c-5 0-9 3.8-9 8.6 0 4.6 3.7 8.4 8.3 8.4 1.4 0 2-.9 1.6-2-.5-1.3.4-2.4 1.8-2.4H17c2.4 0 4-1.7 4-4.1C21 6.6 17 3 12 3z"), color, style = line)
+            listOf(Offset(7.6f, 11f), Offset(10f, 7.4f), Offset(14.4f, 7.4f), Offset(17f, 10.6f)).forEach { drawCircle(color, 1.4f, it) } }
+        PMIcon.at -> { drawCircle(color, 3.6f, Offset(12f, 12f), style = line)
+            drawPath(svg("M15.6 12v1.4c0 1.5 1 2.4 2.3 2.4 1.5 0 2.6-1.3 2.6-3.8 0-4.8-3.8-8.6-8.5-8.6S3.5 7.2 3.5 12s3.8 8.5 8.5 8.5c1.9 0 3.5-.5 4.8-1.4"), color, style = line) }
+        PMIcon.idCard -> { drawRoundRect(color, Offset(2.5f, 5f), Size(19f, 14f), androidx.compose.ui.geometry.CornerRadius(2.4f, 2.4f), style = line)
+            drawCircle(color, 2f, Offset(8f, 10.4f)); drawPath(svg("M4.8 16.2c.4-1.9 1.6-2.9 3.2-2.9s2.8 1 3.2 2.9z"), color)
+            drawLine(color, Offset(13.4f, 9.6f), Offset(18.6f, 9.6f), 1.8f, StrokeCap.Round); drawLine(color, Offset(13.4f, 13.4f), Offset(18.6f, 13.4f), 1.8f, StrokeCap.Round) }
+        PMIcon.hand -> drawPath(svg("M8 12.2V5.4a1.3 1.3 0 0 1 2.6 0v5.4V4.2a1.3 1.3 0 0 1 2.6 0v6.6V5a1.3 1.3 0 0 1 2.6 0v6.6V7.6a1.3 1.3 0 0 1 2.6 0v6.8c0 4-2.6 6.6-6.2 6.6-2.4 0-4-1-5.4-3.2l-2.6-4.2c-.5-.8-.2-1.7.6-2 .6-.2 1.2 0 1.6.6z"), color)
+        PMIcon.key, PMIcon.keyFill -> { drawCircle(color, 3.8f, Offset(7.4f, 12f), style = if (icon == PMIcon.keyFill) androidx.compose.ui.graphics.drawscope.Fill else line)
+            drawLine(color, Offset(11.2f, 12f), Offset(21f, 12f), 2.2f, StrokeCap.Round); drawLine(color, Offset(18f, 12f), Offset(18f, 15.2f), 2.2f, StrokeCap.Round)
+            drawLine(color, Offset(15.2f, 12f), Offset(15.2f, 14.4f), 2.2f, StrokeCap.Round) }
+        PMIcon.info -> { drawCircle(color, 9.2f, Offset(12f, 12f), style = line); drawCircle(color, 1.3f, Offset(12f, 7.8f))
+            drawLine(color, Offset(12f, 11f), Offset(12f, 16.6f), 2.2f, StrokeCap.Round) }
+        PMIcon.drive -> { drawRoundRect(color, Offset(4f, 11.5f), Size(17.5f, 7.5f), androidx.compose.ui.geometry.CornerRadius(2.2f, 2.2f), style = line)
+            drawPath(svg("M6 11.5l2.2-5h9.2l2.2 5"), color, style = line); drawCircle(color, 1.2f, Offset(17.6f, 15.2f))
+            drawPath(svg("M2.2 19.2c-.4-2 .9-3.6 2.6-3.6.6-1.2 2.6-1.3 3.3 0 1.4 0 2.3 1.4 1.9 3.6z"), color) }
+        PMIcon.qr -> { listOf(Offset(3f, 3f), Offset(14f, 3f), Offset(3f, 14f)).forEach { o ->
+                drawRect(color, o, Size(7f, 7f), style = Stroke(2f)); drawRect(color, Offset(o.x + 2.3f, o.y + 2.3f), Size(2.4f, 2.4f)) }
+            drawRect(color, Offset(14f, 14f), Size(3f, 3f)); drawRect(color, Offset(18f, 18f), Size(3f, 3f)); drawRect(color, Offset(18f, 14f), Size(3f, 2f)); drawRect(color, Offset(14f, 18.5f), Size(2.5f, 2.5f)) }
+        PMIcon.faceId -> { listOf(0f, 1f).forEach { _ -> }
+            drawPath(svg("M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8.5 9v1.5M15.5 9v1.5M12 9v4h-1M9 16c1.7 1.3 4.3 1.3 6 0"), color, style = line) }
+        PMIcon.sticker -> drawPath(svg("M12 3a9 9 0 1 0 0 18h.6L21 12.6V12a9 9 0 0 0-9-9zM21 12.6c-4.5-.4-8 3.1-8.4 8.4M8.6 10v.1M15.4 10v.1"), color, style = line)
+        PMIcon.block -> { drawCircle(color, 8.8f, Offset(12f, 12f), style = line); drawLine(color, Offset(5.8f, 5.8f), Offset(18.2f, 18.2f), 2.1f, StrokeCap.Round) }
+        PMIcon.personMinus -> { drawCircle(color, 3.6f, Offset(10f, 8f), style = line); drawPath(svg("M3.5 20c.6-3.6 3.2-5.6 6.5-5.6s5.9 2 6.5 5.6"), color, style = line)
+            drawLine(color, Offset(16.5f, 9f), Offset(21.5f, 9f), 2.1f, StrokeCap.Round) }
+        PMIcon.refresh -> { drawArc(color, 20f, 140f, false, Offset(4f, 4f), Size(16f, 16f), style = line); drawArc(color, 200f, 140f, false, Offset(4f, 4f), Size(16f, 16f), style = line)
+            drawPath(Path().apply { moveTo(19.6f, 4.6f); lineTo(20.4f, 9.6f); lineTo(15.6f, 8.6f); close() }, color)
+            drawPath(Path().apply { moveTo(4.4f, 19.4f); lineTo(3.6f, 14.4f); lineTo(8.4f, 15.4f); close() }, color) }
+        PMIcon.bubbles -> { drawPath(svg("M3 5.5A2.5 2.5 0 0 1 5.5 3h8A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.5 3v-3A2.5 2.5 0 0 1 3 10.5z"), color, style = line)
+            drawPath(svg("M18 8h.5A2.5 2.5 0 0 1 21 10.5v5a2.5 2.5 0 0 1-2.5 2.5v3L15 18h-4a2.5 2.5 0 0 1-2.5-2.5V15"), color, style = line) }
+        PMIcon.gif -> { drawRoundRect(color, Offset(2.5f, 5f), Size(19f, 14f), androidx.compose.ui.geometry.CornerRadius(3f, 3f), style = line)
+            drawPath(svg("M10 9.4H8.2A1.7 1.7 0 0 0 6.5 11.1v1.8a1.7 1.7 0 0 0 1.7 1.7H10v-2.4H8.8M12.6 9.4v5.2M15.4 14.6V9.4h3M15.4 12h2.4"), color, style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+        // game controller: rounded body with grips, d-pad on the leading side, two buttons on the trailing side
+        PMIcon.game -> { drawPath(svg("M7.2 7h9.6c2.6 0 4.2 2 4.7 5.2l.6 3.9c.3 2-1.9 3.2-3.3 1.8L16.6 16H7.4l-2.2 1.9c-1.4 1.4-3.6.2-3.3-1.8l.6-3.9C3 9 4.6 7 7.2 7z"), color, style = line)
+            drawLine(color, Offset(7.5f, 9.8f), Offset(7.5f, 13.4f), 1.8f, StrokeCap.Round); drawLine(color, Offset(5.7f, 11.6f), Offset(9.3f, 11.6f), 1.8f, StrokeCap.Round)
+            drawCircle(color, 1.05f, Offset(15.6f, 10.6f)); drawCircle(color, 1.05f, Offset(17.6f, 12.6f)) }
+        PMIcon.clock -> { drawCircle(color, 8.8f, Offset(12f, 12f), style = line)
+            drawPath(svg("M12 7v5.2l3.4 2"), color, style = line) }
     }
 }

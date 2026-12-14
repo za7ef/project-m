@@ -5,7 +5,7 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 |---|---|
 | Account, profile, @handle (2.2–2.3) | ✅ 1.0 |
 | Contacts, requests, block | ✅ 1.0 |
-| 1:1 E2E (PM1), safety number | ✅ 1.0 (QR: ⏳ 2.8 pass) |
+| 1:1 E2E (PM1), safety number + QR | ✅ 1.7.4 |
 | Encrypted backup iPhone↔Android | ✅ 1.0 |
 | Attachments, voice notes, location (2.1) | ✅ 1.2 |
 | Edit 30 s / delete for everyone 48 h | ✅ 1.0 |
@@ -13,24 +13,24 @@ Checked against project-m-2.8/ios before each Android zip. Features only; Androi
 | Statuses «التحديثات» (2.5) | ✅ 1.4 (CI pending) |
 | Voice calls (2.0) | ✅ 1.5 (CI pending) |
 | Screen share (2.6) | ✅ 1.5 send + view (CI pending) |
-| Games in «+»: XO, Connect 4, chess (2.7) | ⏳ A6 |
+| Games in «+»: XO, Connect 4, chess (2.7) | ✅ 1.7.4 |
 | In-app camera + editor (text, filters, drawing, emoji, crop) | ⏳ A6 |
 | Map location sheet | ⚠️ drawn card + geo: (no map SDK) |
-| Typing indicator (3-dot bubble) | ⏳ 2.8 pass |
+| Typing indicator (3-dot bubble) | ✅ 1.7.4 |
 | Settings: المظهر / الخصوصية / المحادثات | ⏳ 2.8 pass (partial) |
-| Per-chat wallpaper / chat theme | ⏳ 2.8 pass |
-| Contact info page (status, @handle, voice/video/search) | ⏳ 2.8 pass |
+| Per-chat wallpaper / chat theme | ✅ 1.7.4 |
+| Contact info page (status, @handle, voice/video/search) | ✅ 1.7.4 |
 | Media / links / docs browser | ⏳ 2.8 pass |
-| Starred messages | ⏳ 2.8 pass |
-| Mute chat | ⏳ 2.8 pass |
+| Starred messages | ✅ 1.7.4 |
+| Mute chat | ✅ 1.7.4 |
 | Save to photos | ⏳ 2.8 pass |
-| Disappearing messages | ⏳ 2.8 pass |
-| Chat lock + hidden chats | ⏳ 2.8 pass |
-| Restricted chat | ⏳ 2.8 pass |
+| Disappearing messages | ✅ 1.7.4 |
+| Chat lock + hidden chats | ✅ 1.7.4 |
+| Restricted chat | ✅ 1.7.4 |
 | Clear / block / delete chat | ⏳ 2.8 pass (delete ✅) |
-| Presence (متصل الآن / last seen) | ⏳ 2.8 pass |
-| Stickers + GIF | ⏳ 2.8 pass |
-| Video calls | ⏳ 2.8 pass |
+| Presence (متصل الآن / last seen) | ✅ 1.7.4 |
+| Stickers + GIF | ✅ 1.7.4 |
+| Video calls | ✅ 1.7.4 |
 | Send sounds / fly-in animation | ✅ 1.2 (ghost-morph: ⏳) |
 | Liquid-glass «+» menu, all menus/dialogs/sheets | ✅ 1.6 |
 | Screen layouts = iOS 2.8 SwiftUI (Updates, Chats, Contacts, Calls, Settings, chat header, status viewer, call screen, tab bar) | ✅ 1.6 |

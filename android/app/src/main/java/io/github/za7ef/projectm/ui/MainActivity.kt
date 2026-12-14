@@ -15,7 +15,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.App
 import io.github.za7ef.projectm.core.MessagingService
 
+object AppLockState {
+    val locked = mutableStateOf(true)
+    var leftAt = 0L
+}
+
 class MainActivity : ComponentActivity() {
+    override fun onStop() { super.onStop(); AppLockState.leftAt = System.currentTimeMillis() }
+    override fun onStart() {
+        super.onStart()
+        if (AppLockState.leftAt != 0L && System.currentTimeMillis() - AppLockState.leftAt > 60_000) AppLockState.locked.value = true
+    }
+
     /** chat to open, from a notification tap */
     private val pendingChat = mutableStateOf<String?>(null)
 
@@ -56,6 +67,9 @@ class MainActivity : ComponentActivity() {
                 if (signedIn) androidx.compose.foundation.layout.Box {
                     MainScreen(core, pendingChat)
                     CallOverlay(core)
+                    // 1.8: app lock; locks again after 60 s in the background (iOS: on every return)
+                    val locked by AppLockState.locked
+                    if (locked && core.appLock() && core.calls.state.value == null) LockScreen { AppLockState.locked.value = false }
                 } else AuthScreen(core)
             }
         }

@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -59,7 +60,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** What the «+» menu can open. */
-enum class AttachAction { photos, camera, file, location }
+enum class AttachAction { photos, camera, file, location, games }
 
 private val ATTACH_ITEMS = listOf(
     Triple("الصور والفيديو", PMIcon.photo, AttachAction.photos),
@@ -78,7 +79,13 @@ fun Composer(
     recorder: VoiceRecorder,
     onAttach: (AttachAction) -> Unit, onSend: () -> Unit, onVoice: (ByteArray, io.github.za7ef.projectm.data.Attachment) -> Unit,
     sendOnEnter: Boolean = false,
+    gamesAllowed: Boolean = true,
+    stickersOpen: Boolean = false,
+    onStickers: () -> Unit = {},
 ) {
+    val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun hideKeyboard() { kb?.hide(); focusMgr.clearFocus(force = true) }
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -113,16 +120,18 @@ fun Composer(
     DisposableEffect(Unit) { onDispose { if (recorder.recording.value) recorder.stop(true); recorder.release() } }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+        Row(Modifier.fillMaxWidth().then(if (stickersOpen) Modifier else Modifier.navigationBarsPadding()).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom) {
             // «+» and its menu (the menu itself stays Arabic RTL)
             Box(Modifier.alpha(if (recording) 0.4f else 1f)) {
                 GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, "إرفاق", tint = PM.outBubble, size = 48.dp) {
+                    hideKeyboard()   // 1.8: like iOS, the keyboard goes down when the «+» menu opens
                     if (!preparing && !recording) menu = true
                 }
                 // iOS 2.7 «+» menu: same items and order; the quality toggle sits under a break
                 GlassMenu(menu, { menu = false }, alignLeft = true, items =
                     ATTACH_ITEMS.map { (t, icon, a) -> GlassMenuItem(t, icon) { onAttach(a) } } +
+                    (if (gamesAllowed) listOf(GlassMenuItem("ألعاب", PMIcon.game) { onAttach(AttachAction.games) }) else emptyList()) +
                     GlassMenuItem("الجودة الأصلية", PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
             }
             // the field stays in place (and keeps focus) while recording; the strip is laid over it
@@ -137,11 +146,19 @@ fun Composer(
                         }, maxLines = 6, enabled = !recording,
                         textStyle = TextStyle(fontSize = 17.sp, color = Color.White, textDirection = TextDirection.Content),
                         cursorBrush = SolidColor(PM.outBubble),
-                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)
+                            .onFocusChanged { if (it.isFocused && stickersOpen) onStickers() },
                         decorationBox = { inner ->
                             Box { if (text.isEmpty()) Text("رسالة مشفّرة", color = PM.secondary, fontSize = 17.sp); inner() }
                         },
                     )
+                }
+                // 1.8 (iOS 2.8.3): smiley toggles the sticker panel in the keyboard's place; keyboard icon while it is open
+                if (!recording && !editing) Box(Modifier.align(Alignment.BottomStart).padding(start = 6.dp).size(36.dp, 48.dp)
+                    .clickable { if (!stickersOpen) hideKeyboard(); onStickers() }.semantics { contentDescription = "الملصقات وGIF" },
+                    contentAlignment = Alignment.Center) {
+                    if (stickersOpen) KeyboardGlyph(PM.secondary, Modifier.size(22.dp)) else Glyph(PMIcon.sticker, PM.secondary, Modifier.size(22.dp))
                 }
                 if (recording) RecordingStrip(recorder, cancelling, { (-dragX / trashPx).coerceIn(0f, 1f) }, locked, trashing,
                     onTrash = { if (!trashing) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); trashing = true } },
@@ -171,6 +188,7 @@ fun Composer(
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 pressed = true
+                                hideKeyboard()   // 1.8: the keyboard goes down when recording starts
                                 try {
                                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO); return@awaitEachGesture
@@ -323,5 +341,18 @@ fun Waveform(levels: List<Float>, color: Color, modifier: Modifier = Modifier, a
             val played = progress >= 0f && (i + 0.5f) / bars.size <= progress
             drawRoundRect(if (played) playedColor else color, Offset(x, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2, w / 2))
         }
+    }
+}
+
+/** A small keyboard outline (shown on the sticker button while the panel is open). */
+@Composable
+private fun KeyboardGlyph(color: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val s = size.width / 24f
+        drawRoundRect(color, androidx.compose.ui.geometry.Offset(2f * s, 5.5f * s), androidx.compose.ui.geometry.Size(20f * s, 13f * s),
+            androidx.compose.ui.geometry.CornerRadius(2.5f * s), style = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * s))
+        for (r in 0..1) for (c in 0..4) drawCircle(color, 0.95f * s, androidx.compose.ui.geometry.Offset((5.6f + c * 3.2f) * s, (9f + r * 3f) * s))
+        drawLine(color, androidx.compose.ui.geometry.Offset(8f * s, 15.2f * s), androidx.compose.ui.geometry.Offset(16f * s, 15.2f * s), 1.8f * s,
+            androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
