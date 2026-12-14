@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.8.7"
-    CURRENT_PROJECT_VERSION: "18"
+    MARKETING_VERSION: "2.9"
+    CURRENT_PROJECT_VERSION: "19"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"
@@ -72,6 +72,24 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.tests
         GENERATE_INFOPLIST_FILE: "YES"
+  # 2.9: owner-only admin app (separate bundle, not listed in Wasm)
+  ProjectMAdmin:
+    type: application
+    platform: iOS
+    sources: [Admin]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.admin
+        PRODUCT_NAME: ProjectMAdmin
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: "PM Admin"
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "يُستخدم Face ID لفتح لوحة الإدارة ولتوقيع كل أمر إدارة بمفتاح هذا الجوال."
+        TARGETED_DEVICE_FAMILY: "1"
 schemes:
   ProjectM:
     build:
@@ -80,3 +98,7 @@ schemes:
         ProjectMTests: [test]
     test:
       targets: [ProjectMTests]
+  ProjectMAdmin:
+    build:
+      targets:
+        ProjectMAdmin: all

@@ -57,6 +57,7 @@ extension AppModel {
             profileImageCache.drop(old)
             LocalStore.saveProfiles(profiles)
             persist()
+            mustRename = false   // 2.9: a developer-required change is done
             // profile and backup are sealed with the handle: upload fresh copies, then tell contacts to re-fetch
             if s.profileKey != nil, myProfile != Profile() { _ = await saveProfile(myProfile) }
             await uploadBackupNow()

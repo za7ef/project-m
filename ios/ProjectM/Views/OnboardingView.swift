@@ -11,6 +11,7 @@ struct OnboardingView: View {
     @State private var username = ""      // private login name
     @State private var handle = ""        // public @handle (sign-up step 2)
     @State private var nickname = ""
+    @State private var invite = ""        // 2.9: only when the server asks for an invite code
     @State private var step = 1
     @State private var handleFree: Bool?
     @State private var checkTask: Task<Void, Never>?
@@ -101,6 +102,9 @@ struct OnboardingView: View {
                                 Text("يظهر لجهات اتصالك فقط. الصورة والحالة من الإعدادات بعد إنشاء الحساب.")
                                     .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                             }
+                            if model.inviteNeeded || !invite.isEmpty {
+                                field("رمز الدعوة", text: $invite, placeholder: "XXXXXXXX")
+                            }
                             Button("رجوع") { step = 1; model.lastError = nil }.font(Theme.plex("Regular", 14))
                         }
                     } else {
@@ -158,7 +162,7 @@ struct OnboardingView: View {
                         busy = true
                         Task {
                             if mode == .signUp && step == 1 { model.lastError = nil; step = 2 }
-                            else if mode == .signUp { await model.signUp(login: username, username: handle, password: password, nickname: nickname) }
+                            else if mode == .signUp { await model.signUp(login: username, username: handle, password: password, nickname: nickname, invite: invite) }
                             else { await model.login(login: username, password: password, restoreFile: restoreFile) }
                             busy = false
                         }

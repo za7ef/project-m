@@ -1,0 +1,170 @@
+// Copyright © 2026 za7ef
+// 2.9: «الإبلاغ عن مشكلة», reporting a user, and official notices (announcements and replies from the developer).
+import CryptoKit
+import Foundation
+import UIKit
+
+struct OfficialNotice: Codable, Identifiable, Equatable {
+    let id: Int
+    let kind: String          // "announce" | "reply"
+    let text: String
+    let reportId: String?
+    let date: Date
+}
+
+/// A report this device sent, with the one-time key that opens the developer's replies to it.
+struct SentReport: Codable, Identifiable, Equatable {
+    let id: String
+    let kind: String
+    let text: String
+    let target: String?
+    let date: Date
+    let replyKey: Data        // Curve25519 private key, raw (stays on this device)
+}
+
+/// Exactly what a report contains, shown to the user field by field before sending.
+struct ReportDraft {
+    var kind: String
+    var text: String
+    var target: String?
+    var fields: [(String, String)]
+    var log: [String]
+    var crashes: [String]
+    var screenshots: [Data]
+    var category: String?
+    let replyKey = Curve25519.KeyAgreement.PrivateKey()
+}
+
+extension LocalStore {
+    static var noticesURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("notices.json") }
+    static var reportsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("reports.json") }
+}
+
+extension AppModel {
+    static let lastNoticeKey = "pm.lastNoticeId"
+
+    var unreadNotices: Int { notices.filter { $0.id > noticesSeen }.count }
+    func markNoticesSeen() {
+        noticesSeen = notices.map(\.id).max() ?? noticesSeen
+        UserDefaults.standard.set(noticesSeen, forKey: "pm.noticesSeen")
+    }
+
+    func makeReportDraft(kind: String, text: String, target: String? = nil, includeLog: Bool, screenshots: [Data], category: String? = nil) -> ReportDraft {
+        let b = Bundle.main
+        let version = (b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") + " (Build " + (b.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?") + ")"
+        var f: [(String, String)] = [
+            ("المُبلِّغ", "@" + (secrets?.username ?? "")),
+            ("الجهاز", DeviceInfo.model),
+            ("النظام", DeviceInfo.system),
+            ("نسخة التطبيق", version),
+            ("الاتصال", connected ? (onCellular ? "بيانات الجوال" : "Wi-Fi") : "غير متصل"),
+            ("اللغة والمنطقة", Locale.current.identifier + " · " + TimeZone.current.identifier),
+        ]
+        if let target { f.insert(("الحساب المُبلَّغ عنه", "@" + target), at: 1) }
+        if let category { f.insert(("نوع البلاغ", category), at: 0) }
+        return ReportDraft(kind: kind, text: text, target: target, fields: f,
+                           log: includeLog ? DiagLog.recent() : [], crashes: includeLog ? CrashCollector.recent() : [], screenshots: screenshots, category: category)
+    }
+
+    /// Seals the report on this device to the developer's public key; the server stores ciphertext only.
+    func sendReport(_ d: ReportDraft) async -> String? {
+        guard let api else { return "غير متصل." }
+        do {
+            let info = try JSONSerialization.jsonObject(with: await api.request("GET", "v1/admin/info", auth: false)) as? [String: Any]
+            guard let pubB64 = info?["boxPub"] as? String, let pubRaw = Data(base64Encoded: pubB64),
+                  let pub = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: pubRaw)
+            else { return "استقبال البلاغات غير مفعّل على الخادم بعد." }
+            var body: [String: Any] = [
+                "v": 1, "kind": d.kind, "text": d.text, "uid": secrets?.uid ?? "",
+                "fields": d.fields.map { ["k": $0.0, "v": $0.1] },
+                "device": DeviceInfo.model, "system": DeviceInfo.system,
+                "log": d.log, "crashes": d.crashes, "sentAt": Date().timeIntervalSince1970,
+                "replyPub": d.replyKey.publicKey.rawRepresentation.base64EncodedString(),
+            ]
+            if let t = d.target { body["target"] = t }
+            if let c = d.category { body["category"] = c }
+            if let s = d.screenshots.first { body["screenshot"] = s.base64EncodedString() }
+            if !d.screenshots.isEmpty { body["screenshots"] = d.screenshots.map { $0.base64EncodedString() } }
+            let plain = try JSONSerialization.data(withJSONObject: body)
+            let sealed = try ReportSeal.seal(plain, to: pub, info: ReportSeal.reportInfo)
+            var req: [String: Any] = ["kind": d.kind, "sealed": sealed.base64EncodedString()]
+            if let t = d.target { req["target"] = t }
+            let r = try JSONSerialization.jsonObject(with: await api.request("POST", "v1/reports", body: req)) as? [String: Any]
+            guard let id = r?["id"] as? String else { return "تعذّر الإرسال." }
+            sentReports.insert(SentReport(id: id, kind: d.kind, text: d.text, target: d.target, date: Date(), replyKey: d.replyKey.rawRepresentation), at: 0)
+            LocalStore.saveJSON(sentReports, LocalStore.reportsURL)
+            return nil
+        } catch let e as APIError where e.code == "rate_limited" {
+            return "أرسلت بلاغات كثيرة خلال ساعة. حاول لاحقًا."
+        } catch {
+            DiagLog.add("report send failed: \(error.localizedDescription)")
+            return error.localizedDescription
+        }
+    }
+
+    func fetchNotices() async {
+        guard let api else { return }
+        let since = UserDefaults.standard.integer(forKey: Self.lastNoticeKey)
+        guard let j = try? JSONSerialization.jsonObject(with: await api.request("GET", "v1/notices?since=\(since)")) as? [String: Any],
+              let list = j["notices"] as? [[String: Any]] else { return }
+        for n in list { addNotice(n) }
+    }
+
+    func addNotice(_ n: [String: Any]) {
+        guard let id = n["id"] as? Int, let kind = n["kind"] as? String, !notices.contains(where: { $0.id == id }) else { return }
+        let date = Date(timeIntervalSince1970: Double(n["ts"] as? Int ?? 0) / 1000)
+        var text = n["text"] as? String
+        let reportId = n["reportId"] as? String
+        if kind == "reply", let sealed = (n["sealed"] as? String).flatMap({ Data(base64Encoded: $0) }),
+           let rep = sentReports.first(where: { $0.id == reportId }),
+           let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: rep.replyKey),
+           let plain = try? ReportSeal.open(sealed, with: key, info: ReportSeal.replyInfo) {
+            text = String(decoding: plain, as: UTF8.self)
+        }
+        guard let text else { return }   // a reply for a report sent from another install cannot be opened here
+        notices.append(OfficialNotice(id: id, kind: kind, text: text, reportId: reportId, date: date))
+        notices.sort { $0.id < $1.id }
+        LocalStore.saveJSON(notices, LocalStore.noticesURL)
+        UserDefaults.standard.set(max(id, UserDefaults.standard.integer(forKey: Self.lastNoticeKey)), forKey: Self.lastNoticeKey)
+    }
+
+    /// The developer can require a new @handle (e.g. an offensive one); the app asks until it is changed.
+    func checkAccountFlags() async {
+        guard let api, let j = try? JSONSerialization.jsonObject(with: await api.request("GET", "v1/account")) as? [String: Any] else { return }
+        mustRename = j["mustRename"] as? Bool ?? false
+        setRestrictions(j["restrictions"] as? [String: Any])
+    }
+
+    func setRestrictions(_ r: [String: Any]?) {
+        let flags = r?["flags"] as? [String] ?? []
+        let until = (r?["until"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        let text = flags.isEmpty ? nil : "قيّد المطوّر بعض ميزات حسابك" + (until.map { " حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + ":\n" +
+            flags.map { "• " + Self.restrictionNames[$0, default: $0] }.joined(separator: "\n")
+        if text != restrictionsNote { restrictionsNote = text; restrictionsAlert = text != nil }
+    }
+
+    /// Asks the server why the socket was closed (reason, end time) after a 4003.
+    func refreshBlocked() async {
+        guard let api else { return }
+        do { _ = try await api.request("GET", "v1/account"); accountBlocked = nil }
+        catch let e as APIError { accountBlocked = Self.blockedMessage(e.code, until: e.until, reason: e.info["reason"] as? String) ?? accountBlocked }
+        catch {}
+    }
+
+    nonisolated static let restrictionNames = ["dm_strangers": "مراسلة من ليسوا في جهات اتصالك", "add_contacts": "إضافة جهات اتصال جديدة",
+                                   "create_groups": "إنشاء مجموعات", "post_status": "نشر التحديثات", "calls": "المكالمات", "media": "إرسال الصور والوسائط والملفات"]
+
+    nonisolated static func restrictionMessage(_ action: String, until: Date?) -> String {
+        "هذه الميزة مقيّدة لحسابك: " + restrictionNames[action, default: action] + (until.map { "، حتى \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "") + "."
+    }
+
+    nonisolated static func blockedMessage(_ code: String, until: Date?, reason: String? = nil) -> String? {
+        let why = reason.map { "\nالسبب: \($0)" } ?? ""
+        let left = until.map { "\nينتهي \($0.formatted(.relative(presentation: .named))) (\($0.formatted(date: .abbreviated, time: .shortened)))." } ?? ""
+        switch code {
+        case "suspended": return "حسابك موقوف مؤقتًا." + left + why
+        case "banned": return until == nil ? "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام." + why : "تم حظر هذا الحساب مؤقتًا." + left + why
+        default: return nil
+        }
+    }
+}

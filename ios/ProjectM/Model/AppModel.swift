@@ -23,6 +23,15 @@ final class AppModel {
     var contactsKnown = LocalStore.loadContacts() != nil
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     var backupStatus: String?
+    // 2.9: official notices, sent reports, and account state set by the developer
+    var notices: [OfficialNotice] = LocalStore.loadJSON([OfficialNotice].self, LocalStore.noticesURL) ?? []
+    var sentReports: [SentReport] = LocalStore.loadJSON([SentReport].self, LocalStore.reportsURL) ?? []
+    var noticesSeen = UserDefaults.standard.integer(forKey: "pm.noticesSeen")
+    var mustRename = false
+    var restrictionsNote: String?
+    var restrictionsAlert = false
+    var inviteNeeded = false
+    var accountBlocked: String?
 
     var api: APIClient?
     private var socket: URLSessionWebSocketTask?
@@ -176,7 +185,7 @@ final class AppModel {
         return client
     }
 
-    func signUp(login: String, username: String, password: String, nickname: String = "") async {
+    func signUp(login: String, username: String, password: String, nickname: String = "", invite: String = "") async {
         lastError = nil
         guard let client = await reachableClient() else { return }
         do {
@@ -190,13 +199,16 @@ final class AppModel {
             s.loginName = loginName
             s.signedPreKeys[1] = PM1.newPrivateKey()
             let pks = try makePreKeys(&s, count: Self.preKeyBatch)
-            let d = try await client.request("POST", "v1/register", body: [
+            var regBody: [String: Any] = [
                 "username": user, "login": loginName, "registrationId": 0,
                 "identityKey": try identity.blob().base64EncodedString(),
                 "signedPreKey": try spkJSON(s), "preKeys": pks,
                 "auth": ["key": keys.auth.base64EncodedString(), "salt": salt.base64EncodedString(), "iterations": PM1Vault.iterations],
                 "keyBlob": try PM1Vault.sealIdentity(identity, key: keys.vault, username: user).base64EncodedString(),
-            ], auth: false)
+            ]
+            let code = invite.trimmingCharacters(in: .whitespaces).uppercased()
+            if !code.isEmpty { regBody["invite"] = code }
+            let d = try await client.request("POST", "v1/register", body: regBody, auth: false)
             let rj = try JSONSerialization.jsonObject(with: d) as? [String: Any]
             guard let token = rj?["token"] as? String else { throw APIError(code: "bad_response", status: 0) }
             s.token = token
@@ -212,6 +224,9 @@ final class AppModel {
             lastError = "اسم الدخول مستخدم. اختر اسم دخول آخر."
         } catch let e as APIError where e.code == "username_taken" {
             lastError = "هذا المعرّف محجوز أو مستخدم. اختر معرّفًا آخر."
+        } catch let e as APIError where e.code == "invite_required" || e.code == "bad_invite" {
+            inviteNeeded = true
+            lastError = e.localizedDescription
         } catch {
             lastError = error.localizedDescription
         }
@@ -317,6 +332,16 @@ final class AppModel {
         lists = [:]
         statuses = []
         stickerLib = StickerLibrary()
+        notices = []
+        sentReports = []
+        mustRename = false
+        restrictionsNote = nil
+        accountBlocked = nil
+        for u in [LocalStore.noticesURL, LocalStore.reportsURL] { try? FileManager.default.removeItem(at: u) }
+        for k in [Self.lastNoticeKey, "pm.noticesSeen"] { UserDefaults.standard.removeObject(forKey: k) }
+        noticesSeen = 0
+        DiagLog.wipe()
+        CrashCollector.wipe()
         presence = [:]
         typing = [:]
         contactsLoaded = false
@@ -580,6 +605,7 @@ final class AppModel {
                 switch result {
                 case .success(.string(let text)):
                     self.connected = true
+                    self.accountBlocked = nil
                     self.reconnectDelay = 1
                     await self.handleFrame(text)
                     self.receive(ws)
@@ -594,6 +620,15 @@ final class AppModel {
                         self.signedInElsewhere = true
                         return
                     }
+                    // 2.9: suspended or banned by the developer: stop retrying until the app is opened again
+                    if ws.closeCode.rawValue == 4003 || (ws.response as? HTTPURLResponse)?.statusCode == 403 {
+                        self.stopped = true
+                        let reason = ws.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? "suspended"
+                        self.accountBlocked = AppModel.blockedMessage(reason == "banned" ? "banned" : "suspended", until: nil)
+                        await self.refreshBlocked()
+                        return
+                    }
+                    DiagLog.add("ws closed code=\(ws.closeCode.rawValue) status=\((ws.response as? HTTPURLResponse)?.statusCode ?? 0)")
                     guard !self.stopped else { return }
                     let delay = self.reconnectDelay
                     self.reconnectDelay = min(self.reconnectDelay * 2, 30)
@@ -648,6 +683,12 @@ final class AppModel {
             await flushQueued()
             purgeStatuses()
             await fetchPendingStatuses()
+            await fetchNotices()
+            await checkAccountFlags()
+        case "notice": addNotice(obj)
+        case "account":
+            if obj["event"] as? String == "must_rename" { mustRename = true }
+            if obj["event"] as? String == "restrictions" { setRestrictions(obj["restrictions"] as? [String: Any]) }
         case "sent": noteSent(obj)
         case "group": await handleGroupPush(obj)
         case "relay": handleRelay(obj)
@@ -707,6 +748,7 @@ final class AppModel {
             secrets = s
             apply(payload: plain, from: sender, date: ts)
         } catch {
+            if !(error is SessionRace) { DiagLog.add("decrypt failed from a contact: \(Swift.type(of: error))") }
             if error is SessionRace {
                 // both sides started a session; ours wins. Send a sync over it right away so the peer
                 // adopts our session instead of waiting (otherwise its messages are dropped silently).
