@@ -45,6 +45,7 @@ final class ActiveCall {
     let outgoing: Bool
     let secret: Data            // 32 random bytes, only ever sent inside the PM1 session
     var phase: CallPhase
+    var reportedConnecting = false   // 2.10.9: CallKit already told «connecting» (right after the invite)
     var connectedAt: Date?
     var muted = false
     var speaker = false

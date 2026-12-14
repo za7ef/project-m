@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.10.8"
-    CURRENT_PROJECT_VERSION: "31"
+    MARKETING_VERSION: "2.10.9"
+    CURRENT_PROJECT_VERSION: "32"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"

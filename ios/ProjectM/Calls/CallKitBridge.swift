@@ -24,7 +24,9 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
     func startOutgoing(_ uuid: UUID, peer: String, video: Bool = false) {
         let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: peer))
         action.isVideo = video
-        controller.request(CXTransaction(action: action)) { [weak self] e in if e != nil { self?.fallback("start") } }
+        controller.request(CXTransaction(action: action)) { [weak self] e in
+            if let e { pmCallLog.error("callKit start request failed: \(CallDiag.describe(e))"); self?.fallback("start") }
+        }
     }
 
     private func fallback(_ action: String) {
@@ -44,7 +46,7 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
     func requestEnd(_ uuid: UUID) { controller.request(CXTransaction(action: CXEndCallAction(call: uuid))) { [weak self] e in if e != nil { self?.fallback("end") } } }
     func requestMute(_ uuid: UUID, _ on: Bool) { controller.request(CXTransaction(action: CXSetMutedCallAction(call: uuid, muted: on))) { [weak self] e in if e != nil { self?.fallback("mute") } } }
 
-    func reportConnecting(_ uuid: UUID) { provider.reportOutgoingCall(with: uuid, startedConnectingAt: nil) }
+    func reportConnecting(_ uuid: UUID) { provider.reportOutgoingCall(with: uuid, startedConnectingAt: nil); pmCallLog.info("callKit: reported connecting") }
     func reportConnected(_ uuid: UUID) { provider.reportOutgoingCall(with: uuid, connectedAt: nil) }
     func reportEnded(_ uuid: UUID, _ reason: CXCallEndedReason) { provider.reportCall(with: uuid, endedAt: nil, reason: reason) }
 
@@ -53,8 +55,9 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
     func providerDidReset(_ provider: CXProvider) { MainActor.assumeIsolated { model?.callEndedBySystem() } }
 
     func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
-        try? CallAudio.configureSession()
+        do { try CallAudio.configureSession() } catch { pmCallLog.error("configure on start: \(CallDiag.describe(error))") }
         action.fulfill()
+        pmCallLog.info("callKit start action fulfilled")
     }
 
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
@@ -78,6 +81,7 @@ final class CallKitBridge: NSObject, CXProviderDelegate {
     }
 
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+        pmCallLog.info("callKit didDeactivate")
         MainActor.assumeIsolated { CallTones.shared.finishBusyNow(); CallTones.shared.stop() }   // 2.10.3: nothing of ours plays on a dead session
     }
 }

@@ -223,9 +223,35 @@ struct AboutView: View {
             Section("الشكر والتراخيص") {
                 Text("يعتمد التطبيق على أطر Apple المدمجة فقط (SwiftUI وCryptoKit وFoundation وSecurity). المواصفات المرجعية: X3DH وDouble Ratchet المنشورتان من Signal في الملك العام.")
             }
+            Section { NavigationLink("سجل تشخيص المكالمات") { CallDiagView() } }   // 2.10.9
             Section { Text("Copyright © 2026 za7ef").frame(maxWidth: .infinity).foregroundStyle(.secondary) }
         }
         .font(Theme.plex("Regular", 15))
         .navigationTitle("حول التطبيق")
+    }
+}
+
+
+/// 2.10.9: the last call events with times (ringback, CallKit, audio session), to screenshot when a call misbehaves.
+struct CallDiagView: View {
+    @State private var lines = CallDiag.lines
+    var body: some View {
+        List {
+            if lines.isEmpty { Text("لا توجد أحداث بعد. أجرِ مكالمة ثم ارجع هنا.").foregroundStyle(.secondary) }
+            ForEach(Array(lines.enumerated().reversed()), id: \.offset) { _, l in
+                Text(l).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    .environment(\.layoutDirection, .leftToRight).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .navigationTitle("سجل تشخيص المكالمات")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu { 
+                    Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = lines.joined(separator: "\n") }
+                    Button("مسح", systemImage: "trash", role: .destructive) { CallDiag.clear(); lines = [] }
+                } label: { Image(systemName: "ellipsis.circle") }
+            }
+        }
+        .refreshable { lines = CallDiag.lines }
     }
 }

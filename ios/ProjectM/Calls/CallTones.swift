@@ -6,8 +6,36 @@
 import AVFoundation
 import os
 
-/// 2.10.6: call-audio diagnostics (Console.app, subsystem io.github.za7ef.projectm, category calls)
-let pmCallLog = Logger(subsystem: "io.github.za7ef.projectm", category: "calls")
+/// 2.10.6: call-audio diagnostics (Console.app, subsystem io.github.za7ef.projectm, category calls).
+/// 2.10.9: also kept on the device (last 200 lines with times) for Settings → حول التطبيق → سجل تشخيص المكالمات.
+let pmCallLog = CallDiag()
+
+struct CallDiag: Sendable {
+    private static let sys = Logger(subsystem: "io.github.za7ef.projectm", category: "calls")
+    static let key = "pm.callDiag"
+    func info(_ s: String) { Self.sys.info("\(s, privacy: .public)"); Self.add(s) }
+    func error(_ s: String) { Self.sys.error("\(s, privacy: .public)"); Self.add("⚠️ " + s) }
+    private static func add(_ s: String) {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; f.locale = Locale(identifier: "en_US_POSIX")
+        let line = f.string(from: Date()) + "  " + s
+        DispatchQueue.main.async {
+            var a = UserDefaults.standard.stringArray(forKey: key) ?? []
+            a.append(line); if a.count > 200 { a.removeFirst(a.count - 200) }
+            UserDefaults.standard.set(a, forKey: key)
+        }
+    }
+    static var lines: [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    /// AVAudioSession/OSStatus errors as their four-char code too (e.g. '!pri' = CallKit owns the session)
+    static func describe(_ e: Error) -> String {
+        let n = e as NSError
+        var code = ""
+        let c = UInt32(truncatingIfNeeded: n.code)
+        let chars = [24, 16, 8, 0].map { UInt8((c >> UInt32($0)) & 0xFF) }
+        if chars.allSatisfy({ $0 >= 32 && $0 < 127 }) { code = " '" + String(decoding: chars, as: UTF8.self) + "'" }
+        return "\(n.domain) \(n.code)\(code): \(n.localizedDescription)"
+    }
+}
 
 @MainActor
 final class CallTones {
@@ -36,7 +64,7 @@ final class CallTones {
             pmCallLog.info("ringback: session activated by the app")
             return true
         } catch {
-            pmCallLog.error("ringback: session activation failed: \(error.localizedDescription, privacy: .public)")
+            pmCallLog.error("ringback: session activation failed: \(CallDiag.describe(error))")
             return false
         }
     }
@@ -59,8 +87,11 @@ final class CallTones {
         e.attach(p)
         e.connect(p, to: e.mainMixerNode, format: format)
         e.mainMixerNode.outputVolume = 1.0      // 2.10.6: was 0.6 × 0.22 peak ≈ −18 dBFS, too quiet in the earpiece
-        do { e.prepare(); try e.start(); pmCallLog.info("ringback: playing (attempt \(attempt))") } catch {
-            pmCallLog.error("ringback: engine start failed (attempt \(attempt)): \(error.localizedDescription, privacy: .public)")
+        let s = AVAudioSession.sharedInstance()
+        do { e.prepare(); try e.start()
+            pmCallLog.info("ringback: playing (attempt \(attempt)); route \(s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")), vol \(String(format: "%.2f", s.outputVolume)), cat \(s.category.rawValue)/\(s.mode.rawValue)")
+        } catch {
+            pmCallLog.error("ringback: engine start failed (attempt \(attempt)): \(CallDiag.describe(error))")
             // 2.10.6: right after CallKit activates the session the engine can fail to start once; retry instead of
             // silently giving up (which left the caller with no ringback at all)
             if attempt < 4 {
@@ -87,6 +118,7 @@ final class CallTones {
     func stop() {
         if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
         guard let e = engine else { return }
+        pmCallLog.info("ringback: stop")
         engine = nil
         e.stop()
     }

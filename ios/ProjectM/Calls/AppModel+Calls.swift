@@ -44,8 +44,16 @@ extension AppModel {
                 // 2.10.6: the ringback no longer waits for CallKit's didActivate (it comes only once the call connects,
                 // so the caller heard silence). With the invite out and the call still ringing, start it now; if CallKit
                 // hasn't activated the session, activate it here (CallKit takes it over at connect).
+                // 2.10.9: the real cause: CallKit activates an outgoing call's audio session only once the app reports
+                // the call as connecting. We reported that at «accept», so while it rang the session belonged to a
+                // pending CallKit call: our own setActive was refused and nothing could sound. Now the call is reported
+                // connecting as soon as the invite is out; CallKit then sends didActivate, which starts the ringback.
+                pmCallLog.info("invite sent; callKit session active: \(self.callAudioActive); reporting connecting")
+                if let cur = self.call, cur === c, cur.phase == .calling { self.callKit.reportConnecting(c.uuid); c.reportedConnecting = true }
+                // fallback only if CallKit still hasn't activated it after 1.5 s
+                if !self.callAudioActive { try? await Task.sleep(for: .milliseconds(1500)) }
                 if let cur = self.call, cur === c, cur.phase == .calling, !CallTones.shared.isPlaying {
-                    pmCallLog.info("invite sent; callKit session active: \(self.callAudioActive)")
+                    pmCallLog.info("ringback check after invite; callKit session active: \(self.callAudioActive)")
                     if self.callAudioActive || CallTones.shared.activateSessionForRingback() {
                         self.applyRoute(c)
                         CallTones.shared.ringbackWanted = { [weak self, weak c] in
@@ -154,12 +162,14 @@ extension AppModel {
                 self.finishCall(.missed, reason: String(localized: "مكالمة فائتة"))
             }
         case "ringing":
+            pmCallLog.info("peer ringing")
             current?.peerRinging = true
         case "accept":
             guard let c = current, c.outgoing, c.phase == .calling else { return }
             c.phase = .connecting
+            pmCallLog.info("accept received")
             CallTones.shared.stop()
-            callKit.reportConnecting(c.uuid)
+            if !c.reportedConnecting { callKit.reportConnecting(c.uuid) }
             startMediaIfReady()
             if callSink.connected { mediaArrived(c); return }   // packets raced ahead of the accept message
             armTimer(Self.connectTimeout) { [weak self] in
@@ -334,6 +344,7 @@ extension AppModel {
         guard let c = call, c.phase == .connecting || c.phase == .active, callAudioActive,
               let relay = callRelay, callAudio == nil else { return }
         CallTones.shared.stop()      // the call's own engine takes over the session
+        pmCallLog.info("call media starting")
         let audio = CallAudio()
         audio.onEncoded = { [weak relay] pkt in relay?.send(.opus, pkt) }
         audio.muted = c.muted
@@ -398,6 +409,7 @@ extension AppModel {
 
     /// Stops media, writes the call to the log, shows the reason briefly, then closes the call screen.
     func finishCall(_ outcome: CallOutcome, reason: String, busyTone: Bool = false) {
+        pmCallLog.info("finish: \(reason)")
         guard let c = call else { return }
         if case .ended = c.phase { return }
         callTimer?.cancel(); callTimer = nil
