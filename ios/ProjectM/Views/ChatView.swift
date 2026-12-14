@@ -83,7 +83,7 @@ struct ChatView: View {
         messageScroller
             .safeAreaInset(edge: .bottom) {
                 // 2.10.6: the scroll-to-bottom button floats just above the composer
-                bottomBar.overlay(alignment: .topTrailing) { scrollDownButton.offset(y: -52) }   // RTL: the left side, like WhatsApp in Arabic
+                bottomBar.overlay(alignment: .topTrailing) { scrollDownButton.offset(y: -52).animation(.smooth(duration: 0.25), value: atBottom) }   // RTL: the left side, like WhatsApp in Arabic
             }
             .overlay { ghostLayer }
             .navigationBarTitleDisplayMode(.inline)
@@ -162,7 +162,8 @@ struct ChatView: View {
         .opacity(pinnedOnce ? 1 : 0)
         .onScrollGeometryChange(for: ScrollMetrics.self) { g in
             ScrollMetrics(content: g.contentSize.height, container: g.containerSize.height,
-                          nearBottom: g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 120)
+                                                    // 2.10.7: real distance from the bottom (bottom inset included); the button needs > 300 pt
+                          nearBottom: g.contentSize.height + g.contentInsets.bottom - (g.contentOffset.y + g.containerSize.height) < 300)
         } action: { _, m in
             atBottom = m.nearBottom
             if atBottom && newWhileUp > 0 { newWhileUp = 0 }
@@ -293,7 +294,9 @@ struct ChatView: View {
         // moving to the new last message on send) crashes the lazy layout on iOS 26
         let prev: ChatMessage? = i > 0 && i - 1 < messages.count ? messages[i - 1] : nil
         let next: ChatMessage? = i + 1 < messages.count ? messages[i + 1] : nil
-        let last = next == nil || next?.outgoing != m.outgoing || next?.sender != m.sender
+        // 2.10.7: a group also ends before a date header, a call bubble or a system line (the tail went missing there)
+        let last = next == nil || next?.outgoing != m.outgoing || next?.sender != m.sender || next?.system == true || next?.call != nil
+            || (next.map { $0.date.timeIntervalSince(m.date) > 3600 } ?? false)
         let first = prev == nil || prev?.outgoing != m.outgoing || prev?.sender != m.sender || prev?.system == true || prev?.call != nil
         VStack(spacing: 4) {
             if m.id == firstUnreadID && unreadAtOpen > 0 {
@@ -564,8 +567,8 @@ struct ChatView: View {
                 Toggle("إرسال الصور والفيديو بالجودة الأصلية", systemImage: "sparkles.rectangle.stack", isOn: $sendOriginal)
             } label: {
                 Image(systemName: preparing ? "hourglass" : "plus")
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 44, height: 44)
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 42, height: 42)   // 2.10.7: same diameter as the field (iMessage iOS 26: 42 pt)
             }
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel("إرفاق")
@@ -597,7 +600,7 @@ struct ChatView: View {
                                 }
                             } label: {
                                 Image(systemName: showStickers ? "keyboard" : "face.smiling").font(.system(size: 20)).foregroundStyle(.secondary)
-                                    .frame(width: 32, height: 38).contentShape(.rect)
+                                    .frame(width: 32, height: 42).contentShape(.rect)
                             }
                             .buttonStyle(.plain)
                             .padding(.leading, 6)
@@ -611,7 +614,7 @@ struct ChatView: View {
                             RecordingStrip(recorder: recorder, cancelling: cancelRecording, progress: min(1, -dragX / Self.trashDistance),
                                            locked: lockedRecording, trashing: trashing, onTrash: { trashRecording() })
                                 .padding(.trailing, 36)
-                                .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
+                                .frame(maxWidth: .infinity, minHeight: 42, maxHeight: 42)
                                 .transition(.opacity)
                         }
                     }
@@ -708,11 +711,11 @@ struct ChatView: View {
                     }
                     .frame(width: 34, height: 34)
                     .animation(.smooth(duration: 0.2), value: empty)
-                        .padding(.trailing, 3).padding(.bottom, 2)
+                        .padding(.trailing, 4).padding(.bottom, 4)
                     }
-                    .frame(minHeight: 38)
+                    .frame(minHeight: 42)   // 2.10.7: measured from iMessage (128 px / 3 on a 1206 px screen)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldFrame = $0; fieldTop = $0.minY }
-                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 19))
+                    .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 21))
             }
             .frame(maxWidth: .infinity)
         }
@@ -1281,18 +1284,23 @@ struct BubbleRow: View {
     var styledBubble: some View {
         content
             .environment(\.layoutDirection, L10n.direction)
-            .padding(tailOnRight ? .trailing : .leading, isSticker || isFlushMedia ? 0 : BubbleShape.tailWidth)
+            .padding(tailOnRight ? .trailing : .leading, isSticker ? 0 : BubbleShape.tailWidth)   // 2.10.7: flush media keeps the tail strip too
             .background {
                 if !isSticker {
                     if glassIncoming {
                         // iOS 26 iMessage: the wallpaper shows through, blurred, under a soft gray tint
                         ZStack {
-                            BubbleShape(tail: tail, tailOnRight: tailOnRight).fill(.ultraThinMaterial)
-                            BubbleShape(tail: tail, tailOnRight: tailOnRight).fill(Color(white: 0.32).opacity(0.5))
+                            // 2.10.7: lighter and really see-through (the dark material + dark tint read as solid gray)
+                            // 2.10.7: values sampled from iMessage over a dark wallpaper (bubble ≈ 0.55 × background + 30/255):
+                            // a 45 % layer of gray 0.26 over a light blur, so dark areas brighten and bright ones darken,
+                            // plus a faint 1 pt lighter rim
+                            BubbleShape(tail: tail, tailOnRight: tailOnRight).fill(.ultraThinMaterial).opacity(0.6)
+                            BubbleShape(tail: tail, tailOnRight: tailOnRight).fill(Color(white: 0.26).opacity(0.45))
+                            BubbleShape(tail: tail, tailOnRight: tailOnRight).stroke(Color.white.opacity(0.1), lineWidth: 1)
                         }
                     } else {
                         BubbleShape(tail: tail, tailOnRight: tailOnRight)
-                            .fill(message.outgoing ? AnyShapeStyle(fill.gradient.opacity(0.92)) : AnyShapeStyle(fill))
+                            .fill(fill)   // 2.10.7: flat solid like iMessage (no .gradient sheen, no transparency)
                     }
                 }
             }
@@ -1596,7 +1604,7 @@ struct SendGhostView: View {
             .padding(.leading, BubbleShape.tailWidth)          // sent tail is on the physical left
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .background {
-                BubbleShape(tail: true, tailOnRight: false).fill(fill.gradient)
+                BubbleShape(tail: true, tailOnRight: false).fill(fill)
             }
             .environment(\.layoutDirection, .leftToRight)
             .clipped()

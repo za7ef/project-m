@@ -31,7 +31,7 @@ final class BackgroundMotion {
     func kick(_ strength: Double, push p: Double = 0) {
         let now = Date()
         phase0 = phase(now)
-        speed = 0.5 + 2.2 * strength
+        speed = 0.8 + 3.2 * strength     // 2.10.7: stronger, clearly visible surge
         push = p
         kickAt = now
         resting = false
@@ -44,11 +44,14 @@ final class BackgroundMotion {
 
 struct AnimatedWallpaper: View {
     let wallpaper: Wallpaper
+    /// 2.10.7: swatches and the picker preview drift gently on their own (slow, 30 fps) instead of waiting for a kick
+    var preview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let m = BackgroundMotion.shared
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: m.resting || reduceMotion)) { ctx in
-            let p = m.phase(ctx.date), l = m.lift(ctx.date)
+        TimelineView(.animation(minimumInterval: preview ? 1.0 / 30 : 1.0 / 60, paused: reduceMotion || (!preview && m.resting))) { ctx in
+            let p = preview ? ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000) * 0.6 : m.phase(ctx.date)
+            let l = preview ? 0 : m.lift(ctx.date)
             let c = wallpaper.colors.map(\.color) + Array(repeating: Color.black, count: max(0, 3 - wallpaper.colors.count))
             if wallpaper.kind == .aurora {
                 GeometryReader { g in
@@ -60,7 +63,9 @@ struct AnimatedWallpaper: View {
             }
         }
         .drawingGroup(opaque: true)
-        .allowsHitTesting(false)
+        // 2.10.7: no allowsHitTesting(false) here: inside a swatch Button it made the label untappable
+        .onAppear { if !preview { m.kick(0.7) } }      // the chat (or a newly chosen background) starts moving at once
+        .onChange(of: wallpaper) { _, _ in if !preview { m.kick(0.7) } }
     }
 
     func mesh(_ t: Double, _ lift: Double, _ c: [Color]) -> some View {

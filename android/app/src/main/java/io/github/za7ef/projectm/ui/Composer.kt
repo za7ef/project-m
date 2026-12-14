@@ -131,7 +131,7 @@ fun Composer(
             verticalAlignment = Alignment.Bottom) {
             // «+» and its menu (the menu itself stays Arabic RTL)
             Box(Modifier.alpha(if (recording) 0.4f else 1f)) {
-                GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, L.s(R.string.s0122), tint = PM.outBubble, size = 48.dp) {
+                GlassCircleButton(if (preparing) PMIcon.hourglass else PMIcon.plus, L.s(R.string.s0122), tint = PM.outBubble, size = 42.dp)   /* 1.9.6: same as the field */ {
                     // 1.9.4: like iOS, the keyboard stays up while the «+» menu opens
                     if (!preparing && !recording) menu = true
                 }
@@ -142,7 +142,7 @@ fun Composer(
                     GlassMenuItem(L.s(R.string.s0301), PMIcon.original, checked = sendOriginal, divider = true, keepOpen = true) { onToggleOriginal() })
             }
             // the field stays in place (and keeps focus) while recording; the strip is laid over it
-            Box(Modifier.weight(1f).padding(start = 8.dp).heightIn(min = 40.dp).glass(RoundedCornerShape(20.dp)),
+            Box(Modifier.weight(1f).padding(start = 8.dp).heightIn(min = 42.dp).glass(RoundedCornerShape(21.dp)),
                 contentAlignment = Alignment.CenterStart) {
                 CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
                   Column {
@@ -156,7 +156,7 @@ fun Composer(
                         }, maxLines = 6,
                         textStyle = TextStyle(fontSize = 17.sp, color = PM.text, textDirection = TextDirection.Content),
                         cursorBrush = SolidColor(PM.outBubble),
-                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 14.dp, vertical = 9.dp).absolutePadding(right = 30.dp)
+                        modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 14.dp, vertical = 10.dp).absolutePadding(right = 30.dp)
                             .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)
                             .onFocusChanged { if (it.isFocused && stickersOpen) onStickers() },
                         decorationBox = { inner ->
@@ -166,7 +166,7 @@ fun Composer(
                   }
                 }
                 // 1.8 (iOS 2.8.3): smiley toggles the sticker panel in the keyboard's place; keyboard icon while it is open
-                if (!recording && !editing) Box(Modifier.align(Alignment.BottomStart).padding(start = 6.dp).size(32.dp, 40.dp)
+                if (!recording && !editing) Box(Modifier.align(Alignment.BottomStart).padding(start = 6.dp).size(32.dp, 42.dp)
                     .clickable { if (!stickersOpen) hideKeyboard(); onStickers() }.semantics { contentDescription = L.s(R.string.s0409) },
                     contentAlignment = Alignment.Center) {
                     if (stickersOpen) KeyboardGlyph(PM.secondary, Modifier.size(22.dp)) else Glyph(PMIcon.sticker, PM.secondary, Modifier.size(22.dp))
@@ -326,7 +326,7 @@ private fun MicOrBin(trashing: Boolean) {
     val binY by animateFloatAsState(if (binUp) 0f else 26f, tween(250), label = "bin")
     val micY by animateFloatAsState(if (!trashing) 0f else if (dropped) 4f else -26f, tween(300), label = "mic")
     val micScale by animateFloatAsState(if (dropped) 0.2f else 1f, tween(300), label = "micScale")
-    Box(Modifier.size(26.dp, 40.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(26.dp, 42.dp), contentAlignment = Alignment.Center) {
         if (trashing) Glyph(PMIcon.trash, PM.danger, Modifier.offset { IntOffset(0, binY.dp.roundToPx()) }.size(20.dp))
         Glyph(PMIcon.mic, PM.danger, Modifier.offset { IntOffset(0, micY.dp.roundToPx()) }.size(if (trashing) 14.dp else 19.dp)
             .scale(micScale).alpha(if (dropped) 0f else 1f))

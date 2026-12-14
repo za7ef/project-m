@@ -24,7 +24,8 @@ struct LinkPreviewCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 if wide, let img {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: 250, height: 250 / min(2, max(1.3, img.size.width / max(1, img.size.height))))
+                        .frame(minWidth: 250, maxWidth: flush ? .infinity : 250)   // 2.10.7: flush = the whole bubble width
+                        .frame(height: 250 / min(2, max(1.3, img.size.width / max(1, img.size.height))))
                         .clipped()
                         .overlay {
                             if preview.video == true {
@@ -60,7 +61,8 @@ struct LinkPreviewCard: View {
                 }
                 .padding(8)
             }
-            .frame(width: 250)
+            // 2.10.7: flush cards stretch to the bubble's full width (a fixed 250 left an empty strip on one side)
+            .frame(minWidth: 250, maxWidth: flush ? .infinity : 250)
             .foregroundStyle(color)
             .background(color.opacity(flush ? 0.1 : 0.08))
             .clipShape(RoundedRectangle(cornerRadius: flush ? 0 : 10))

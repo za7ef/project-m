@@ -9,6 +9,7 @@ import SwiftUI
 struct AppearanceSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var showWallpaper = false
+    @AppStorage(TiltMotion.settingKey) private var tiltPhotos = true   // 2.10.7
 
     var body: some View {
         @Bindable var m = model
@@ -50,6 +51,9 @@ struct AppearanceSettingsView: View {
             Section {
                 Button { showWallpaper = true } label: { Label("خلفية المحادثات", systemImage: "photo.on.rectangle.angled") }
             } footer: { Text("يمكن اختيار خلفية مختلفة لكل محادثة من معلوماتها.") }
+            Section {
+                Toggle("حركة الصور مع الميلان", isOn: $tiltPhotos)
+            } footer: { Text("تتحرك الصور في المحادثة قليلًا مع ميلان الجهاز. تتوقف تلقائيًا في وضع توفير الطاقة ومع «تقليل الحركة».") }
             Section {
                 Button("استعادة الافتراضي", role: .destructive) {
                     let keep = m.settings
@@ -132,13 +136,14 @@ struct BubblePreview: View {
 /// Draws a wallpaper; `.none` shows nothing (the normal background).
 struct WallpaperView: View {
     let wallpaper: Wallpaper
+    var preview = false     // 2.10.7: animated swatches/preview move on their own
     var body: some View {
         ZStack {
             switch wallpaper.kind {
             case .none: Color.clear
             case .solid: (wallpaper.colors.first ?? RGBA.lightGray).color
             case .gradient: LinearGradient(colors: wallpaper.colors.map(\.color), startPoint: .topLeading, endPoint: .bottomTrailing)
-            case .aurora, .mesh: AnimatedWallpaper(wallpaper: wallpaper)
+            case .aurora, .mesh: AnimatedWallpaper(wallpaper: wallpaper, preview: preview)
             case .photo:
                 if let f = wallpaper.photoFile, let img = UIImage(contentsOfFile: MediaStore.url(f).path) {
                     Image(uiImage: img).resizable().scaledToFill()
@@ -175,7 +180,7 @@ struct WallpaperPicker: View {
         NavigationStack {
             List {
                 Section {
-                    WallpaperView(wallpaper: current).frame(height: 180).clipShape(.rect(cornerRadius: 18))
+                    WallpaperView(wallpaper: current, preview: true).frame(height: 180).clipShape(.rect(cornerRadius: 18))
                         .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
                 Section("ألوان") {
@@ -227,7 +232,8 @@ struct WallpaperPicker: View {
             HStack(spacing: 10) {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, w in
                     Button { apply(w) } label: {
-                        WallpaperView(wallpaper: w).frame(width: 54, height: 80).clipShape(.rect(cornerRadius: 10))
+                        WallpaperView(wallpaper: w, preview: true).frame(width: 54, height: 80).clipShape(.rect(cornerRadius: 10))
+                            .contentShape(.rect(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(w.colors == current.colors && w.kind == current.kind ? Theme.accent : .clear, lineWidth: 3))
                     }
                     .buttonStyle(.plain)

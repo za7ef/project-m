@@ -6,45 +6,76 @@
 import AVFoundation
 import CoreMotion
 import SwiftUI
+import UIKit
 
 @Observable @MainActor
 final class TiltMotion {
     static let shared = TiltMotion()
+    /// 2.10.7 setting «حركة الصور مع الميلان» (default on)
+    static let settingKey = "tiltPhotos"
     var x: CGFloat = 0      // −1…1, roll
-    var y: CGFloat = 0      // −1…1, pitch (relative to how the phone was held when it started)
-    @ObservationIgnored private let mgr = CMMotionManager()
+    var y: CGFloat = 0      // −1…1, pitch (relative to how the phone is held)
+    @ObservationIgnored private let mgr = CMMotionManager()     // the app's only CMMotionManager
     @ObservationIgnored private var users = 0
+    @ObservationIgnored private var running = false
+    @ObservationIgnored private var active = true
     @ObservationIgnored private var base: (Double, Double)?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    func retain() {
-        users += 1
-        guard users == 1, mgr.isDeviceMotionAvailable, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-        mgr.deviceMotionUpdateInterval = 1.0 / 30
-        base = nil
-        mgr.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
-            guard let self, let a = m?.attitude else { return }
-            if self.base == nil { self.base = (a.roll, a.pitch) }
-            let (r0, p0) = self.base!
-            let nx = CGFloat(max(-1, min(1, (a.roll - r0) / 0.35)))
-            let ny = CGFloat(max(-1, min(1, (a.pitch - p0) / 0.35)))
-            // ignore sub-pixel jitter so idle photos don't re-render
-            if abs(nx - self.x) > 0.02 || abs(ny - self.y) > 0.02 { self.x = nx; self.y = ny }
-            // the resting point slowly follows the hand, so the effect is relative tilt
-            self.base = (r0 + (a.roll - r0) * 0.01, p0 + (a.pitch - p0) * 0.01)
+    private init() {
+        // 2.10.7: the sensor follows the app state: off in the background, back on in the foreground,
+        // off in Low Power Mode, and when the setting changes
+        let nc = NotificationCenter.default
+        func on(_ n: Notification.Name, _ f: @escaping @MainActor (TiltMotion) -> Void) {
+            observers.append(nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { f(self) } }
+            })
         }
+        on(UIApplication.didEnterBackgroundNotification) { $0.active = false; $0.refresh() }
+        on(UIApplication.willResignActiveNotification) { $0.active = false; $0.refresh() }
+        on(UIApplication.didBecomeActiveNotification) { $0.active = true; $0.refresh() }
+        on(.NSProcessInfoPowerStateDidChange) { $0.refresh() }
+        on(UserDefaults.didChangeNotification) { $0.refresh() }
     }
 
-    func release() {
-        users = max(0, users - 1)
-        if users == 0 { mgr.stopDeviceMotionUpdates(); x = 0; y = 0 }
+    static var enabled: Bool { UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true }
+
+    func retain() { users += 1; refresh() }
+    func release() { users = max(0, users - 1); refresh() }
+
+    /// One place decides whether the sensor runs; safe to call any number of times.
+    private func refresh() {
+        let want = users > 0 && active && Self.enabled && mgr.isDeviceMotionAvailable
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        if want == running { return }
+        running = want
+        if want {
+            mgr.deviceMotionUpdateInterval = 1.0 / 30      // 30 Hz is plenty for a 5 pt shift
+            base = nil
+            mgr.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+                guard let self, self.running, let a = m?.attitude else { return }
+                let (r0, p0) = self.base ?? (a.roll, a.pitch)
+                let nx = CGFloat(max(-1, min(1, (a.roll - r0) / 0.35)))
+                let ny = CGFloat(max(-1, min(1, (a.pitch - p0) / 0.35)))
+                // only real changes are published, so still photos don't re-render
+                if abs(nx - self.x) > 0.02 || abs(ny - self.y) > 0.02 { self.x = nx; self.y = ny }
+                // the resting point slowly follows the hand, so the effect is relative tilt
+                self.base = (r0 + (a.roll - r0) * 0.01, p0 + (a.pitch - p0) * 0.01)
+            }
+        } else {
+            mgr.stopDeviceMotionUpdates()
+            if x != 0 || y != 0 { withAnimation(.smooth(duration: 0.3)) { x = 0; y = 0 } }
+        }
     }
 }
 
 /// Shifts the picture a few points with the tilt (scaled up 6 % so edges never show) plus a faint moving sheen.
+/// Only this small modifier reads the tilt values, so the chat itself never redraws with the sensor.
 struct TiltParallax: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(TiltMotion.settingKey) private var on = true
     func body(content: Content) -> some View {
-        if reduceMotion { content } else { TiltInner(content: content) }
+        if reduceMotion || !on { content } else { TiltInner(content: content) }
     }
     private struct TiltInner: View {
         let content: Content
@@ -58,6 +89,7 @@ struct TiltParallax: ViewModifier {
                                    startPoint: UnitPoint(x: 0.2 + t.x * 0.4, y: 0), endPoint: UnitPoint(x: 0.8 + t.x * 0.4, y: 1))
                         .blendMode(.plusLighter).allowsHitTesting(false)
                 }
+                .clipped()      // the 6 % overscan never spills past the picture's frame
                 .onAppear { TiltMotion.shared.retain() }
                 .onDisappear { TiltMotion.shared.release() }
         }

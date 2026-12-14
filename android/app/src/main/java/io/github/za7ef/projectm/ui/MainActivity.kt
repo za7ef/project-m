@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pendingChat.value = intent?.getStringExtra(MessagingService.EXTRA_CHAT)
+        TiltState.load(this)   // 1.9.6
         setContent {
             PMTheme {
                 val core = App.core

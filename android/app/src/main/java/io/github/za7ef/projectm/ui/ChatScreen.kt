@@ -723,7 +723,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     // 1.8: «سمة الدردشة» colours (per chat, like iOS); text turns black on light bubbles
     val custom = if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")
     // 1.9.5 iMessage glass: incoming = ~50 % dark-gray tint (the wallpaper shows through), outgoing slightly translucent
-    val fill = custom ?: (if (m.outgoing) PM.outBubble.copy(alpha = 0.92f) else Color(0xFF525252).copy(alpha = 0.55f))
+    val fill = custom ?: (if (m.outgoing) PM.outBubble else Color(0xFF434343).copy(alpha = 0.45f))   // 1.9.6: flat solid sent; received = iMessage-sampled 45 % gray 0.26
     val ink = if (custom == null && !m.outgoing) Color.White else Appearance.textOn(fill.copy(alpha = 1f))   // 1.8.2: iOS auto-contrast (WCAG luminance)
     val ts = Appearance.textSize         // 1.8.2: «حجم النص»
     val ctx = LocalContext.current
@@ -753,7 +753,8 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             val tailPad = 6.dp
             Column(
                 Modifier.widthIn(max = 290.dp)
-                    .then(if (sticker) Modifier else Modifier.clip(shape).background(fill))
+                    .then(if (sticker) Modifier else Modifier.clip(shape).background(fill)
+                        .then(if (custom == null && !m.outgoing) Modifier.border(1.dp, Color.White.copy(alpha = 0.1f), shape) else Modifier))   // faint iMessage rim
                     .then(if (highlight) Modifier.border(2.dp, Color(0xFFFFD60A), shape) else Modifier)
                     .combinedClickable(onClick = {}, onLongClick = { if (m.deleted != true) menu = true })
                     // the tail lives in the extra 6 dp on the outer side (RTL: end = left for mine, start = right for theirs)

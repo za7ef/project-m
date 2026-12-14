@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -37,30 +38,48 @@ import java.io.File
 object TiltState : SensorEventListener {
     val x = mutableFloatStateOf(0f)
     val y = mutableFloatStateOf(0f)
+    /** 1.9.6 setting «حركة الصور مع الميلان» (default on), kept in pm_ui like the other UI toggles */
+    val enabled = mutableStateOf(true)
     private var users = 0
+    private var resumed = true
+    private var running = false
     private var sm: SensorManager? = null
+    private var app: Context? = null
     private var base: FloatArray? = null
     private val rot = FloatArray(9); private val ori = FloatArray(3)
 
-    fun retain(ctx: Context) {
-        users++
-        if (users != 1) return
-        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        if (pm?.isPowerSaveMode == true) return
-        val scale = android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        if (scale == 0f) return
-        val m = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
-        val s = m.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: return
-        sm = m; base = null
-        m.registerListener(this, s, 33_000)
+    fun load(ctx: Context) { enabled.value = ctx.getSharedPreferences("pm_ui", Context.MODE_PRIVATE).getBoolean("tiltPhotos", true) }
+    fun setEnabled(ctx: Context, v: Boolean) {
+        ctx.getSharedPreferences("pm_ui", Context.MODE_PRIVATE).edit().putBoolean("tiltPhotos", v).apply()
+        enabled.value = v; refresh()
     }
 
-    fun release() {
-        users = maxOf(0, users - 1)
-        if (users == 0) { sm?.unregisterListener(this); sm = null; x.floatValue = 0f; y.floatValue = 0f }
+    fun retain(ctx: Context) { app = ctx.applicationContext; users++; refresh() }
+    fun release() { users = maxOf(0, users - 1); refresh() }
+    /** called from the screen's lifecycle: the sensor is unregistered on pause and comes back on resume */
+    fun setResumed(v: Boolean) { if (resumed != v) { resumed = v; refresh() } }
+
+    /** One place decides whether the listener is registered; idempotent. Main thread only (Compose effects). */
+    private fun refresh() {
+        val ctx = app
+        val pm = ctx?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val scale = ctx?.let { android.provider.Settings.Global.getFloat(it.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) } ?: 1f
+        val want = ctx != null && users > 0 && resumed && enabled.value && pm?.isPowerSaveMode != true && scale != 0f
+        if (want == running) return
+        if (want) {
+            val m = ctx!!.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+            val s = m.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: return   // no sensor: photos simply stay still
+            base = null
+            if (!m.registerListener(this, s, 33_000)) return
+            sm = m; running = true
+        } else {
+            sm?.unregisterListener(this); sm = null; running = false
+            x.floatValue = 0f; y.floatValue = 0f
+        }
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (!running) return
         SensorManager.getRotationMatrixFromVector(rot, e.values)
         SensorManager.getOrientation(rot, ori)          // [azimuth, pitch, roll]
         val b = base ?: floatArrayOf(ori[1], ori[2]).also { base = it }
@@ -72,11 +91,22 @@ object TiltState : SensorEventListener {
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 }
 
-/** The picture moves ~5 dp with the tilt, scaled up 6 % so edges never show. */
+/** The picture moves ~5 dp with the tilt, scaled up 6 % so edges never show. The tilt is read only in the
+ *  graphics layer (draw phase), so the sensor never recomposes the chat. */
 fun Modifier.tiltParallax(): Modifier = composed {
+    if (!TiltState.enabled.value) return@composed Modifier
     val ctx = LocalContext.current
-    DisposableEffect(Unit) { TiltState.retain(ctx.applicationContext); onDispose { TiltState.release() } }
-    graphicsLayer {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(Unit) { TiltState.retain(ctx); onDispose { TiltState.release() } }
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) TiltState.setResumed(false)
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) TiltState.setResumed(true)
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    clipToBounds().graphicsLayer {
         scaleX = 1.06f; scaleY = 1.06f
         translationX = TiltState.x.floatValue * 5.dp.toPx()
         translationY = TiltState.y.floatValue * 5.dp.toPx()

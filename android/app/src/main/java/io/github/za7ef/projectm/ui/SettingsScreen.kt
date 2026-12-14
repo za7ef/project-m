@@ -245,6 +245,12 @@ private fun PrivacyPage(core: Core, back: () -> Unit) {
             IOSFooter(L.s(R.string.a0104))
         }
         item {
+            // 1.9.6: tilt parallax on chat photos
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            IOSCard { IOSToggleRow("حركة الصور مع الميلان", TiltState.enabled.value) { TiltState.setEnabled(ctx, it) } }
+            IOSFooter("تتحرك الصور في المحادثة قليلًا مع ميلان الجهاز، وتتوقف في وضع توفير الطاقة وعند إيقاف الرسوم المتحركة.")
+        }
+        item {
             IOSCard {
                 // iOS Picker: جهات الاتصال / لا أحد
                 Box {
