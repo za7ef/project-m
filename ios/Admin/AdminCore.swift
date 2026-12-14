@@ -49,13 +49,13 @@ final class AdminKeys {
     func markEnrolled() { UserDefaults.standard.set(true, forKey: "admin.enrolled") }
 
     /// 1.1: same 16-hex fingerprint the server reports (sha256 of the raw public key); the QR check code is its first 8.
-    static func fp(_ b64: String?) -> String? {
+    nonisolated static func fp(_ b64: String?) -> String? {
         guard let b64, let d = Data(base64Encoded: b64) else { return nil }
         return SHA256.hash(data: d).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// 1.1: a fresh Face ID check for the transfer, even inside the session's reuse window.
-    static func confirm(_ reason: String) async throws {
+    nonisolated static func confirm(_ reason: String) async throws {
         let ctx = LAContext()
         do { try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) }
         catch { throw AdminError(code: "auth_failed") }

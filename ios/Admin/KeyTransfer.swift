@@ -222,7 +222,7 @@ struct QRScanner: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ v: DataScannerViewController, context: Context) {}
     func makeCoordinator() -> C { C(found) }
-    final class C: NSObject, DataScannerViewControllerDelegate {
+    @MainActor final class C: NSObject, DataScannerViewControllerDelegate {
         let found: (String) -> Void
         var fired = false
         init(_ f: @escaping (String) -> Void) { found = f }
