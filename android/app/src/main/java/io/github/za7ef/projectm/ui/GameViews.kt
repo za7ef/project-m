@@ -151,7 +151,7 @@ fun GameScreen(core: Core, id: String, chat: String, onClose: () -> Unit) {
         if (s == null) Text("اللعبة غير متاحة", color = PM.secondary, modifier = Modifier.align(Alignment.Center))
         else {
             val mine = s.index(me)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 64.dp, bottom = 24.dp),
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(top = 64.dp, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 PlayersBar(core, s, me)
                 val active = if (s.phase == GamePhase.active) mine else null

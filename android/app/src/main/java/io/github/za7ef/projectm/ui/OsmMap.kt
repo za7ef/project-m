@@ -330,7 +330,7 @@ fun LocationSheet(peerName: String, onSend: (Double, Double, String?) -> Unit, o
                     }
                 }
             }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 30.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 30.dp)) {
                 if (query.isNotBlank()) {
                     item { IOSHeader("نتائج البحث") }
                     item {

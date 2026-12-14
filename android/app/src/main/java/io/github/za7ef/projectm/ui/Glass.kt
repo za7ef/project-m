@@ -106,7 +106,7 @@ half4 main(float2 p) {
  * Glass material. [tint] is the translucent fill; [blur] the backdrop blur radius.
  * Clickable glass gets a slight press darkening from [pressed].
  */
-fun Modifier.glass(shape: Shape, tint: Color = Color.White.copy(alpha = 0.08f), blur: Dp = 18.dp, rim: Boolean = true): Modifier = composed {
+fun Modifier.glass(shape: Shape, tint: Color = PM.glassTint, blur: Dp = 18.dp, rim: Boolean = true): Modifier = composed {
     val backdrop = LocalGlassBackdrop.current
     var pos by remember { mutableStateOf(Offset.Zero) }
     val local = rememberGraphicsLayer()

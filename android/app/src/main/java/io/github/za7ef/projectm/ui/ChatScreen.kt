@@ -512,7 +512,8 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                    onEdit: () -> Unit, onCopy: () -> Unit, highlight: Boolean = false) {
     // 1.8: «سمة الدردشة» colours (per chat, like iOS); text turns black on light bubbles
     val fill = (if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")) ?: (if (m.outgoing) PM.outBubble else PM.inBubble)
-    val ink = if (fill.luminance() > 0.6f) Color.Black else Color.White
+    val ink = Appearance.textOn(fill)   // 1.8.2: iOS auto-contrast (WCAG luminance)
+    val ts = Appearance.textSize         // 1.8.2: «حجم النص»
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -548,17 +549,17 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                     GameCard(core, peer, m, ink)
                 } else if (att) {
                     AttachmentContent(core, peer, m, onOpen)
-                    if (m.text.isNotEmpty()) Text(m.text, fontSize = 17.sp, lineHeight = 22.sp, color = Color.White,
+                    if (m.text.isNotEmpty()) Text(m.text, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
                         style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
                 } else {
                     // a reply to a status: the status label as a quote
                     // iOS StatusQuote: a bar, «رد على تحديث» in bold, then the status label
                     if (m.statusRef != null && m.deleted != true) Row(Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.12f)).height(IntrinsicSize.Min).padding(6.dp)) {
-                        Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.8f)))
+                        .background(ink.copy(alpha = 0.12f)).height(IntrinsicSize.Min).padding(6.dp)) {
+                        Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(ink.copy(alpha = 0.8f)))
                         Column(Modifier.padding(start = 6.dp)) {
-                            Text("رد على تحديث", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text(m.statusRef, fontSize = 12.sp, color = Color.White, maxLines = 2)
+                            Text("رد على تحديث", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ink)
+                            Text(m.statusRef, fontSize = 12.sp, color = ink, maxLines = 2)
                         }
                     }
                     val body = when {
@@ -566,7 +567,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         m.hasGame -> "🎮 لعبة (تُفتح في إصدار قادم)"
                         else -> m.text
                     }
-                    Text(body, fontSize = 17.sp, lineHeight = 22.sp, color = if (m.deleted == true) PM.secondary else ink,
+                    Text(body, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = if (m.deleted == true) PM.secondary else ink,
                         style = TextStyle(textDirection = TextDirection.Content))
                     if (m.edited == true || core.isStarred(m)) Text((if (core.isStarred(m)) "★ " else "") + (if (m.edited == true) "مُعدّلة" else ""),
                         fontSize = 11.sp, color = ink.copy(alpha = 0.6f))

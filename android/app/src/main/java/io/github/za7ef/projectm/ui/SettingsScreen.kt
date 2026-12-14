@@ -74,7 +74,7 @@ fun SettingsScreen(core: Core, update: UpdateInfo?) {
 @Composable
 fun ListPage(title: String, back: () -> Unit, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 92.dp, bottom = 140.dp), content = content)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp, bottom = listBottomPadding()), content = content)
         SoftTopBar(title, back = back)
     }
 }
@@ -88,6 +88,7 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
     val connected by core.connected.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<String?>(null) }
     var showPassword by remember { mutableStateOf(false) }
+    var handleDismissed by remember { mutableStateOf(false) }
     val user = me ?: return
     val hasPw = core.hasPassword
     Box(Modifier.fillMaxSize()) {
@@ -111,6 +112,23 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                 IOSFooter("اضغط لتعديل الصورة واللقب والحالة.")
             }
             if (update != null) item { UpdateBanner(update) }
+            if (core.suggestSeparateHandle && !handleDismissed) item {
+                // 1.8.2: iOS prompt to pick a public handle different from the login name
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp).clip(RoundedCornerShape(26.dp)).background(PM.surface)
+                    .padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(PMIcon.idCard, PM.accent, Modifier.size(20.dp))
+                        Text("معرّفك العام هو نفسه اسم الدخول", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                    }
+                    Text("أي شخص يعرف معرّفك يعرف نصف بيانات دخولك. يُفضَّل اختيار معرّف عام مختلف، ويبقى اسم الدخول كما هو.", color = PM.secondary, fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("اختيار معرّف جديد", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.accent).clickable { go(Page.handle) }.padding(horizontal = 16.dp, vertical = 9.dp))
+                        Text("لاحقًا", color = PM.text, fontSize = 15.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.surface2).clickable { core.dismissHandlePrompt(); handleDismissed = true }.padding(horizontal = 16.dp, vertical = 9.dp))
+                    }
+                }
+            }
             item {
                 IOSHeader("الهوية")
                 IOSCard(top = 0) {
@@ -205,52 +223,47 @@ fun IOSInfoRow(icon: PMIcon, text: String) {
 // MARK: sub-pages (iOS SettingsViews.swift)
 
 @Composable
-private fun AppearancePage(core: Core, back: () -> Unit) {
-    var wall by remember { mutableStateOf(false) }
-    if (wall) { androidx.activity.compose.BackHandler { wall = false }; WallpaperPage(core, null) { wall = false }; return }
-    ListPage("المظهر", back) {
-        item {
-            IOSCard { IOSRow("خلفية المحادثات", PMIcon.photo, chevron = true) { wall = true } }
-            IOSFooter("يمكن اختيار خلفية مختلفة لكل محادثة من معلوماتها.")
-        }
-        item {
-            IOSCard { IOSToggleRow("معاينة آخر رسالة", core.showPreview()) { core.setShowPreview(it) } }
-            IOSFooter("يعرض نص آخر رسالة تحت اسم المحادثة في قائمة الدردشات.")
-        }
-    }
-}
-
-@Composable
 private fun PrivacyPage(core: Core, back: () -> Unit) {
     val ctx = LocalContext.current
     var lock by remember { mutableStateOf(core.appLock()) }
     var hidden by remember { mutableStateOf(core.presenceHidden()) }
+    var bioError by remember { mutableStateOf<String?>(null) }
+    var presMenu by remember { mutableStateOf(false) }
     ListPage("الخصوصية", back) {
         item {
             IOSCard { IOSToggleRow("إشعارات القراءة", core.readReceipts()) { core.setReadReceipts(it) } }
-            IOSFooter("عند الإيقاف لا يعرف الآخرون أنك قرأت رسائلهم، ولا ترى أنت إشعارات قراءتهم.")
+            IOSFooter("عند إيقافها لا تُرسل إشعارات قراءتك، ولا ترى إشعارات قراءة الآخرين. لا تؤثّر على المجموعات للمرسل نفسه.")
         }
         item {
             IOSCard {
-                IOSRow("آخر ظهور والاتصال", value = if (hidden) "لا أحد" else "جهات الاتصال", chevron = true) {
-                    hidden = !hidden; core.setPresenceHidden(hidden)
+                // iOS Picker: جهات الاتصال / لا أحد
+                Box {
+                    IOSRow("آخر ظهور والاتصال", value = if (hidden) "لا أحد" else "جهات الاتصال", chevron = true) { presMenu = true }
+                    GlassMenu(presMenu, { presMenu = false }, alignLeft = true, preferAbove = false, width = 200.dp, items = listOf(false to "جهات الاتصال", true to "لا أحد").map { (v, t) ->
+                        GlassMenuItem(t, checked = hidden == v) { hidden = v; core.setPresenceHidden(v) }
+                    })
                 }
             }
-            IOSFooter("إذا اخترت «لا أحد» فلن ترى آخر ظهور الآخرين أيضًا.")
+            IOSFooter("إذا اخترت «لا أحد» فلن ترى آخر ظهور واتصال الآخرين أيضًا. «يكتب…» يتبع إعداد مؤشر الكتابة.")
         }
         item {
             IOSCard { IOSToggleRow("مؤشر الكتابة", core.typingIndicator()) { core.setTypingIndicator(it) } }
-            IOSFooter("يرى الطرف الآخر «يكتب…» أثناء كتابتك. الإشارة مشفّرة ولا تُخزَّن.")
+            IOSFooter("عند إيقافه لا يُرسل «يكتب…» ولا يظهر من الآخرين.")
         }
         item {
-            IOSCard {
+            IOSHeader("القفل")
+            IOSCard(top = 0) {
                 if (lock || io.github.za7ef.projectm.core.DeviceProfile.biometricNow(ctx)) IOSRow("قفل التطبيق بالبصمة", toggle = lock, onToggle = { v ->
-                    if (!v) { lock = false; core.setAppLock(false) }
-                    else AppLock.authenticate(ctx, "تفعيل قفل التطبيق") { ok -> if (ok) { AppLockState.locked.value = false; lock = true; core.setAppLock(true) } }
+                    // iOS: turning the lock on or off asks for the biometric first
+                    bioError = null
+                    AppLock.authenticate(ctx, if (v) "تفعيل قفل التطبيق" else "إيقاف قفل التطبيق") { ok ->
+                        if (ok) { AppLockState.locked.value = false; lock = v; core.setAppLock(v) } else bioError = "لم يتم التحقق."
+                    }
                 })
                 IOSToggleRow("إخفاء المحتوى في مبدّل التطبيقات", core.hideInSwitcher()) { core.setHideInSwitcher(it) }
             }
-            IOSFooter("يطلب القفل البصمة أو رمز الجهاز عند فتح التطبيق. إخفاء المحتوى يمنع أيضًا لقطات الشاشة داخل التطبيق.")
+            bioError?.let { Text(it, color = PM.danger, fontSize = 15.sp, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 8.dp)) }
+                ?: IOSFooter("يُطلب القفل عند فتح التطبيق. المكالمات الواردة تظهر عادي. إخفاء المحتوى يمنع أيضًا لقطات الشاشة داخل التطبيق.")
         }
     }
 }
@@ -260,14 +273,26 @@ private fun ChatsPage(core: Core, back: () -> Unit) {
     val ctx = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     ListPage("المحادثات", back) {
-        item { IOSCard { IOSToggleRow("الإرسال بزر الإدخال", core.sendOnEnter()) { core.setSendOnEnter(it) } } }
+        item {
+            IOSCard { IOSToggleRow("الإرسال بزر الإدخال", core.sendOnEnter()) { core.setSendOnEnter(it) } }
+            IOSFooter("زر الإدخال في لوحة المفاتيح يرسل الرسالة بدل سطر جديد.")
+        }
         item {
             IOSCard {
                 IOSToggleRow("حفظ الوسائط الواردة في الصور", core.saveToPhotos()) { core.setSaveToPhotos(it) }
                 IOSToggleRow("أصوات الإرسال والاستلام", io.github.za7ef.projectm.core.Sounds.enabled(ctx)) { io.github.za7ef.projectm.core.Sounds.setEnabled(ctx, it) }
             }
+            IOSFooter("الإعداد الافتراضي لكل المحادثات، ويمكن تغييره لكل محادثة من معلومات جهة الاتصال. لا يُحفظ شيء من الدردشات المقيّدة.")
         }
         item {
+            // 1.8.2: iOS «التنزيل التلقائي», enforced on arrival by the network type
+            IOSHeader("التنزيل التلقائي")
+            IOSCard(top = 0) {
+                listOf("الصور" to "autoPhoto", "الرسائل الصوتية" to "autoVoice", "الفيديو" to "autoVideo", "الملفات" to "autoFile").forEach { (t, k) -> AutoDownloadRow(core, t, k) }
+            }
+        }
+        item {
+            // Android only: background connection (no Google services); kept after the iOS groups
             IOSHeader("الاتصال بالخلفية")
             IOSCard(top = 0) {
                 IOSRow("الإشعارات", PMIcon.bell, chevron = true) {
@@ -281,10 +306,17 @@ private fun ChatsPage(core: Core, back: () -> Unit) {
             }
             IOSFooter("يُبقي التطبيق اتصالًا مشفّرًا بالخادم لاستلام الرسائل بدون خدمات Google. استثناؤه من توفير البطارية يمنع النظام من قطع الاتصال.")
         }
-        item { IOSCard(top = 30) { IOSRow("مسح كل المحادثات", color = PM.danger) { confirmClear = true } } }
+        item {
+            val bytes by produceState(-1L, confirmClear) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { core.mediaBytes() } }
+            IOSCard(top = 30) {
+                IOSRow("مساحة الوسائط", value = if (bytes < 0) "…" else android.text.format.Formatter.formatShortFileSize(ctx, bytes))
+                IOSRow("مسح كل المحادثات", color = PM.danger) { confirmClear = true }
+            }
+            IOSFooter("يحذف الرسائل والوسائط من هذا الجهاز فقط. جهات الاتصال والمجموعات تبقى.")
+        }
     }
     if (confirmClear) GlassAlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("مسح كل المحادثات؟") },
+        title = { Text("مسح كل المحادثات من هذا الجهاز؟") },
         text = { Text("تُمسح الرسائل والوسائط من كل المحادثات على هذا الجهاز. تبقى جهات الاتصال والمجموعات.") },
         confirmButton = { TextButton({ core.clearAllChats(); confirmClear = false }) { Text("مسح", color = PM.danger) } },
         dismissButton = { TextButton({ confirmClear = false }) { Text("إلغاء") } })
@@ -519,7 +551,7 @@ private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit)
     val uri = LocalUriHandler.current
     TextPage("حول التطبيق", back) {
         Text("Project M", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("الإصدار ${BuildConfig.VERSION_NAME} (البناء ${BuildConfig.VERSION_CODE}) · أندرويد", color = PM.secondary,
+        Text("الإصدار ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · أندرويد", color = PM.secondary,
             style = TextStyle(textDirection = TextDirection.Content))
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -586,5 +618,25 @@ private fun SToggle(icon: PMIcon, title: String, initial: Boolean, onChange: (Bo
         Glyph(icon, PM.accent, Modifier.size(20.dp))
         Text(title, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
         IOSSwitch(on) { on = it; onChange(it) }
+    }
+}
+
+/** iOS inline Picker row: value in the accent with an up/down chevron, choices in a glass menu. */
+@Composable
+private fun AutoDownloadRow(core: Core, title: String, key: String) {
+    val opts = listOf("always" to "Wi‑Fi والبيانات", "wifi" to "Wi‑Fi فقط", "never" to "أبدًا")
+    var v by remember { mutableStateOf(core.autoDownload(key)) }
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IOSRow(title, value = null, onClick = { menu = true })
+        Row(Modifier.align(Alignment.CenterEnd).padding(end = 20.dp, top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(opts.firstOrNull { it.first == v }?.second ?: "", color = PM.accent, fontSize = 17.sp)
+            Column(Modifier.padding(start = 6.dp)) {
+                Glyph(PMIcon.chevronUp, PM.accent, Modifier.size(9.dp)); Glyph(PMIcon.chevronDown, PM.accent, Modifier.size(9.dp))
+            }
+        }
+        GlassMenu(menu, { menu = false }, alignLeft = true, preferAbove = false, width = 220.dp, items = opts.map { (k, t) ->
+            GlassMenuItem(t, checked = v == k) { v = k; core.setAutoDownload(key, k) }
+        })
     }
 }

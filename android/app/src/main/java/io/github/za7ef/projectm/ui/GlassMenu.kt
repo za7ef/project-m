@@ -39,8 +39,8 @@ import androidx.compose.ui.window.PopupProperties
 class GlassMenuItem(val title: String, val icon: PMIcon? = null, val danger: Boolean = false, val checked: Boolean? = null,
                     val divider: Boolean = false, val keepOpen: Boolean = false, val onClick: () -> Unit)
 
-private val MENU_TINT = Color(0xFF1C1B26).copy(alpha = 0.72f)
-private val HAIRLINE = Color.White.copy(alpha = 0.10f)
+private val MENU_TINT get() = if (Appearance.dark) Color(0xFF1C1B26).copy(alpha = 0.72f) else Color(0xFFF7F7FA).copy(alpha = 0.86f)
+private val HAIRLINE get() = if (Appearance.dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
 
 /** Above the anchor when it fits (else below), its physical left or right edge lined up with the anchor's. */
 private class MenuPosition(val alignLeft: Boolean, val gap: Int, val preferAbove: Boolean, val onPlaced: (above: Boolean) -> Unit) : PopupPositionProvider {
@@ -143,6 +143,6 @@ fun GlassAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable ()
 
 /** Bottom-sheet look shared by the app's sheets: translucent dark glass with a 26 dp top. */
 object GlassSheet {
-    val color get() = Color(0xFF1C1B26).copy(alpha = 0.90f)
+    val color get() = if (Appearance.dark) Color(0xFF1C1B26).copy(alpha = 0.90f) else Color(0xFFF7F7FA).copy(alpha = 0.95f)
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
 }

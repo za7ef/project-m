@@ -91,14 +91,14 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                     val items = msgs.filter { it.attachment?.kind in kinds }
                     if (items.isEmpty()) EmptyTab("لا توجد وسائط") else
                         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+                            verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = listBottomPadding())) {
                             items(items, key = { it.id }) { m -> GridThumb(core, peer, m) { f, video, mime -> viewer = Triple(f, video, mime) } }
                         }
                 }
                 1 -> {
                     val items = msgs.flatMap { m -> LinkScan.links(m.text).map { m to it } }
                     if (items.isEmpty()) EmptyTab("لا توجد روابط") else
-                        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+                        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listBottomPadding())) {
                             item {
                                 IOSCard(top = 0) {
                                     items.forEach { (m, u) ->
@@ -120,7 +120,7 @@ fun MediaLinksDocsPage(core: Core, peer: String, back: () -> Unit) {
                     val kind = if (tab == 2) AttachmentKind.file else AttachmentKind.voice
                     val items = msgs.filter { it.attachment?.kind == kind }
                     if (items.isEmpty()) EmptyTab(if (tab == 2) "لا توجد مستندات" else "لا توجد صوتيات") else
-                        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 40.dp),
+                        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, listBottomPadding()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(items.size) { i ->
                                 val m = items[i]

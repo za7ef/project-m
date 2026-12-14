@@ -62,7 +62,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
     val canCall = contact && connected
     LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
     FullScreen(onDismiss) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     profiles[peer]?.status?.takeIf { it.isNotBlank() }?.let {
@@ -124,7 +124,6 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
                             Glyph(PMIcon.chevronSmall, PM.tertiary, Modifier.size(14.dp))
                         }
                     }
-                    IOSRow("إعادة ضبط التشفير", PMIcon.refresh) { onReset() }
                 }
             }
             item {

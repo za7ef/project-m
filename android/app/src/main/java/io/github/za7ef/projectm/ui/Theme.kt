@@ -22,22 +22,27 @@ import androidx.compose.ui.unit.sp
 
 /** Colors taken from the iOS app (AppSettings defaults and the iOS dark system colors). */
 object PM {
-    val bg = Color(0xFF000000)                 // iOS dark systemBackground
-    val surface = Color(0xFF1C1C1E)            // secondarySystemBackground / grouped cards
-    val surface2 = Color(0xFF2C2C2E)           // tertiary
-    val separator = Color(0xFF38383A)
-    val accent = Color(0xFF8C59F2)             // purple preset (0.55, 0.35, 0.95), as on his iPhone
-    val accentSoft = Color(0xFF2E2150)
-    val text = Color(0xFFFFFFFF)
-    val secondary = Color(0x99EBEBF5)          // iOS secondaryLabel (dark)
-    val tertiary = Color(0x4DEBEBF5)
-    val danger = Color(0xFFFF453A)
-    val green = Color(0xFF30D158)
-    val outBubble = Color(0xFF8C59F2)          // the purple preset (0.55, 0.35, 0.95)
-    val inBubble = Color(0xFF333338)           // RGBA.darkGray (0.20, 0.20, 0.22)
-    /** chat wallpaper: the navy-purple gradient of the iPhone app */
-    val chatTop = Color(0xFF2C2E4C)
-    val chatBottom = Color(0xFF1B1C30)
+    // 1.8.2: light and dark palettes (iOS system colours); the accent and bubbles follow «المظهر»
+    private val d get() = Appearance.dark
+    val bg get() = if (d) Color(0xFF000000) else Color(0xFFF2F2F7)           // systemGroupedBackground
+    val surface get() = if (d) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)      // grouped cards
+    val surface2 get() = if (d) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val separator get() = if (d) Color(0xFF38383A) else Color(0xFFC6C6C8)
+    val accent get() = Appearance.accent
+    val accentSoft get() = Appearance.accent.copy(alpha = if (d) 0.28f else 0.18f)
+    val text get() = if (d) Color(0xFFFFFFFF) else Color(0xFF000000)
+    val secondary get() = if (d) Color(0x99EBEBF5) else Color(0x993C3C43)  // secondaryLabel
+    val tertiary get() = if (d) Color(0x4DEBEBF5) else Color(0x4D3C3C43)
+    val danger get() = if (d) Color(0xFFFF453A) else Color(0xFFFF3B30)
+    val green get() = if (d) Color(0xFF30D158) else Color(0xFF34C759)
+    val outBubble get() = Appearance.sentColor
+    val inBubble get() = Appearance.receivedFill
+    /** glass fill that reads on both palettes */
+    val glassTint get() = if (d) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.6f)
+    val switchOff get() = if (d) Color(0xFF39393D) else Color(0xFFE9E9EB)
+    /** chat wallpaper: the navy-purple gradient of the iPhone app (a soft light version in light mode) */
+    val chatTop get() = if (d) Color(0xFF2C2E4C) else Color(0xFFE9EAF6)
+    val chatBottom get() = if (d) Color(0xFF1B1C30) else Color(0xFFF6F6FB)
     val avatarGradients = listOf(
         listOf(Color(0xFFFF9E6B), Color(0xFFFF5E61)),
         listOf(Color(0xFF7AD6A8), Color(0xFF2EB57D)),
@@ -47,7 +52,14 @@ object PM {
     )
 }
 
-private val scheme = darkColorScheme(
+@Composable
+private fun pmScheme(dark: Boolean): ColorScheme = if (dark) darkColorScheme(
+    primary = PM.accent, onPrimary = Color.White,
+    secondary = PM.accent, background = PM.bg, onBackground = PM.text,
+    surface = PM.surface, onSurface = PM.text, surfaceVariant = PM.surface2, onSurfaceVariant = PM.secondary,
+    surfaceContainer = PM.surface, surfaceContainerHigh = PM.surface2, surfaceContainerLow = PM.surface,
+    error = PM.danger, outline = PM.surface2, outlineVariant = PM.surface2,
+) else lightColorScheme(
     primary = PM.accent, onPrimary = Color.White,
     secondary = PM.accent, background = PM.bg, onBackground = PM.text,
     surface = PM.surface, onSurface = PM.text, surfaceVariant = PM.surface2, onSurfaceVariant = PM.secondary,
@@ -58,7 +70,17 @@ private val scheme = darkColorScheme(
 /** Arabic, right to left, dark, purple accent; system Arabic font (no bundled fonts). */
 @Composable
 fun PMTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, typography = Typography()) {
+    // 1.8.2: «الوضع» تلقائي / فاتح / داكن, applied to every screen
+    val sys = androidx.compose.foundation.isSystemInDarkTheme()
+    if (Appearance.systemDark != sys) Appearance.systemDark = sys
+    val view = androidx.compose.ui.platform.LocalView.current
+    val darkNow = Appearance.dark
+    androidx.compose.runtime.SideEffect {
+        (view.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !darkNow; isAppearanceLightNavigationBars = !darkNow }
+        }
+    }
+    MaterialTheme(colorScheme = pmScheme(Appearance.dark), typography = Typography()) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Surface(color = PM.bg, contentColor = PM.text, modifier = Modifier.fillMaxSize()) { content() }
         }
@@ -105,19 +127,24 @@ fun SectionTitle(t: String) =
 /** List padding under the soft top bar and above the floating tab bar. */
 @Composable
 fun tabListPadding(): PaddingValues =
-    PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp, bottom = 120.dp)
+    PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp, bottom = listBottomPadding())
+
+/** 1.8.2: room under every scrolling list: the system navigation bar + the floating tab bar (≈ 76 dp) + a margin,
+ *  so the last row always scrolls clear of both. */
+@Composable
+fun listBottomPadding(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp + 32.dp
 
 /** iOS insetGrouped List section: a #1C1C1E card, radius 26, rows separated by inset hairlines. */
 @Composable
 fun ListCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(26.dp))
-        .background(Color(0xFF1C1C1E)), content = content)
+        .background(PM.surface), content = content)
 }
 
 /** Hairline between rows of a [ListCard], inset past the avatar like iOS. */
 @Composable
 fun RowHairline(inset: Dp = 76.dp) {
-    Box(Modifier.fillMaxWidth().padding(start = inset).height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))
+    Box(Modifier.fillMaxWidth().padding(start = inset).height(0.5.dp).background(PM.separator))
 }
 
 /** iOS .searchable field under the large title: glass capsule with a magnifier and a placeholder. */

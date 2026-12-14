@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 /** iOS UISwitch: 51×31, app-accent track when on, white knob with a soft shadow. */
 @Composable
 fun IOSSwitch(on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    val track by animateColorAsState(if (on) PM.accent else Color(0xFF39393D), label = "sw")
+    val track by animateColorAsState(if (on) PM.accent else PM.switchOff, label = "sw")
     val x by animateDpAsState(if (on) 22.dp else 2.dp, spring(dampingRatio = 0.8f, stiffness = 500f), label = "swx")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // iOS mirrors UISwitch in Arabic: OFF thumb at the start (right in RTL), ON at the end. requiredSize stops a long

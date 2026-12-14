@@ -71,7 +71,7 @@ fun PolicyScreen(kind: PolicyKind, back: () -> Unit) {
 @Composable
 fun TextPage(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 100.dp, bottom = 120.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 100.dp).padding(bottom = listBottomPadding())
             .navigationBarsPadding(), content = content)
         SoftTopBar(title, back = back)
     }

@@ -88,7 +88,7 @@ fun MemberPicker(core: Core, title: String, confirm: String, askName: Boolean, i
     }
     val ok = (allowEmpty || picked.isNotEmpty()) && (!askName || name.isNotBlank())
     FullScreen(onDismiss) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             if (askName) item {
                 GlassField(name, if (title.contains("مجموعة")) "اسم المجموعة" else "اسم القائمة") { if (it.length <= GroupInfo.MAX_NAME) name = it }
             }
@@ -181,7 +181,7 @@ fun NewGroupFlow(core: Core, onDismiss: () -> Unit, onCreated: (String) -> Unit)
         return
     }
     FullScreen({ step = 0 }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             item { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { PhotoField(photo, name.ifEmpty { "م" }) { photo = it } } }
             item {
                 GlassField(name, "اسم المجموعة") { if (it.length <= GroupInfo.MAX_NAME) name = it }
@@ -248,7 +248,7 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
         core.updateGroup(gid, n, photo, a.ifEmpty { null }) { ok -> if (ok) editing = false else Toast.makeText(ctx, "تعذّر الحفظ.", Toast.LENGTH_SHORT).show() }
     }
     FullScreen(onDismiss) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatAvatar(core, ChatID.group(gid), 110.dp)
@@ -330,7 +330,7 @@ private fun ListInfoScreen(core: Core, id: String, onDismiss: () -> Unit, onDele
     var editing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     FullScreen(onDismiss) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             item {
                 Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatAvatar(core, ChatID.list(id), 90.dp)

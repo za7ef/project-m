@@ -144,7 +144,7 @@ fun Composer(
                             if (sendOnEnter && v.endsWith("\n") && v.length == text.length + 1 && v.trim().isNotEmpty()) { onText(v.dropLast(1)); onSend() }
                             else onText(v)
                         }, maxLines = 6, enabled = !recording,
-                        textStyle = TextStyle(fontSize = 17.sp, color = Color.White, textDirection = TextDirection.Content),
+                        textStyle = TextStyle(fontSize = 17.sp, color = PM.text, textDirection = TextDirection.Content),
                         cursorBrush = SolidColor(PM.outBubble),
                         modifier = Modifier.fillMaxWidth().alpha(if (recording) 0f else 1f).padding(horizontal = 16.dp, vertical = 12.dp)
                             .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)

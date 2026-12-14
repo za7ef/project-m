@@ -495,7 +495,7 @@ fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
     Row(modifier.height(36.dp).glass(RoundedCornerShape(50)).padding(3.dp)) {
         labels.forEachIndexed { i, l ->
             Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
-                .background(if (i == selected) Color.White.copy(alpha = 0.22f) else Color.Transparent).clickable { onSelect(i) },
+                .background(if (i == selected) (if (Appearance.dark) Color.White.copy(alpha = 0.22f) else Color.White) else Color.Transparent).clickable { onSelect(i) },
                 contentAlignment = Alignment.Center) {
                 Text(l, color = PM.text, fontSize = 14.sp, fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal)
             }

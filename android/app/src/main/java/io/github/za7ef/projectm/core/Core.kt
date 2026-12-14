@@ -112,6 +112,9 @@ class Core(private val context: Context) {
     }
 
     val loginName: String? get() = secrets?.let { it.loginName ?: it.username }
+    /** 1.8.2 (iOS suggestSeparateHandle): nudge once when the public handle equals the login name */
+    val suggestSeparateHandle: Boolean get() = secrets?.let { s -> !uiPrefs.getBoolean("handlePromptDismissed", false) && (s.loginName ?: s.username) == s.username } ?: false
+    fun dismissHandlePrompt() = uiPrefs.edit().putBoolean("handlePromptDismissed", true).apply()
     val serverUrl: String get() = secrets?.serverURL ?: DEFAULT_SERVER
 
     // MARK: persistence
@@ -1035,10 +1038,19 @@ class Core(private val context: Context) {
         persist()
     }
 
-    /** iOS defaults: photos and voice always, video and files on Wi-Fi only. */
+    /** 1.8.2 «التنزيل التلقائي» (iOS AutoDownload): "always" | "wifi" | "never" per kind.
+     *  iOS defaults: photos and voice always, video and files on Wi-Fi only. */
+    fun autoDownload(key: String): String = uiPrefs.getString(key, null) ?: when (key) { "autoPhoto", "autoVoice" -> "always"; else -> "wifi" }
+    fun setAutoDownload(key: String, v: String) = uiPrefs.edit().putString(key, v).apply()
+    private fun allowed(key: String) = when (autoDownload(key)) { "always" -> true; "never" -> false; else -> !onCellular() }
+    /** «مساحة الوسائط»: bytes of every stored attachment on this device */
+    fun mediaBytes(): Long = runCatching { io.github.za7ef.projectm.data.MediaFiles.dir(context).walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
+
     private fun shouldAutoDownload(k: AttachmentKind): Boolean = when (k) {
-        AttachmentKind.image, AttachmentKind.voice -> true
-        AttachmentKind.video, AttachmentKind.file -> !onCellular()
+        AttachmentKind.image -> allowed("autoPhoto")
+        AttachmentKind.voice -> allowed("autoVoice")
+        AttachmentKind.video -> allowed("autoVideo")
+        AttachmentKind.file -> allowed("autoFile")
         AttachmentKind.location -> false
         AttachmentKind.sticker -> true            // a few KB, shown without tapping (like WhatsApp / iOS)
         AttachmentKind.gif -> true
@@ -1468,8 +1480,8 @@ class Core(private val context: Context) {
     // 1.7 Settings (iOS AppSettings)
     fun readReceipts() = uiPrefs.getBoolean("readReceipts", true)
     fun setReadReceipts(v: Boolean) = uiPrefs.edit().putBoolean("readReceipts", v).apply()
-    fun showPreview() = uiPrefs.getBoolean("showPreview", true)
-    fun setShowPreview(v: Boolean) { uiPrefs.edit().putBoolean("showPreview", v).apply(); chats.value = chats.value.toMap() }
+    fun showPreview() = io.github.za7ef.projectm.ui.Appearance.showPreview
+    fun setShowPreview(v: Boolean) { io.github.za7ef.projectm.ui.Appearance.updateShowPreview(v); chats.value = chats.value.toMap() }
     fun hideInSwitcher() = uiPrefs.getBoolean("hideInSwitcher", false)
     fun setHideInSwitcher(v: Boolean) { uiPrefs.edit().putBoolean("hideInSwitcher", v).apply(); hideContent.value = v }
     val hideContent = MutableStateFlow(false)

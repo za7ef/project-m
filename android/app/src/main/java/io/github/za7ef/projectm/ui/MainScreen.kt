@@ -118,7 +118,7 @@ private fun GlassTabBar(selected: Tab, badges: Map<Tab, Int>, select: (Tab) -> U
     val shape = RoundedCornerShape(50)
     BoxWithConstraints(Modifier.navigationBarsPadding().padding(start = 22.dp, end = 22.dp, bottom = 8.dp).fillMaxWidth().height(64.dp)
         .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
-        .glass(shape, tint = Color(0xFF1C1C1E).copy(alpha = 0.55f), blur = 22.dp)) {
+        .glass(shape, tint = PM.surface.copy(alpha = 0.55f), blur = 22.dp)) {
         val n = Tab.entries.size
         val itemW = (maxWidth - 8.dp) / n
         val x by animateDpAsState(itemW * selected.ordinal, spring(dampingRatio = 0.78f, stiffness = 420f), label = "pill")
@@ -241,7 +241,7 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
         })
     }
     if (lockedOpen) FullScreen({ lockedOpen = false }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = 40.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp, bottom = listBottomPadding())) {
             itemsIndexed(lockedChats, key = { _, c -> c.peer }) { i, c ->
                 ChatRow(core, c, profiles.hashCode(), separator = i > 0) { lockedOpen = false; open(c.peer) }
             }
@@ -267,17 +267,18 @@ fun ChatListScreen(core: Core, update: UpdateInfo?, compose: () -> Unit, open: (
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") profilesKey: Int, separator: Boolean,
                     onLongClick: () -> Unit = {}, onClick: () -> Unit) {
-    val last = c.messages.lastOrNull()?.takeIf { core.showPreview() }   // 1.7: «معاينة آخر رسالة»
+    val last = c.messages.lastOrNull()?.takeIf { Appearance.showPreview }
+    val compact = Appearance.density == ListDensity.compact   // 1.8.2: «كثافة القائمة»   // 1.7: «معاينة آخر رسالة»
     val typingMap by core.typing.collectAsStateWithLifecycle()
     val typingLine = remember(typingMap, c.peer) { core.typingText(c.peer, typingMap) }
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.padding(start = 12.dp)) { ChatAvatar(core, c.peer, 50.dp) }
+        Box(Modifier.padding(start = 12.dp)) { ChatAvatar(core, c.peer, if (compact) 40.dp else 50.dp) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             if (separator) Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
-            Row(Modifier.padding(top = 10.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.padding(top = if (compact) 6.dp else 10.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(core.chatTitle(c.peer), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(core.chatTitle(c.peer), fontWeight = FontWeight.SemiBold, fontSize = if (compact) 16.sp else 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false))
                         // 1.8 (iOS): bell.slash next to the name of a muted chat
                         if (core.isMuted(c.peer)) BellSlash(PM.secondary, Modifier.padding(start = 6.dp).size(13.dp))
@@ -285,8 +286,8 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
                     // 1.8 (iOS): «يكتب…» replaces the preview while someone is typing
                     if (typingLine.isNotEmpty()) Text(typingLine, color = PM.accent, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
                     else Text(last?.let { m -> (if (m.sender != null && !m.outgoing && m.system != true && m.deleted != true) core.displayName(m.sender) + ": " else "") + preview(m) }
-                        ?: core.chatSubtitle(c.peer), color = PM.secondary, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp))
+                        ?: core.chatSubtitle(c.peer), color = PM.secondary, fontSize = 15.sp, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = if (compact) 1.dp else 3.dp))
                 }
                 Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -302,7 +303,7 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
         }
     }
 }
