@@ -38,18 +38,8 @@ final class AdminModel {
     }
     func lock() { AdminKeys.shared.lock(); unlocked = false }
 
-    func enroll() async {
-        error = nil
-        do {
-            let body = try AdminKeys.shared.create()
-            _ = try await AdminAPI.call("POST", "/enroll", body, signed: false)
-            AdminKeys.shared.markEnrolled()
-            enrolled = true
-        } catch {
-            if (error as? AdminError)?.code == "already_enrolled" { AdminKeys.shared.forget(); unlocked = false }
-            self.error = error.localizedDescription
-        }
-    }
+    /// This phone handed admin to another phone: back to the enroll screen.
+    func didForgetKeys() { enrolled = false; unlocked = false; error = nil }
 
     /// Runs an admin call and turns failures into the visible error line.
     @discardableResult
@@ -75,25 +65,6 @@ struct LockView: View {
         }
         .padding()
         .task { if model.error == nil { await model.unlock() } }
-    }
-}
-
-struct EnrollView: View {
-    @Environment(AdminModel.self) private var model
-    @State private var busy = false
-    var body: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "key.viewfinder").font(.system(size: 60)).foregroundStyle(.indigo.gradient)
-            Text("ربط هذا الجوال بالخادم").font(.title2.bold())
-            Text("يُنشأ مفتاحان على هذا الجوال: مفتاح توقيع داخل Secure Enclave لا يخرج منه أبدًا، ومفتاح لفك تشفير البلاغات. يحفظ الخادم الجزء العام فقط، ولا يقبل أي أمر إدارة إلا موقّعًا من هذا الجوال بعد Face ID.\n\nأول جهاز يُربط هو الوحيد المقبول.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal)
-            if let e = model.error { Text(e).foregroundStyle(.red).multilineTextAlignment(.center).padding(.horizontal) }
-            Button { busy = true; Task { await model.enroll(); busy = false } } label: {
-                if busy { ProgressView() } else { Text("ربط الجوال").padding(.horizontal, 24).padding(.vertical, 6) }
-            }.buttonStyle(.glassProminent).disabled(busy)
-            Spacer()
-        }.padding()
     }
 }
 

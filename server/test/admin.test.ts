@@ -1,6 +1,7 @@
 // Copyright © 2026 za7ef
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { createServer } from "../src/server";
+import { Admin } from "../src/admin";
 
 let srv: ReturnType<typeof createServer>;
 let base = "";
@@ -50,7 +51,7 @@ test("enroll: proof required, first key wins, info is public", async () => {
   r = await fetch(base + "/v1/admin/enroll", { method: "POST", body: JSON.stringify({ signPub, boxPub, proof: await sign(keys.privateKey, "enroll\n" + boxPub) }) });
   expect(r.status).toBe(409);
   const info = await (await fetch(base + "/v1/admin/info")).json();
-  expect(info).toEqual({ enrolled: true, boxPub, registration: "open" });
+  expect(info).toEqual({ enrolled: true, boxPub, signFp: Admin.fp(signPub), registration: "open" });
 });
 
 test("signatures: wrong key, stale time, replayed nonce, tampered body are rejected", async () => {
@@ -221,4 +222,41 @@ test("host backup snapshot is parsed", async () => {
   expect(h.cron[0]).toContain("pm-backup");
   expect(h.log).toEqual(["uploaded ok"]);
   expect(h.disk.usedPercent).toBe(31);
+});
+
+async function newPhone() {
+  const k = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const sp = Buffer.from(await crypto.subtle.exportKey("raw", k.publicKey)).toString("base64");
+  const bp = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
+  return { k, signPub: sp, boxPub: bp, proof: await sign(k.privateKey, "enroll\n" + bp) };
+}
+
+test("transfer: staged re-sealed reports move to the new key, the old key stops working", async () => {
+  // one report re-sealed by the old phone, one left behind
+  await reg("tr1", tok("t"));
+  const mk = async () => (await (await fetch(base + "/v1/reports", { method: "POST", headers: H(tok("t")), body: JSON.stringify({ kind: "problem", sealed: b64("old") }) })).json()).id;
+  const a = await mk(), c = await mk();
+  const list = (await (await adm("GET", "/reports?kind=problem")).json()).reports;
+  expect(list.find((x: any) => x.id === a).readable).toBe(true);
+  const np = await newPhone();
+  const decoy = await newPhone();
+  expect((await adm("POST", `/reports/${a}/reseal`, { sealed: b64("new"), to: np.boxPub })).status).toBe(200);
+  expect((await adm("POST", `/reports/${c}/reseal`, { sealed: b64("decoy"), to: decoy.boxPub })).status).toBe(200);
+  // unsigned or wrong proof is refused
+  expect((await fetch(base + "/v1/admin/rekey", { method: "POST", body: JSON.stringify(np) })).status).toBe(401);
+  expect((await adm("POST", "/rekey", { ...np, proof: decoy.proof })).status).toBe(400);
+  expect((await adm("POST", "/rekey", { signPub, boxPub, proof: await sign(keys.privateKey, "enroll\n" + boxPub) })).status).toBe(400);
+  const r = await (await adm("POST", "/rekey", { signPub: np.signPub, boxPub: np.boxPub, proof: np.proof })).json();
+  expect(r.ok).toBe(true);
+  expect(r.resealed).toBe(1);
+  expect((await adm("GET", "/stats")).status).toBe(401);                       // old phone is out
+  keys = np.k; signPub = np.signPub;
+  const ra = await (await adm("GET", `/reports/${a}`)).json();
+  expect(ra.sealed).toBe(b64("new")); expect(ra.readable).toBe(true);
+  const rc = await (await adm("GET", `/reports/${c}`)).json();
+  expect(rc.sealed).toBe(b64("old")); expect(rc.readable).toBe(false);          // decoy staging was dropped
+  const info = await (await fetch(base + "/v1/admin/info")).json();
+  expect(info.boxPub).toBe(np.boxPub); expect(info.signFp).toBe(Admin.fp(np.signPub));
+  const k = await (await adm("GET", "/keys")).json();
+  expect(k.event).toBe("transfer");
 });

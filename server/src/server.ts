@@ -225,6 +225,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       },
       registration: admin.registration(),
       reports: admin.reportCounts(),
+      adminKeys: admin.keysInfo(),
       backup: hostInfo(dataDir),
     };
   }
@@ -241,17 +242,19 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       if (admin.enrolled()) return json({ error: "already_enrolled" }, 409);
       if (!Admin.validKeys(b?.signPub, b?.boxPub) || !(await Admin.verify(b.signPub, "enroll\n" + b.boxPub, String(b?.proof ?? ""))))
         return json({ error: "bad_keys" }, 400);
-      admin.setKeys(b.signPub, b.boxPub);
+      admin.setKeys(b.signPub, b.boxPub, "enroll");
       return json({ ok: true });
     }
     if (!(await admin.check(req, url, raw))) return json({ error: "unauthorized" }, 401);
 
+    // 2.9.1 phone transfer, signed by the current (old) phone; staged re-sealed reports move with it
     if (path === "/rekey" && req.method === "POST") {
       if (!Admin.validKeys(b?.signPub, b?.boxPub) || !(await Admin.verify(b.signPub, "enroll\n" + b.boxPub, String(b?.proof ?? ""))))
         return json({ error: "bad_keys" }, 400);
-      admin.setKeys(b.signPub, b.boxPub);
-      return json({ ok: true });
+      if (b.signPub === admin.signPubRaw()) return json({ error: "same_key" }, 400);
+      return json({ ok: true, ...admin.rekey(b.signPub, b.boxPub) });
     }
+    if (path === "/keys" && req.method === "GET") return json(admin.keysInfo());
     if (path === "/stats" && req.method === "GET") return json(stats());
 
     if (path === "/users" && req.method === "GET") {
@@ -305,7 +308,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       const st = url.searchParams.get("status"), kind = url.searchParams.get("kind");
       return json({ reports: admin.reports(st && (REPORT_STATUSES as readonly string[]).includes(st) ? st : null, kind && (REPORT_KINDS as readonly string[]).includes(kind) ? kind : null) });
     }
-    const rm = /^\/reports\/([0-9a-f]{32})(?:\/(status|reply))?$/.exec(path);
+    const rm = /^\/reports\/([0-9a-f]{32})(?:\/(status|reply|reseal))?$/.exec(path);
     if (rm) {
       const r = admin.report(rm[1]);
       if (!r) return json({ error: "not_found" }, 404);
@@ -314,6 +317,12 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       if (rm[2] === "status" && req.method === "POST") {
         if (!(REPORT_STATUSES as readonly string[]).includes(b?.status)) return json({ error: "bad_request" }, 400);
         admin.setReportStatus(r.id, b.status);
+        return json({ ok: true });
+      }
+      if (rm[2] === "reseal" && req.method === "POST") {
+        // the old phone opened it and sealed it again to the new phone's box key; applied only by /rekey to that key
+        if (!isB64(b?.sealed, MAX_REPORT_B64) || !Admin.validKeys(admin.signPubRaw(), b?.to)) return json({ error: "bad_request" }, 400);
+        admin.stageReseal(r.id, b.sealed, b.to);
         return json({ ok: true });
       }
       if (rm[2] === "reply" && req.method === "POST") {
@@ -467,7 +476,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
 
       // 2.9: public half of the admin keys, so apps can seal reports to the admin
       if (url.pathname === "/v1/admin/info" && req.method === "GET")
-        return json({ enrolled: admin.enrolled(), boxPub: admin.boxPub(), registration: admin.registration() });
+        return json({ enrolled: admin.enrolled(), boxPub: admin.boxPub(), signFp: admin.signFp(), registration: admin.registration() });
       if (url.pathname.startsWith("/v1/admin/")) return adminRoute(req, url, ip);
 
       const me = await auth(req);

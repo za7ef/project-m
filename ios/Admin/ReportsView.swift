@@ -29,6 +29,7 @@ struct ReportsView: View {
                                 if let t = r["target"] as? String { Text("← @" + t).foregroundStyle(.red).environment(\.layoutDirection, .leftToRight) }
                                 Spacer()
                                 Text(statusNames[r["status"] as? String ?? ""] ?? "").font(.caption.bold()).foregroundStyle(statusColors[r["status"] as? String ?? ""] ?? .gray)
+                                if r["readable"] as? Bool == false { Image(systemName: "lock.slash").font(.caption).foregroundStyle(.secondary) }
                             }
                             Text(dateText(r["ts"])).font(.caption).foregroundStyle(.secondary)
                         }
@@ -156,7 +157,12 @@ struct ReportDetailView: View {
         do {
             let d = try AdminKeys.shared.openReport(x["sealed"] as? String ?? "")
             plain = try JSONSerialization.jsonObject(with: d) as? [String: Any]
-        } catch { openError = error.localizedDescription }
+        } catch {
+            // 1.1: sealed to an earlier admin phone and not re-sealed during the transfer
+            openError = x["readable"] as? Bool == false
+                ? "مختوم بمفتاح جوال إدارة قديم، ولا يمكن فكّه على هذا الجوال. يبقى ظاهرًا لمعرفة المُبلِّغ ووقت البلاغ فقط."
+                : error.localizedDescription
+        }
     }
 
     func setStatus(_ s: String) {

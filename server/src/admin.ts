@@ -41,6 +41,11 @@ export class Admin {
     for (const [c, t] of [["state", "TEXT"], ["state_until", "INTEGER"], ["must_rename", "INTEGER"],
       ["state_reason", "TEXT"], ["state_at", "INTEGER"], ["restrict_flags", "TEXT"], ["restrict_until", "INTEGER"], ["device", "TEXT"]])
       if (!cols.includes(c)) db.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`);
+    // 2.9.1: which admin box key each report is sealed to, and a staged copy re-sealed for a phone transfer
+    const rcols = (db.query("PRAGMA table_info(reports)").all() as { name: string }[]).map((c) => c.name);
+    for (const c of ["box", "sealed_next", "next_box"]) if (!rcols.includes(c)) db.exec(`ALTER TABLE reports ADD COLUMN ${c} TEXT`);
+    const cur = this.boxFp();
+    if (cur) db.query("UPDATE reports SET box = ? WHERE box IS NULL").run(cur);
   }
 
   private meta(k: string): string | null {
@@ -52,7 +57,36 @@ export class Admin {
   enrolled() { return !!this.meta("admin_sign_pub"); }
   boxPub() { return this.meta("admin_box_pub"); }
   /** Trust on first use: only while no admin key exists. Later changes must be signed by the current key. */
-  setKeys(signPub: string, boxPub: string) { this.setMeta("admin_sign_pub", signPub); this.setMeta("admin_box_pub", boxPub); }
+  setKeys(signPub: string, boxPub: string, event: "enroll" | "transfer" = "enroll") {
+    this.setMeta("admin_sign_pub", signPub); this.setMeta("admin_box_pub", boxPub)
+    this.setMeta("admin_keys_at", String(Date.now())); this.setMeta("admin_keys_event", event)
+    this.nonces.clear()
+  }
+  static fp(pubB64: string | null) {
+    if (!pubB64) return null;
+    return new Bun.CryptoHasher("sha256").update(Buffer.from(pubB64, "base64")).digest("hex").slice(0, 16);
+  }
+  signPubRaw() { return this.meta("admin_sign_pub"); }
+  signFp() { return Admin.fp(this.meta("admin_sign_pub")); }
+  boxFp() { return Admin.fp(this.meta("admin_box_pub")); }
+  keysInfo() { return { at: Number(this.meta("admin_keys_at") ?? 0) || null, event: this.meta("admin_keys_event"), signFp: this.signFp(), boxFp: this.boxFp() } }
+
+  // ---- phone transfer: stage reports re-sealed to the new box key, swap them in at /rekey ----
+  stageReseal(id: string, sealed: string, nextBox: string) {
+    return this.db.query("UPDATE reports SET sealed_next = ?, next_box = ? WHERE id = ?").run(sealed, Admin.fp(nextBox), id).changes > 0;
+  }
+  /** Atomically: staged copies for this new key replace the old ciphertext; other staged copies are dropped. */
+  rekey(signPub: string, boxPub: string) {
+    const nfp = Admin.fp(boxPub);
+    let moved = 0;
+    this.db.transaction(() => {
+      moved = this.db.query("UPDATE reports SET sealed = sealed_next, box = next_box WHERE next_box = ? AND sealed_next IS NOT NULL").run(nfp).changes;
+      this.db.exec("UPDATE reports SET sealed_next = NULL, next_box = NULL");
+      this.setKeys(signPub, boxPub, "transfer");
+    })();
+    const left = (this.db.query("SELECT COUNT(*) AS c FROM reports WHERE box IS NOT ? ").get(nfp) as { c: number }).c;
+    return { resealed: moved, unreadable: left };
+  }
 
   static validKeys(signPub: unknown, boxPub: unknown) {
     return isB64(signPub, 200) && Buffer.from(signPub, "base64").length === 65 && Buffer.from(signPub, "base64")[0] === 4 &&
@@ -159,19 +193,23 @@ export class Admin {
   // ---- reports ----
   addReport(kind: string, reporter: string, target: string | null, sealed: string) {
     const id = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
-    this.db.query("INSERT INTO reports (id, kind, reporter, target, sealed, status, ts, updated) VALUES (?,?,?,?,?,'new',?,?)")
-      .run(id, kind, reporter, target, sealed, Date.now(), Date.now());
+    this.db.query("INSERT INTO reports (id, kind, reporter, target, sealed, status, ts, updated, box) VALUES (?,?,?,?,?,'new',?,?,?)")
+      .run(id, kind, reporter, target, sealed, Date.now(), Date.now(), this.boxFp());
     return id;
   }
   reportsSince(reporter: string, ms: number) {
     return (this.db.query("SELECT COUNT(*) AS c FROM reports WHERE reporter = ? AND ts > ?").get(reporter, Date.now() - ms) as { c: number }).c;
   }
   reports(status: string | null, kind: string | null) {
-    return this.db.query(`SELECT id, kind, reporter, target, status, ts, updated, length(sealed) AS size FROM reports
-      WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR kind = ?2) ORDER BY ts DESC LIMIT 300`).all(status, kind);
+    return this.db.query(`SELECT id, kind, reporter, target, status, ts, updated, length(sealed) AS size, (box IS ?3) AS readable FROM reports
+      WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR kind = ?2) ORDER BY ts DESC LIMIT 300`).all(status, kind, this.boxFp())
+      .map((r: any) => ({ ...r, readable: r.readable === 1 }));
   }
   report(id: string) {
-    return this.db.query("SELECT id, kind, reporter, target, sealed, status, ts, updated FROM reports WHERE id = ?").get(id) as any;
+    const r = this.db.query("SELECT id, kind, reporter, target, sealed, status, ts, updated, box FROM reports WHERE id = ?").get(id) as any;
+    if (!r) return null;
+    const { box, ...rest } = r;
+    return { ...rest, readable: box === this.boxFp() };
   }
   setReportStatus(id: string, status: string) {
     return this.db.query("UPDATE reports SET status = ?, updated = ? WHERE id = ?").run(status, Date.now(), id).changes > 0;

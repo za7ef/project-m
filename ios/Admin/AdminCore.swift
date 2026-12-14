@@ -18,13 +18,16 @@ struct AdminError: Error, LocalizedError {
     var errorDescription: String? {
         switch code {
         case "unauthorized": return "الخادم رفض التوقيع. هذا الجهاز ليس مفتاح الإدارة المسجّل، أو وقت الجوال غير مضبوط."
-        case "already_enrolled": return "الخادم مربوط بمفتاح إدارة آخر. لا يمكن ربط جهاز جديد إلا بإعادة ضبط المفتاح من الخادم."
+        case "already_enrolled": return "الخادم مربوط بجوال إدارة آخر. انقل الإدارة من الجوال القديم: المزيد ← «نقل الإدارة لجوال جديد»."
         case "not_found": return "غير موجود."
         case "rate_limited": return "طلبات كثيرة، حاول بعد قليل."
         case "no_secure_enclave": return "هذا الجهاز لا يدعم Secure Enclave."
         case "auth_failed": return "لم يتم التحقق بـFace ID."
         case "no_keys": return "مفاتيح الإدارة غير موجودة على هذا الجهاز."
         case "bad_report": return "تعذّر فك تشفير البلاغ بمفتاح هذا الجهاز."
+        case "same_key": return "هذا هو المفتاح الحالي نفسه."
+        case "bad_keys": return "المفاتيح أو الإثبات غير صالح."
+        case "bad_offer": return "هذا ليس رمز نقل إدارة Project M."
         default: return "خطأ من الخادم (\(code))."
         }
     }
@@ -44,6 +47,19 @@ final class AdminKeys {
     /// Set once the server accepted this device's keys.
     var hasKeys: Bool { UserDefaults.standard.bool(forKey: "admin.enrolled") }
     func markEnrolled() { UserDefaults.standard.set(true, forKey: "admin.enrolled") }
+
+    /// 1.1: same 16-hex fingerprint the server reports (sha256 of the raw public key); the QR check code is its first 8.
+    static func fp(_ b64: String?) -> String? {
+        guard let b64, let d = Data(base64Encoded: b64) else { return nil }
+        return SHA256.hash(data: d).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 1.1: a fresh Face ID check for the transfer, even inside the session's reuse window.
+    static func confirm(_ reason: String) async throws {
+        let ctx = LAContext()
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) }
+        catch { throw AdminError(code: "auth_failed") }
+    }
 
     /// One Face ID check per session; the context is reused for signing (Apple's reuse window).
     func unlock() async throws {
