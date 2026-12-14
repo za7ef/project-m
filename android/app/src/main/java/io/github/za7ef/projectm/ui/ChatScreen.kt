@@ -763,7 +763,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                 if (m.hasGame && m.deleted != true) {
                     GameCard(core, peer, m, ink)
                 } else if (att) {
-                    AttachmentContent(core, peer, m, onOpen, flush = flush)
+                    AttachmentContent(core, peer, m, flush = flush, onOpen = onOpen)
                     if (m.text.isNotEmpty()) Text(m.text, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
                         style = TextStyle(textDirection = TextDirection.Content),
                         modifier = if (flush) Modifier.widthIn(max = 256.dp).padding(start = 12.dp, end = 12.dp, top = 6.dp) else Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))

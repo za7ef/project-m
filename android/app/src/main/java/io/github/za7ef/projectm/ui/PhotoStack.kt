@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import io.github.za7ef.projectm.data.attachment
 
 @Composable
 private fun rememberPhoto(core: Core, m: ChatMessage): ImageBitmap? {

@@ -91,7 +91,7 @@ fun durationText(sec: Double): String { val s = sec.toInt(); return "%d:%02d".fo
 
 /** Content of a bubble that carries an attachment (the caption is drawn by the bubble below it). */
 @Composable
-fun AttachmentContent(core: Core, peer: String, m: ChatMessage, onOpen: (File, AttachmentKind) -> Unit, flush: Boolean = false) {
+fun AttachmentContent(core: Core, peer: String, m: ChatMessage, flush: Boolean = false, onOpen: (File, AttachmentKind) -> Unit) {   // onOpen last: trailing-lambda callers
     val a = m.attachment ?: return
     val ctx = LocalContext.current
     val downloading by core.downloading.collectAsStateWithLifecycle()
