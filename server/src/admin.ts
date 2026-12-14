@@ -7,7 +7,7 @@ import { readFileSync, statSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 export const REPORT_KINDS = ["problem", "user"] as const;
-export const REPORT_STATUSES = ["new", "progress", "solved"] as const;
+export const REPORT_STATUSES = ["new", "progress", "solved", "rejected", "closed"] as const;
 export const MAX_REPORT_B64 = 2 * 1024 * 1024;   // sealed report incl. an optional screenshot
 export const MAX_NOTICE_TEXT = 2000;
 const SIG_WINDOW_MS = 5 * 60_000;
@@ -44,6 +44,9 @@ export class Admin {
     // 2.9.1: which admin box key each report is sealed to, and a staged copy re-sealed for a phone transfer
     const rcols = (db.query("PRAGMA table_info(reports)").all() as { name: string }[]).map((c) => c.name);
     for (const c of ["box", "sealed_next", "next_box"]) if (!rcols.includes(c)) db.exec(`ALTER TABLE reports ADD COLUMN ${c} TEXT`);
+    // 2.9.2: a status-change notice carries the new status (text stays NULL so 2.9/1.8 clients skip it)
+    const ncols = (db.query("PRAGMA table_info(notices)").all() as { name: string }[]).map((c) => c.name);
+    if (!ncols.includes("status")) db.exec("ALTER TABLE notices ADD COLUMN status TEXT");
     const cur = this.boxFp();
     if (cur) db.query("UPDATE reports SET box = ? WHERE box IS NULL").run(cur);
   }
@@ -220,13 +223,24 @@ export class Admin {
   }
 
   // ---- notices (announcements to everyone, sealed replies to one reporter) ----
-  addNotice(recipient: string | null, kind: "announce" | "reply", text: string | null, sealed: string | null, reportId: string | null) {
+  addNotice(recipient: string | null, kind: "announce" | "reply" | "status", text: string | null, sealed: string | null, reportId: string | null, status: string | null = null) {
     const ts = Date.now();
-    const r = this.db.query("INSERT INTO notices (recipient, kind, text, sealed, report_id, ts) VALUES (?,?,?,?,?,?)").run(recipient, kind, text, sealed, reportId, ts);
-    return { id: Number(r.lastInsertRowid), kind, text, sealed, reportId, ts };
+    const r = this.db.query("INSERT INTO notices (recipient, kind, text, sealed, report_id, ts, status) VALUES (?,?,?,?,?,?,?)").run(recipient, kind, text, sealed, reportId, ts, status);
+    return { id: Number(r.lastInsertRowid), kind, text, sealed, reportId, ts, status };
+  }
+  /** 2.9.2: changes the status and, if it really changed, tells the reporter (only them). Returns the notice or null. */
+  changeReportStatus(id: string, status: string) {
+    const r = this.db.query("SELECT reporter, status FROM reports WHERE id = ?").get(id) as { reporter: string; status: string } | null;
+    if (!r || r.status === status) return null;
+    this.setReportStatus(id, status);
+    return { to: r.reporter, notice: this.addNotice(r.reporter, "status", null, null, id, status) };
+  }
+  /** 2.9.2: the reporter's own reports only, for refreshing the status pills. */
+  reportStatusesOf(username: string) {
+    return this.db.query("SELECT id, status, updated FROM reports WHERE reporter = ? ORDER BY ts DESC LIMIT 500").all(username);
   }
   noticesFor(username: string, since: number) {
-    return this.db.query(`SELECT id, kind, text, sealed, report_id AS reportId, ts FROM notices
+    return this.db.query(`SELECT id, kind, text, sealed, report_id AS reportId, ts, status FROM notices
       WHERE id > ? AND (recipient IS NULL OR recipient = ?) ORDER BY id LIMIT 200`).all(since, username);
   }
   announcements() {

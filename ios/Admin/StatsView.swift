@@ -74,7 +74,7 @@ struct StatsView: View {
             Image(systemName: icon).font(.title2).foregroundStyle(c)
             Text("\(v)").font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
                 .contentTransition(.numericText()).animation(.snappy, value: v)
-            Text(t).font(.subheadline).foregroundStyle(.secondary)
+            Text(t).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 18)
         .glassEffect(.regular.tint(c.opacity(0.15)), in: .rect(cornerRadius: 22))

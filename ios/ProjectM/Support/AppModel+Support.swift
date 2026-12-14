@@ -6,7 +6,7 @@ import UIKit
 
 struct OfficialNotice: Codable, Identifiable, Equatable {
     let id: Int
-    let kind: String          // "announce" | "reply"
+    let kind: String          // "announce" | "reply" | "status" (2.9.2)
     let text: String
     let reportId: String?
     let date: Date
@@ -20,6 +20,30 @@ struct SentReport: Codable, Identifiable, Equatable {
     let target: String?
     let date: Date
     let replyKey: Data        // Curve25519 private key, raw (stays on this device)
+    var status: String? = nil // 2.9.2: new | progress | solved | rejected | closed (nil = not known yet → "new")
+}
+
+/// 2.9.2: how a report's status reads to the user.
+enum ReportStatus {
+    static func name(_ s: String?) -> String {
+        switch s ?? "new" {
+        case "progress": return "قيد العمل"
+        case "solved": return "تم الحل"
+        case "rejected": return "مرفوض"
+        case "closed": return "مغلق"
+        default: return "جديد"
+        }
+    }
+    static func icon(_ s: String?) -> String {
+        switch s ?? "new" {
+        case "progress": return "clock.arrow.circlepath"
+        case "solved": return "checkmark.circle.fill"
+        case "rejected": return "xmark.circle.fill"
+        case "closed": return "lock.fill"
+        default: return "circle.dotted"
+        }
+    }
+    static let known: Set<String> = ["new", "progress", "solved", "rejected", "closed"]
 }
 
 /// Exactly what a report contains, shown to the user field by field before sending.
@@ -110,6 +134,20 @@ extension AppModel {
         for n in list { addNotice(n) }
     }
 
+    /// 2.9.2: current status of this device's own reports (the server only returns the caller's reports).
+    func fetchReportStatuses() async {
+        guard let api, !sentReports.isEmpty,
+              let j = try? JSONSerialization.jsonObject(with: await api.request("GET", "v1/reports/mine")) as? [String: Any],
+              let list = j["reports"] as? [[String: Any]] else { return }
+        var changed = false
+        for r in list {
+            guard let id = r["id"] as? String, let st = r["status"] as? String, ReportStatus.known.contains(st),
+                  let i = sentReports.firstIndex(where: { $0.id == id }), sentReports[i].status != st else { continue }
+            sentReports[i].status = st; changed = true
+        }
+        if changed { LocalStore.saveJSON(sentReports, LocalStore.reportsURL) }
+    }
+
     func addNotice(_ n: [String: Any]) {
         guard let id = n["id"] as? Int, let kind = n["kind"] as? String, !notices.contains(where: { $0.id == id }) else { return }
         let date = Date(timeIntervalSince1970: Double(n["ts"] as? Int ?? 0) / 1000)
@@ -120,6 +158,15 @@ extension AppModel {
            let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: rep.replyKey),
            let plain = try? ReportSeal.open(sealed, with: key, info: ReportSeal.replyInfo) {
             text = String(decoding: plain, as: UTF8.self)
+        }
+        if kind == "status" {
+            // 2.9.2: only for reports sent from this install; anything else is skipped (but still counted as fetched)
+            UserDefaults.standard.set(max(id, UserDefaults.standard.integer(forKey: Self.lastNoticeKey)), forKey: Self.lastNoticeKey)
+            guard let st = n["status"] as? String, ReportStatus.known.contains(st),
+                  let i = sentReports.firstIndex(where: { $0.id == reportId }) else { return }
+            sentReports[i].status = st
+            LocalStore.saveJSON(sentReports, LocalStore.reportsURL)
+            text = "تم تحديث حالة بلاغك: " + ReportStatus.name(st)
         }
         guard let text else { return }   // a reply for a report sent from another install cannot be opened here
         notices.append(OfficialNotice(id: id, kind: kind, text: text, reportId: reportId, date: date))

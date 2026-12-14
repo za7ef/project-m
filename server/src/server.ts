@@ -316,7 +316,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       if (!rm[2] && req.method === "DELETE") { admin.deleteReport(r.id); return json({ ok: true }); }
       if (rm[2] === "status" && req.method === "POST") {
         if (!(REPORT_STATUSES as readonly string[]).includes(b?.status)) return json({ error: "bad_request" }, 400);
-        admin.setReportStatus(r.id, b.status);
+        const c = admin.changeReportStatus(r.id, b.status);
+        if (c) pushTo(c.to, { t: "notice", ...c.notice });
         return json({ ok: true });
       }
       if (rm[2] === "reseal" && req.method === "POST") {
@@ -330,8 +331,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (!isB64(b?.sealed, 64 * 1024)) return json({ error: "bad_request" }, 400);
         if (!store.userExists(r.reporter)) return json({ error: "not_found" }, 404);
         const n = admin.addNotice(r.reporter, "reply", null, b.sealed, r.id);
-        if (r.status === "new") admin.setReportStatus(r.id, "progress");
         pushTo(r.reporter, { t: "notice", ...n });
+        if (r.status === "new") { const c = admin.changeReportStatus(r.id, "progress"); if (c) pushTo(c.to, { t: "notice", ...c.notice }); }
         return json({ ok: true, id: n.id });
       }
       return json({ error: "not_found" }, 404);
@@ -892,6 +893,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         }
         return json({ ok: true, id: admin.addReport(kind, me, target, b.sealed) });
       }
+      // 2.9.2: statuses of my own reports (never anyone else's)
+      if (url.pathname === "/v1/reports/mine" && req.method === "GET") return json({ reports: admin.reportStatusesOf(me) });
       // 2.9 official notices: announcements to everyone and sealed replies to a reporter
       if (url.pathname === "/v1/notices" && req.method === "GET") {
         const since = Math.max(0, Number(url.searchParams.get("since") ?? "0") || 0);

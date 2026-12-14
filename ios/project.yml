@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.9.1"
-    CURRENT_PROJECT_VERSION: "21"
+    MARKETING_VERSION: "2.9.2"
+    CURRENT_PROJECT_VERSION: "22"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"
@@ -101,8 +101,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm.admin
         PRODUCT_NAME: ProjectMAdmin
-        MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "1.2"
+        CURRENT_PROJECT_VERSION: "5"
         GENERATE_INFOPLIST_FILE: "YES"
         INFOPLIST_KEY_CFBundleDisplayName: "PM Admin"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"

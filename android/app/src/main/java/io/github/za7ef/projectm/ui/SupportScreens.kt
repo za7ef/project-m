@@ -40,7 +40,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.core.Core
+import io.github.za7ef.projectm.core.Notice
 import io.github.za7ef.projectm.core.ReportDraft
+import io.github.za7ef.projectm.core.ReportStatus
+import io.github.za7ef.projectm.core.SentReport
 import io.github.za7ef.projectm.core.SupportText as T
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -181,20 +184,50 @@ private fun ReportPreviewPage(core: Core, d: ReportDraft, back: () -> Unit, done
 fun NoticesPage(core: Core, back: () -> Unit) {
     val notices by core.support.notices.collectAsStateWithLifecycle()
     val sent by core.support.sent.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { core.support.fetchNotices(); core.support.markSeen() }
+    LaunchedEffect(Unit) { core.support.fetchNotices(); core.support.fetchStatuses(); core.support.markSeen() }
     LaunchedEffect(notices.size) { core.support.markSeen() }
     ListPage(T.notices, back) {
         if (notices.isEmpty() && sent.isEmpty()) item { IOSFooter(T.noNotices) }
-        // newest first: announcements, replies, and your own reports in one timeline
-        val rows = notices.map { Triple(it.ts, if (it.kind == "reply") T.replyTo else T.announcement, it.text) } +
-            sent.map { Triple(it.ts, T.yourReport + (it.target?.let { t -> " · @$t" } ?: "") + (it.category?.let { c -> " · $c" } ?: ""), it.text) }
-        rows.sortedByDescending { it.first }.forEach { (ts, title, body) ->
+        // newest first: announcements, replies, status lines and your own reports in one timeline
+        val rows: List<Pair<Long, Any>> = notices.map { it.ts to it } + sent.map { it.ts to it }
+        rows.sortedByDescending { it.first }.forEach { (_, row) ->
             item {
-                IOSCard(top = 14) {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                        Text(title, color = PM.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(body, fontSize = 16.sp, modifier = Modifier.padding(vertical = 4.dp))
-                        Text(T.date(ts), color = PM.secondary, fontSize = 12.sp)
+                when {
+                    row is Notice && row.kind == "status" -> Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                        // 1.8.1: a small system line
+                        Text("ⓘ " + row.text, color = PM.secondary, fontSize = 12.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(PM.secondary.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                    row is Notice -> IOSCard(top = 14) {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                            Text(if (row.kind == "reply") T.replyTo else T.announcement, color = PM.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            // 1.8.1: which report this reply answers
+                            if (row.kind == "reply") sent.firstOrNull { it.id == row.reportId }?.let { r ->
+                                Row(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(PM.accent.copy(alpha = 0.12f))) {
+                                    Box(Modifier.width(3.dp).height(40.dp).background(PM.accent))
+                                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                        Text(T.yourReport + (r.target?.let { t -> " · @$t" } ?: ""), color = PM.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(r.text.lineSequence().firstOrNull() ?: "", color = PM.secondary, fontSize = 12.sp, maxLines = 2)
+                                    }
+                                }
+                            }
+                            Text(row.text, fontSize = 16.sp, modifier = Modifier.padding(vertical = 4.dp))
+                            Text(T.date(row.ts), color = PM.secondary, fontSize = 12.sp)
+                        }
+                    }
+                    row is SentReport -> IOSCard(top = 14) {
+                        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                            Text(T.yourReport + (row.target?.let { t -> " · @$t" } ?: "") + (row.category?.let { c -> " · $c" } ?: ""),
+                                color = PM.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(row.text, fontSize = 16.sp, modifier = Modifier.padding(vertical = 4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(T.date(row.ts), color = PM.secondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                // 1.8.1: the report's current status, like delivery ticks
+                                val c = androidx.compose.ui.graphics.Color(ReportStatus.color(row.status))
+                                Text(ReportStatus.icon(row.status) + " " + ReportStatus.name(row.status), color = c, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 3.dp))
+                            }
+                        }
                     }
                 }
             }

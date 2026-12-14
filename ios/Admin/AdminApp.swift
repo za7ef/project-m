@@ -77,7 +77,7 @@ struct AdminRoot: View {
             Tab("الإحصائيات", systemImage: "chart.bar.xaxis") { StatsView() }
             Tab("الحسابات", systemImage: "person.2") { UsersView() }
             Tab("البلاغات", systemImage: "flag") { ReportsView(kind: "user", title: "البلاغات") }.badge(userReports)
-            Tab("الأخطاء", systemImage: "ladybug") { ReportsView(kind: "problem", title: "مشاكل وأخطاء التطبيق") }.badge(problems)
+            Tab("الأخطاء", systemImage: "ladybug") { ReportsView(kind: "problem", title: "الأخطاء") }.badge(problems)
             Tab("المزيد", systemImage: "ellipsis.circle") { MoreView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -95,6 +95,31 @@ struct AdminRoot: View {
                 if k == "problem" { problems = n?.count ?? 0 } else { userReports = n?.count ?? 0 }
             }
         }
+    }
+}
+
+/// 1.2: a horizontally scrolling row of filter chips (full labels, sized to content, RTL order), pinned above a list.
+struct FilterChips: View {
+    let items: [(String, String)]   // (tag, label)
+    @Binding var selection: String
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items, id: \.0) { it in
+                    Button { selection = it.0 } label: {
+                        Text(it.1).font(.subheadline.weight(selection == it.0 ? .semibold : .regular))
+                            .lineLimit(1).fixedSize()
+                            .padding(.horizontal, 14).padding(.vertical, 7)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(selection == it.0 ? Color.white : Color.primary)
+                    .background(selection == it.0 ? AnyShapeStyle(Color.indigo) : AnyShapeStyle(.thinMaterial), in: .capsule)
+                    .accessibilityAddTraits(selection == it.0 ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+        }
+        .scrollClipDisabled()
     }
 }
 

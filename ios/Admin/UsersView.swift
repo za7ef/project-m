@@ -11,18 +11,23 @@ struct UsersView: View {
         NavigationStack {
             List {
                 ErrorRow()
-                Picker("التصفية", selection: $filter) {
-                    Text("الكل").tag(""); Text("متصل").tag("online"); Text("موقوف").tag("suspended")
-                    Text("محظور").tag("banned"); Text("مقيّد").tag("restricted"); Text("تغيير معرّف").tag("rename")
-                }.pickerStyle(.segmented).listRowBackground(Color.clear)
-                ForEach(users.indices, id: \.self) { i in
-                    let u = users[i]
-                    NavigationLink { UserDetailView(username: u["username"] as? String ?? "") } label: { UserRow(u: u) }
+                // 1.2: the rows get their own section, so the card starts cleanly under the filters
+                Section {
+                    ForEach(users.indices, id: \.self) { i in
+                        let u = users[i]
+                        NavigationLink { UserDetailView(username: u["username"] as? String ?? "") } label: { UserRow(u: u) }
+                    }
+                    if users.isEmpty { Text("لا نتائج").foregroundStyle(.secondary) }
                 }
-                if users.isEmpty { Text("لا نتائج").foregroundStyle(.secondary) }
+            }
+            .contentMargins(.top, 4, for: .scrollContent)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                FilterChips(items: [("", "الكل"), ("online", "متصل"), ("suspended", "موقوف"), ("banned", "محظور"),
+                                    ("restricted", "مقيّد"), ("rename", "تغيير المعرّف")], selection: $filter)
             }
             .navigationTitle("الحسابات")
-            .searchable(text: $q, prompt: "ابحث بالمعرّف @")
+            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "بحث بالمعرّف")
+            .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .task(id: q + "|" + filter) {
                 try? await Task.sleep(for: .milliseconds(300))

@@ -142,7 +142,17 @@ object DeviceId {
 }
 
 data class Notice(val id: Long, val kind: String, val text: String, val reportId: String?, val ts: Long)
-data class SentReport(val id: String, val kind: String, val text: String, val target: String?, val category: String?, val ts: Long, val replyKey: ByteArray)
+data class SentReport(val id: String, val kind: String, val text: String, val target: String?, val category: String?, val ts: Long, val replyKey: ByteArray,
+                      val status: String? = null)   // 1.8.1: new | progress | solved | rejected | closed (null = "new")
+
+/** 1.8.1: how a report's status reads to the user. */
+object ReportStatus {
+    val known = setOf("new", "progress", "solved", "rejected", "closed")
+    fun name(s: String?) = when (s) { "progress" -> "قيد العمل"; "solved" -> "تم الحل"; "rejected" -> "مرفوض"; "closed" -> "مغلق"; else -> "جديد" }
+    fun icon(s: String?) = when (s) { "progress" -> "◔"; "solved" -> "✓"; "rejected" -> "✕"; "closed" -> "■"; else -> "•" }
+    fun color(s: String?) = when (s) { "progress" -> 0xFFFF9500; "solved" -> 0xFF34C759; "rejected" -> 0xFFFF3B30; "closed" -> 0xFF8E8E93; else -> 0xFF0A84FF }
+    fun line(s: String) = "تم تحديث حالة بلاغك: " + name(s)
+}
 
 /** Exactly what a report contains, shown field by field before sending. */
 class ReportDraft(val kind: String, val text: String, val target: String?, val category: String?,
@@ -173,7 +183,7 @@ class Support(private val ctx: Context, private val store: Store, private val ap
             sent.value = o["sent"]?.jsonArray?.mapNotNull { runCatching { val r = it.jsonObject
                 SentReport(r["id"]!!.jsonPrimitive.content, r["kind"]!!.jsonPrimitive.content, r["text"]!!.jsonPrimitive.content,
                     r["target"]?.jsonPrimitive?.contentOrNull, r["category"]?.jsonPrimitive?.contentOrNull, r["ts"]!!.jsonPrimitive.long,
-                    Prim.unb64(r["key"]!!.jsonPrimitive.content)) }.getOrNull() } ?: emptyList()
+                    Prim.unb64(r["key"]!!.jsonPrimitive.content), r["status"]?.jsonPrimitive?.contentOrNull) }.getOrNull() } ?: emptyList()
         }
     }
     private fun save() {
@@ -183,7 +193,7 @@ class Support(private val ctx: Context, private val store: Store, private val ap
                 put("id", n.id); put("kind", n.kind); put("text", n.text); n.reportId?.let { put("reportId", it) }; put("ts", n.ts) }) } })
             put("sent", buildJsonArray { sent.value.forEach { r -> add(buildJsonObject {
                 put("id", r.id); put("kind", r.kind); put("text", r.text); r.target?.let { put("target", it) }
-                r.category?.let { put("category", it) }; put("ts", r.ts); put("key", Prim.b64(r.replyKey)) }) } })
+                r.category?.let { put("category", it) }; put("ts", r.ts); put("key", Prim.b64(r.replyKey)); r.status?.let { put("status", it) } }) } })
         })
     }
     fun reset() {
@@ -247,6 +257,14 @@ class Support(private val ctx: Context, private val store: Store, private val ap
             if (notices.value.any { it.id == id }) continue
             val kind = n["kind"]?.jsonPrimitive?.contentOrNull ?: continue
             val reportId = n["reportId"]?.jsonPrimitive?.contentOrNull
+            if (kind == "status") {
+                // 1.8.1: only reports sent from this install; the line is kept as a notice so the timeline shows it
+                val st = n["status"]?.jsonPrimitive?.contentOrNull ?: continue
+                if (st !in ReportStatus.known || sent.value.none { it.id == reportId }) continue
+                sent.value = sent.value.map { if (it.id == reportId) it.copy(status = st) else it }
+                notices.value = notices.value + Notice(id, kind, ReportStatus.line(st), reportId, n["ts"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis())
+                changed = true; continue
+            }
             val text = if (kind == "reply") {
                 val key = sent.value.firstOrNull { it.id == reportId }?.replyKey ?: continue
                 runCatching { String(Hpke.open(Prim.unb64(n["sealed"]!!.jsonPrimitive.content), key, Hpke.REPLY_INFO)) }.getOrNull() ?: continue
@@ -255,6 +273,18 @@ class Support(private val ctx: Context, private val store: Store, private val ap
             changed = true
         }
         if (changed) save()
+    }
+
+    /** 1.8.1: current status of this phone's own reports (the server only returns the caller's). */
+    suspend fun fetchStatuses() {
+        val a = api() ?: return
+        if (sent.value.isEmpty()) return
+        val list = runCatching { a.request("GET", "v1/reports/mine")["reports"]?.jsonArray }.getOrNull() ?: return
+        val m = list.mapNotNull { e -> val o = e.jsonObject
+            val id = o["id"]?.jsonPrimitive?.contentOrNull; val st = o["status"]?.jsonPrimitive?.contentOrNull
+            if (id != null && st != null && st in ReportStatus.known) id to st else null }.toMap()
+        val next = sent.value.map { r -> m[r.id]?.takeIf { it != r.status }?.let { r.copy(status = it) } ?: r }
+        if (next != sent.value) { sent.value = next; save() }
     }
 
     /** /v1/account: forced rename and restrictions. A 403 here means suspended or banned. */

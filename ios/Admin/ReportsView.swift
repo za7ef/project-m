@@ -3,8 +3,8 @@
 import CryptoKit
 import SwiftUI
 
-let statusNames = ["new": "جديد", "progress": "قيد العمل", "solved": "تم الحل"]
-let statusColors: [String: Color] = ["new": .red, "progress": .orange, "solved": .green]
+let statusNames = ["new": "جديد", "progress": "قيد العمل", "solved": "تم الحل", "rejected": "مرفوض", "closed": "مغلق"]
+let statusColors: [String: Color] = ["new": .red, "progress": .orange, "solved": .green, "rejected": .pink, "closed": .gray]
 
 struct ReportsView: View {
     @Environment(AdminModel.self) private var model
@@ -17,16 +17,14 @@ struct ReportsView: View {
         NavigationStack {
             List {
                 ErrorRow()
-                Picker("الحالة", selection: $status) {
-                    Text("جديد").tag("new"); Text("قيد العمل").tag("progress"); Text("تم الحل").tag("solved"); Text("الكل").tag("")
-                }.pickerStyle(.segmented).listRowBackground(Color.clear)
+                Section {
                 ForEach(list.indices, id: \.self) { i in
                     let r = list[i]
                     NavigationLink { ReportDetailView(id: r["id"] as? String ?? "") } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text("@" + (r["reporter"] as? String ?? "")).environment(\.layoutDirection, .leftToRight)
-                                if let t = r["target"] as? String { Text("← @" + t).foregroundStyle(.red).environment(\.layoutDirection, .leftToRight) }
+                                Text("@" + (r["reporter"] as? String ?? "")).lineLimit(1).truncationMode(.middle).environment(\.layoutDirection, .leftToRight)
+                                if let t = r["target"] as? String { Text("← @" + t).lineLimit(1).truncationMode(.middle).foregroundStyle(.red).environment(\.layoutDirection, .leftToRight) }
                                 Spacer()
                                 Text(statusNames[r["status"] as? String ?? ""] ?? "").font(.caption.bold()).foregroundStyle(statusColors[r["status"] as? String ?? ""] ?? .gray)
                                 if r["readable"] as? Bool == false { Image(systemName: "lock.slash").font(.caption).foregroundStyle(.secondary) }
@@ -36,6 +34,13 @@ struct ReportsView: View {
                     }
                 }
                 if list.isEmpty { Text("لا بلاغات هنا").foregroundStyle(.secondary) }
+                }
+            }
+            .contentMargins(.top, 4, for: .scrollContent)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // 1.2: chips instead of a segmented picker inside the list (no blank row, no cut labels)
+                FilterChips(items: [("new", "جديد"), ("progress", "قيد العمل"), ("solved", "تم الحل"), ("rejected", "مرفوض"),
+                                    ("closed", "مغلق"), ("", "الكل")], selection: $status)
             }
             .navigationTitle(title)
             .task(id: status) { await load() }
@@ -62,8 +67,10 @@ struct ReportDetailView: View {
             if let openError { Section { Label(openError, systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(.red) } }
             Section("الحالة") {
                 Picker("الحالة", selection: Binding(get: { r["status"] as? String ?? "new" }, set: { setStatus($0) })) {
-                    Text("جديد").tag("new"); Text("قيد العمل").tag("progress"); Text("تم الحل").tag("solved")
-                }.pickerStyle(.segmented)
+                    ForEach(["new", "progress", "solved", "rejected", "closed"], id: \.self) { Text(statusNames[$0] ?? $0).tag($0) }
+                }.pickerStyle(.menu)
+                // 1.2: the reporter sees this status under their report, with a line when it changes
+                Text("يرى المُبلِّغ هذه الحالة تحت بلاغه، ويصله سطر عند تغييرها.").font(.caption).foregroundStyle(.secondary)
                 LabeledContent("وصل") { Text(dateText(r["ts"])) }
             }
             if let p = plain {

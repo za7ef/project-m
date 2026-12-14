@@ -128,12 +128,23 @@ test("reports are stored sealed, follow renames, statuses and sealed replies", a
   // reply goes to the reporter as a notice and moves the report to "progress"
   expect((await adm("POST", `/reports/${id}/reply`, { sealed: b64("reply") })).status).toBe(200);
   const n = await (await fetch(base + "/v1/notices?since=0", { headers: H(tok("b")) })).json();
-  expect(n.notices.length).toBe(1);
-  expect(n.notices[0].reportId).toBe(id);
+  // 2.9.2: the reply, then a status notice (text NULL so older apps skip it), all for this report
+  expect(n.notices.map((x: any) => [x.kind, x.reportId, x.status ?? null, x.text])).toEqual([["reply", id, null, null], ["status", id, "progress", null]]);
   expect((await (await fetch(base + "/v1/notices?since=0", { headers: H(tok("a")) })).json()).notices.length).toBe(0);
   expect((await (await adm("GET", "/reports/" + id)).json()).status).toBe("progress");
   expect((await adm("POST", `/reports/${id}/status`, { status: "solved" })).status).toBe(200);
+  expect((await adm("POST", `/reports/${id}/status`, { status: "solved" })).status).toBe(200);   // unchanged: no new notice
+  expect((await adm("POST", `/reports/${id}/status`, { status: "rejected" })).status).toBe(200);
   expect((await adm("POST", `/reports/${id}/status`, { status: "weird" })).status).toBe(400);
+  const n2 = await (await fetch(base + "/v1/notices?since=0", { headers: H(tok("b")) })).json();
+  expect(n2.notices.filter((x: any) => x.kind === "status").map((x: any) => x.status)).toEqual(["progress", "solved", "rejected"]);
+  // the reporter sees only their own reports' statuses
+  const mine = await (await fetch(base + "/v1/reports/mine", { headers: H(tok("b")) })).json();
+  expect(mine.reports.length).toBe(2);
+  expect(mine.reports.find((x: any) => x.id === id).status).toBe("rejected");
+  expect(Object.keys(mine.reports[0]).sort()).toEqual(["id", "status", "updated"]);
+  expect((await (await fetch(base + "/v1/reports/mine", { headers: H(tok("a")) })).json()).reports.length).toBe(0);
+  expect((await fetch(base + "/v1/reports/mine")).status).toBe(401);
   // the reporter renames: the report follows
   await adm("POST", "/users/bob/force-rename");
   await fetch(base + "/v1/account/handle", { method: "PUT", headers: H(tok("b")), body: JSON.stringify({ handle: "bobby", keyBlob: b64("kb") }) });

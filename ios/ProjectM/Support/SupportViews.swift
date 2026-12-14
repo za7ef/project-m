@@ -186,28 +186,74 @@ struct OfficialNoticesView: View {
                 }
                 ForEach(items) { it in
                     switch it {
-                    case .notice(let n): bubble(n.text, date: n.date, title: n.kind == "reply" ? "رد على بلاغك" : "إعلان", mine: false)
-                    case .report(let r): bubble(r.text, date: r.date, title: r.kind == "user" ? "بلاغ عن @\(r.target ?? "")" : "بلاغ مشكلة", mine: true)
+                    case .notice(let n) where n.kind == "status":
+                        // 2.9.2: a small system line, like a date chip
+                        Label(n.text, systemImage: "info.circle").font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 10).padding(.vertical, 4).background(Material.thinMaterial, in: .capsule)
+                            .frame(maxWidth: .infinity)
+                    case .notice(let n):
+                        bubble(n.text, date: n.date, title: n.kind == "reply" ? "رد على بلاغك" : "إعلان", mine: false,
+                               quote: n.kind == "reply" ? quote(n.reportId) : nil)
+                    case .report(let r):
+                        bubble(r.text, date: r.date, title: r.kind == "user" ? "بلاغ عن @\(r.target ?? "")" : "بلاغ مشكلة", mine: true, status: r.status)
                     }
                 }
             }.padding()
         }
         .navigationTitle("رسائل Project M")
         .onAppear { model.markNoticesSeen() }
-        .refreshable { await model.fetchNotices() }
+        .onChange(of: model.notices.count) { model.markNoticesSeen() }
+        .task { await model.fetchNotices(); await model.fetchReportStatuses() }
+        .refreshable { await model.fetchNotices(); await model.fetchReportStatuses() }
     }
 
-    func bubble(_ text: String, date: Date, title: String, mine: Bool) -> some View {
+    /// 2.9.2: which report a reply answers (its title and first line).
+    func quote(_ reportId: String?) -> (String, String)? {
+        guard let r = model.sentReports.first(where: { $0.id == reportId }) else { return nil }
+        return (r.kind == "user" ? "بلاغك عن @\(r.target ?? "")" : "بلاغك", r.text.split(separator: "\n").first.map(String.init) ?? "")
+    }
+
+    static func statusColor(_ s: String?) -> Color {
+        switch s ?? "new" {
+        case "progress": return .orange
+        case "solved": return .green
+        case "rejected": return .red
+        case "closed": return .gray
+        default: return .blue
+        }
+    }
+
+    func bubble(_ text: String, date: Date, title: String, mine: Bool, quote: (String, String)? = nil, status: String? = nil) -> some View {
         HStack {
             if mine { Spacer(minLength: 40) }
-            VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: mine ? "paperplane" : "checkmark.seal.fill").font(Theme.plex("SemiBold", 12)).foregroundStyle(mine ? Color.white.opacity(0.85) : Theme.accent)
-                Text(text).font(Theme.plex("Regular", 15))
-                Text(date.formatted(date: .abbreviated, time: .shortened)).font(Theme.plex("Regular", 11)).opacity(0.7)
+            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(title, systemImage: mine ? "paperplane" : "checkmark.seal.fill").font(Theme.plex("SemiBold", 12)).foregroundStyle(mine ? Color.white.opacity(0.85) : Theme.accent)
+                    if let quote {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(quote.0).font(Theme.plex("SemiBold", 11)).foregroundStyle(Theme.accent)
+                                Text(quote.1).font(Theme.plex("Regular", 12)).lineLimit(2).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.accent.opacity(0.12), in: .rect(cornerRadius: 8))
+                    }
+                    Text(text).font(Theme.plex("Regular", 15))
+                    Text(date.formatted(date: .abbreviated, time: .shortened)).font(Theme.plex("Regular", 11)).opacity(0.7)
+                }
+                .padding(12)
+                .foregroundStyle(mine ? Color.white : Color.primary)
+                .background(mine ? AnyShapeStyle(Theme.accent.gradient) : AnyShapeStyle(Material.thinMaterial), in: .rect(cornerRadius: 18))
+                if mine {
+                    // 2.9.2: the report's current status under the bubble, like delivery ticks
+                    Label(ReportStatus.name(status), systemImage: ReportStatus.icon(status))
+                        .font(Theme.plex("SemiBold", 11)).foregroundStyle(Self.statusColor(status))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Self.statusColor(status).opacity(0.15), in: .capsule)
+                }
             }
-            .padding(12)
-            .foregroundStyle(mine ? Color.white : Color.primary)
-            .background(mine ? AnyShapeStyle(Theme.accent.gradient) : AnyShapeStyle(Material.thinMaterial), in: .rect(cornerRadius: 18))
             if !mine { Spacer(minLength: 40) }
         }
     }
