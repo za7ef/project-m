@@ -7,6 +7,13 @@ services:
     volumes: [ "pmdata:/data" ]
     # Phase 2: UDP media relay for calls (encrypted packets only)
     ports: [ "3478:3478/udp" ]
+  # 2.9: read-only view of the host's backup jobs for the admin app (no network, host mounted read-only)
+  hostinfo:
+    image: alpine:3.20
+    restart: unless-stopped
+    network_mode: none
+    volumes: [ "pmdata:/data", "/:/host:ro", "./hostinfo.sh:/hostinfo.sh:ro" ]
+    command: [ "sh", "/hostinfo.sh" ]
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

@@ -82,7 +82,7 @@ class WebSocketClient(
         inStream = input
         val status = readLine(input)
         if (!status.startsWith("HTTP/1.1 101")) {
-            throw IOException(if (status.contains(" 401")) "unauthorized" else "handshake: $status")
+            throw IOException(if (status.contains(" 401")) "unauthorized" else if (status.contains(" 403")) "blocked" else "handshake: $status")
         }
         var accept: String? = null
         while (true) {
@@ -148,6 +148,8 @@ class WebSocketClient(
                     // 1.7: 4002 = this device was replaced by a newer login of the same account
                     val code = if (payload.size >= 2) ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF) else 0
                     if (code == 4002) throw IOException("replaced")
+                    // 1.8: 4003 = suspended or banned by the developer
+                    if (code == 4003) throw IOException("blocked")
                     return
                 }
                 0x9 -> sendFrame(0xA, payload)

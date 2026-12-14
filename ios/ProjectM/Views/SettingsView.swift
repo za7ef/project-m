@@ -73,6 +73,13 @@ struct SettingsView: View {
                     Label("تشفير من طرف لطرف: X3DH + Double Ratchet", systemImage: "lock.fill")
                     Label("المفاتيح الخاصة محفوظة في سلسلة المفاتيح على هذا الجهاز فقط", systemImage: "key.fill")
                 }.font(Theme.plex("Regular", 14))
+                // 2.9
+                Section("المساعدة") {
+                    NavigationLink { OfficialNoticesView() } label: {
+                        Label("رسائل Project M", systemImage: "checkmark.seal").badge(model.unreadNotices)
+                    }
+                    NavigationLink { ReportFormView(kind: "problem") } label: { Label("الإبلاغ عن مشكلة", systemImage: "ladybug") }
+                }
                 Section {
                     NavigationLink { AboutView() } label: { Label("حول التطبيق", systemImage: "info.circle") }
                     NavigationLink { PolicyView(kind: .terms) } label: { Label("سياسة الاستخدام", systemImage: "doc.text") }

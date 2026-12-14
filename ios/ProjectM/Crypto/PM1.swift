@@ -200,6 +200,8 @@ public struct PM1Session: Codable {
     mutating func skip(until: UInt32) throws {
         guard until <= nr + PM1.maxSkip else { throw PM1Error.tooManySkipped }
         guard var ck = ckr, let dhr else { return }
+        // Bounded store: refuse the gap instead of wiping keys of messages still in flight.
+        guard skipped.count + Int(until > nr ? until - nr : 0) <= Int(PM1.maxSkip) * 2 else { throw PM1Error.tooManySkipped }
         while nr < until {
             let (next, mk) = PM1.kdfCK(ck)
             ck = next
@@ -207,8 +209,6 @@ public struct PM1Session: Codable {
             nr += 1
         }
         ckr = ck
-        // cap stored keys
-        if skipped.count > Int(PM1.maxSkip) * 2 { skipped.removeAll() }
     }
 
     /// Decrypts a type 2 body (ver | header | ct). Transactional: state changes only on success.

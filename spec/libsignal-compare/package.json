@@ -1,0 +1,9 @@
+{
+  "name": "pm1-libsignal-compare",
+  "private": true,
+  "description": "CI-only comparison of PM1 against libsignal (AGPL-3.0). Never bundled in the apps or the server.",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@signalapp/libsignal-client": "0.109.3"
+  }
+}

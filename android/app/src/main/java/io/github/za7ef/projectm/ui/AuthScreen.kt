@@ -51,6 +51,7 @@ fun AuthScreen(core: Core) {
     var login by rememberSaveable { mutableStateOf("") }
     var handle by rememberSaveable { mutableStateOf("") }
     var nickname by rememberSaveable { mutableStateOf("") }
+    var invite by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var accepted by rememberSaveable { mutableStateOf(false) }
@@ -133,6 +134,8 @@ fun AuthScreen(core: Core) {
                 Text("المعرّف هو ما يبحث به الآخرون لإضافتك، ويظهر بصيغة @${handle.ifEmpty { "المعرّف" }}. يمكن تغييره لاحقًا مرة كل 14 يومًا. اسم الدخول لا يظهر لأحد.",
                     fontSize = 12.sp, color = PM.secondary, modifier = Modifier.fillMaxWidth())
                 Field("اللقب (اختياري)", nickname, "مثل: محمد 🌙", ascii = false) { nickname = it.take(32) }
+                // 1.8: only needed when the developer limits sign-ups to invite codes
+                Field(io.github.za7ef.projectm.core.SupportText.invite + " (إن وُجد)", invite, "XXXXXXXX") { v -> invite = v.uppercase().filter { it.isLetterOrDigit() }.take(8) }
                 Text("يظهر لجهات اتصالك فقط. الصورة والحالة من الإعدادات بعد إنشاء الحساب.", fontSize = 12.sp, color = PM.secondary, modifier = Modifier.fillMaxWidth())
                 Text("رجوع", fontSize = 14.sp, color = PM.accent, modifier = Modifier.align(Alignment.CenterHorizontally).clickable { step = 1; core.lastError.value = null }.padding(6.dp))
             }
@@ -180,7 +183,7 @@ fun AuthScreen(core: Core) {
             .clickable(enabled = enabled) {
                 when {
                     signUp && step == 1 -> { core.lastError.value = null; step = 2 }
-                    signUp -> core.signUp(login, handle, password, nickname)
+                    signUp -> core.signUp(login, handle, password, nickname, invite)
                     else -> core.login(login, password, restoreFile)
                 }
             }, contentAlignment = Alignment.Center) {

@@ -104,6 +104,7 @@ class Ratchet:
     def _skip(self, until):
         if self.Nr + MAX_SKIP < until: raise ValueError("too many skipped")
         if self.CKr is not None:
+            if len(self.skipped) + max(0, until - self.Nr) > 2 * MAX_SKIP: raise ValueError("too many stored skipped keys")
             while self.Nr < until:
                 self.CKr, mk = kdf_ck(self.CKr)
                 self.skipped[(self.DHr, self.Nr)] = mk; self.Nr += 1

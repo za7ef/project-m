@@ -1,12 +1,18 @@
 // Copyright © 2026 za7ef
 // Server connection: REST for keys and accounts, WebSocket for encrypted messages. URLSession only.
+import CryptoKit
 import Foundation
 
 struct APIError: Error, LocalizedError {
     let code: String
     let status: Int
+    var info: [String: Any] = [:]
+    var until: Date? { (info["until"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } }
     var errorDescription: String? {
+        if let m = AppModel.blockedMessage(code, until: until, reason: info["reason"] as? String) { return m }
         switch code {
+        case "device_banned": return "لا يمكن إنشاء حساب جديد من هذا الجهاز لأن حسابًا سابقًا عليه محظور."
+        case "restricted": return AppModel.restrictionMessage(info["action"] as? String ?? "", until: until)
         case "username_taken": return "اسم المستخدم محجوز، جرّب اسمًا آخر."
         case "bad_username": return "اسم المستخدم: من 3 إلى 24 حرفًا إنجليزيًا صغيرًا أو أرقامًا أو _."
         case "not_found": return "المستخدم غير موجود."
@@ -23,6 +29,9 @@ struct APIError: Error, LocalizedError {
         case "admins_only": return "الإرسال في هذه المجموعة للمشرفين فقط."
         case "too_many_members": return "الحد الأقصى 256 عضوًا."
         case "too_many_statuses": return "وصلت للحد الأقصى (30 تحديثًا خلال 24 ساعة)."
+        case "registration_closed": return "التسجيل مغلق حاليًا."
+        case "invite_required": return "التسجيل حاليًا برمز دعوة فقط. أدخل رمز الدعوة."
+        case "bad_invite": return "رمز الدعوة غير صحيح أو مستخدم."
         default: return "تعذّر الاتصال بالخادم (\(code))."
         }
     }
@@ -52,16 +61,23 @@ final class APIClient {
     }
 
     func request(_ method: String, _ path: String, body: [String: Any]? = nil, auth: Bool = true) async throws -> Data {
-        var req = URLRequest(url: base.appendingPathComponent(path))
+        // 2.9: paths may carry a query ("v1/notices?since=3"); appendingPathComponent would escape the "?"
+        let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
+        var comps = URLComponents(url: base.appendingPathComponent(parts[0]), resolvingAgainstBaseURL: false)!
+        if parts.count > 1 { comps.percentEncodedQuery = parts[1] }
+        var req = URLRequest(url: comps.url!)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        if parts[0].hasPrefix("v1/register") || parts[0] == "v1/login" { req.setValue(DeviceID.hash, forHTTPHeaderField: "x-device") }
         let (data, resp) = try await session.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status >= 400 {
-            let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "http_\(status)"
-            throw APIError(code: code, status: status)
+            let j = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            let code = j["error"] as? String ?? "http_\(status)"
+            DiagLog.add("\(method) \(parts[0]) -> \(status) \(code)")
+            throw APIError(code: code, status: status, info: j)
         }
         return data
     }
@@ -154,4 +170,19 @@ final class TaskProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
         if totalBytesExpectedToSend > 0 { report(Double(totalBytesSent) / Double(totalBytesExpectedToSend)) }
     }
+}
+
+/// 2.9: a random id kept in this phone's Keychain (survives reinstalling the app, never leaves as-is).
+/// Only its SHA-256 is sent, so the server can refuse sign-ups from a device whose account was banned.
+/// It is not a hardware id: erasing the phone resets it.
+enum DeviceID {
+    static let hash: String = {
+        var raw = Keychain.load(account: "device-id")
+        if raw == nil {
+            let r = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+            Keychain.save(r, account: "device-id")
+            raw = r
+        }
+        return SHA256.hash(data: raw!).map { String(format: "%02x", $0) }.joined()
+    }()
 }

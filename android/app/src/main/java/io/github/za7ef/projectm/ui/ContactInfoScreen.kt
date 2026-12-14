@@ -134,6 +134,8 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
                         IOSRow("حظر ${core.displayName(peer)}", PMIcon.hand, color = PM.danger, iconColor = PM.danger) { confirm = "block" }
                         IOSRow("حذف جهة الاتصال", PMIcon.personMinus, color = PM.danger, iconColor = PM.danger) { confirm = "remove" }
                     }
+                    // 1.8: report this account to the developer (sealed to the developer's key)
+                    IOSRow(io.github.za7ef.projectm.core.SupportText.reportUser + " @$peer", PMIcon.megaphone, color = PM.danger, iconColor = PM.danger) { sub = "report" }
                 }
             }
         }
@@ -148,6 +150,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
             "theme" -> Box(Modifier.fillMaxSize().background(PM.bg)) { ChatThemePage(core, peer, onWallpaper = { sub = "wallpaper" }) { sub = null } }
             "disappear" -> Box(Modifier.fillMaxSize().background(PM.bg)) { DisappearingPage(core, peer) { sub = null } }
             "restricted" -> Box(Modifier.fillMaxSize().background(PM.bg)) { RestrictedPage(core, peer) { sub = null } }
+            "report" -> Box(Modifier.fillMaxSize().background(PM.bg)) { ReportFormPage(core, "user", peer) { sub = null } }
             "enc" -> Box(Modifier.fillMaxSize().background(PM.bg)) { EncryptionPage(core, peer, { sub = null }, onReset = { sub = null; onReset() }) }
         }
         if (sub != null) androidx.activity.compose.BackHandler { sub = null }

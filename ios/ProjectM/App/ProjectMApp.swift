@@ -22,7 +22,7 @@ struct ProjectMApp: App {
             // 2.4: Face ID lock and app-switcher cover
             .overlay { if model.isRegistered && model.locked { LockScreen().environment(model) } }
             .overlay { if model.isRegistered && covered && !model.locked { PrivacyCover() } }
-            .task { await model.checkForUpdate() }
+            .task { CrashCollector.shared.start(); await model.checkForUpdate() }
             .onChange(of: phase) { _, p in
                 guard model.isRegistered else { return }
                 covered = p != .active && model.settings.hideInSwitcher
@@ -100,6 +100,7 @@ struct RootView: View {
             Tab("التحديثات", systemImage: "circle.dashed.inset.filled") { StatusTabView() }
                 .badge(model.unseenStatusOwners)
             Tab("الإعدادات", systemImage: "gearshape.fill") { SettingsView() }
+                .badge(model.unreadNotices)
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         // 2.8.3: app icon badge = total unread messages (needs the notification permission the app already asks for)
@@ -112,6 +113,25 @@ struct RootView: View {
             Button("حسنًا") { model.signedInElsewhere = false; model.resetLocal() }
         } message: {
             Text("سُجّل الدخول إلى حسابك من جهاز آخر، فخرجت من هذا الجهاز. سجّل الدخول من جديد لاستخدامه هنا، وسيخرج الجهاز الآخر.")
+        }
+        // 2.9: account state set by the developer
+        .alert("قيود على الحساب", isPresented: Binding(get: { model.restrictionsAlert }, set: { model.restrictionsAlert = $0 })) {
+            Button("حسنًا", role: .cancel) {}
+        } message: { Text(model.restrictionsNote ?? "") }
+        .alert(model.accountBlocked?.hasPrefix("تم حظر") == true ? "الحساب محظور" : "الحساب موقوف", isPresented: Binding(get: { model.accountBlocked != nil }, set: { if !$0 { model.accountBlocked = nil } })) {
+            Button("حسنًا") {}
+        } message: { Text(model.accountBlocked ?? "") }
+        .sheet(isPresented: Binding(get: { model.mustRename }, set: { _ in })) {
+            NavigationStack {
+                VStack(spacing: 0) {
+                    Label("مطلوب تغيير معرّفك العام لأنه يخالف سياسة الاستخدام. اختر معرّفًا جديدًا للمتابعة.", systemImage: "exclamationmark.triangle")
+                        .font(Theme.plex("Regular", 14)).padding()
+                    HandleChangeView()
+                }
+                .navigationTitle("تغيير المعرّف")
+            }
+            .interactiveDismissDisabled()
+            .onDisappear { Task { await model.checkAccountFlags() } }
         }
         .fullScreenCover(isPresented: Binding(get: { model.call != nil }, set: { if !$0 { model.endFromUI() } })) {
             if let c = model.call { CallView(call: c) }

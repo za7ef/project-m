@@ -182,6 +182,10 @@ struct ContactInfoView: View {
                 Button(role: .destructive) { confirmBlock = true } label: { Label("حظر \(model.displayName(peer))", systemImage: "hand.raised") }
                 Button(role: .destructive) { confirmRemove = true } label: { Label("حذف جهة الاتصال", systemImage: "person.badge.minus") }
             }
+            // 2.9: report an abusive account to the developer (sealed, the server cannot read it)
+            NavigationLink { ReportFormView(kind: "user", target: peer) } label: {
+                Label("الإبلاغ عن @\(peer)", systemImage: "exclamationmark.bubble")
+            }
         }
         .foregroundStyle(.red)
     }

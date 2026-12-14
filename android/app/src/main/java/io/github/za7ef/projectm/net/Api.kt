@@ -13,10 +13,20 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-class ApiException(val code: String, val status: Int) : Exception(code) {
+class ApiException(val code: String, val status: Int, val info: JsonObject? = null) : Exception(code) {
+    /** 1.8: end time and reason of a suspension/ban/restriction, from the server's 403 body */
+    val until: Long? get() = info?.get("until")?.jsonPrimitive?.longOrNull
+    val reason: String? get() = info?.get("reason")?.jsonPrimitive?.contentOrNull
     /** Arabic text for the user (same wording as iOS). */
     val arabic: String
-        get() = when (code) {
+        get() = io.github.za7ef.projectm.core.SupportText.blocked(code, until, reason) ?: when (code) {
+            "restricted" -> io.github.za7ef.projectm.core.SupportText.restricted(info?.get("action")?.jsonPrimitive?.contentOrNull ?: "", until)
+            "device_banned" -> "لا يمكن إنشاء حساب جديد من هذا الجهاز لأن حسابًا سابقًا عليه محظور."
+            "registration_closed" -> "التسجيل مغلق حاليًا."
+            "invite_required" -> "التسجيل حاليًا برمز دعوة فقط. أدخل رمز الدعوة."
+            "bad_invite" -> "رمز الدعوة غير صحيح أو مستخدم."
+            "too_large" -> "الحجم أكبر من المسموح."
+            "reports_unavailable" -> io.github.za7ef.projectm.core.SupportText.notEnrolled
             "username_taken" -> "هذا المعرّف محجوز أو مستخدم. اختر معرّفًا آخر."
             "login_taken" -> "اسم الدخول مستخدم. اختر اسم دخول آخر."
             "bad_username" -> "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _."
@@ -36,6 +46,7 @@ class ApiException(val code: String, val status: Int) : Exception(code) {
 }
 
 class Api(val base: String, @Volatile var token: String?) {
+    companion object { @Volatile var deviceHash: String? = null }
 
     private fun open(path: String, method: String, timeoutMs: Int = 20_000): HttpURLConnection {
         val c = URL(base.trimEnd('/') + "/" + path.trimStart('/')).openConnection() as HttpURLConnection
@@ -44,6 +55,8 @@ class Api(val base: String, @Volatile var token: String?) {
         c.readTimeout = timeoutMs
         c.useCaches = false
         token?.let { c.setRequestProperty("authorization", "Bearer $it") }
+        // 1.8: device fingerprint on sign-up and login only (see DeviceId)
+        if (path.startsWith("v1/register") || path == "v1/login") deviceHash?.let { c.setRequestProperty("x-device", it) }
         return c
     }
 
@@ -65,8 +78,10 @@ class Api(val base: String, @Volatile var token: String?) {
     }
 
     private fun fail(status: Int, body: ByteArray): Nothing {
-        val code = runCatching { Json.parseToJsonElement(String(body)).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
-        throw ApiException(code ?: "http_$status", status)
+        val j = runCatching { Json.parseToJsonElement(String(body)).jsonObject }.getOrNull()
+        val code = j?.get("error")?.jsonPrimitive?.contentOrNull
+        io.github.za7ef.projectm.core.DiagLog.add("HTTP $status ${code ?: ""}")
+        throw ApiException(code ?: "http_$status", status, j)
     }
 
     suspend fun request(method: String, path: String, body: JsonObject? = null): JsonObject = withContext(Dispatchers.IO) {

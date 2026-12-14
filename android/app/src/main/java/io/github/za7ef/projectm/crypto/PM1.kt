@@ -165,6 +165,8 @@ class PM1Session(
         if (until > nr + PM1.MAX_SKIP) throw PM1Exception("too many skipped")
         var ck = ckr ?: return
         val r = dhr ?: return
+        // Bounded store: refuse the gap instead of wiping keys of messages still in flight.
+        if (skipped.size + maxOf(0L, until - nr) > PM1.MAX_SKIP * 2) throw PM1Exception("too many skipped")
         while (nr < until) {
             val (next, mk) = PM1.kdfCK(ck)
             ck = next
@@ -172,7 +174,6 @@ class PM1Session(
             nr += 1
         }
         ckr = ck
-        if (skipped.size > PM1.MAX_SKIP * 2) skipped.clear()
     }
 
     /** Decrypts a type-2 body (ver | header | ct). Transactional: state changes only on success. */

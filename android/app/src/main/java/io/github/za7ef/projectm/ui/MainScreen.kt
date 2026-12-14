@@ -65,6 +65,7 @@ fun MainScreen(core: Core, pendingChat: MutableState<String?>) {
         UpdateChecker.checkOnLaunch(ctx)?.let { if (!UpdateChecker.dismissed(ctx, it.build)) autoSheet = it }
     }
     autoSheet?.let { u -> UpdateSheet(u) { autoSheet = null } }
+    AccountStateOverlay(core)
     LaunchedEffect(pendingChat.value) { pendingChat.value?.let { openChat = it; pendingChat.value = null } }
 
     // iOS-style push: the chat slides in from the leading edge over the tabs

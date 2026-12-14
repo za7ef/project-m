@@ -37,6 +37,8 @@ class Core(private val context: Context) {
     private val serial = Dispatchers.Default.limitedParallelism(1)
     val scope = CoroutineScope(SupervisorJob() + serial)
     private val store = Store(context)
+    /** 1.8: reports, official notices, account state (see Support.kt) */
+    val support: Support by lazy { Support(context, store, { api }, { me.value }, { connected.value }, { onCellular() }) }
 
     // MARK: observable state
     val signedIn = MutableStateFlow(false)
@@ -87,6 +89,8 @@ class Core(private val context: Context) {
     private val lastResync = mutableMapOf<String, Long>()
 
     init {
+        DiagLog.init(context); CrashLog.init(context)
+        Api.deviceHash = runCatching { DeviceId.hash(context) }.getOrNull()
         val s = store.readObject("secrets.json")?.let(Secrets::from)
         if (s != null) {
             secrets = s
@@ -175,7 +179,7 @@ class Core(private val context: Context) {
 
     // MARK: account
 
-    fun signUp(login: String, handle: String, password: String, nickname: String) = scope.launch {
+    fun signUp(login: String, handle: String, password: String, nickname: String, invite: String = "") = scope.launch {
         lastError.value = null; busy.value = true
         try {
             val client = reachable() ?: return@launch
@@ -193,6 +197,7 @@ class Core(private val context: Context) {
                 put("signedPreKey", spkJson(s)); put("preKeys", pks)
                 put("auth", buildJsonObject { put("key", Prim.b64(keys.auth)); put("salt", Prim.b64(salt)); put("iterations", PM1Vault.ITERATIONS) })
                 put("keyBlob", Prim.b64(PM1Vault.sealIdentity(identity, keys.vault, user)))
+                if (invite.isNotBlank()) put("invite", invite.trim())
             })
             s.token = rj["token"]?.jsonPrimitive?.content ?: throw ApiException("bad_response", 0)
             s.uid = rj["uid"]?.jsonPrimitive?.contentOrNull
@@ -308,6 +313,7 @@ class Core(private val context: Context) {
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
         groups.value = emptyMap(); lists.value = emptyMap(); statuses.value = emptyList(); calls.reset()
         me.value = null; contactsLoaded = false; contactsKnown = false
+        support.reset()
         signedIn.value = false
     }
 
@@ -561,6 +567,9 @@ class Core(private val context: Context) {
             resetLocal(); signedInElsewhere.value = true
             lastError.value = "تم تسجيل الدخول من جهاز آخر. سجّل الدخول من جديد لاستخدام الحساب هنا، وسيخرج الجهاز الآخر."; return
         }
+        // 1.8: suspended or banned: stop retrying (the session is kept) and ask the server why
+        if (err?.message == "blocked") { stopped = true; support.checkAccount(); return }
+        DiagLog.add("ws closed ${err?.message ?: ""}")
         val d = reconnectDelay
         reconnectDelay = minOf(reconnectDelay * 2, 30)
         delay(d * 1000)
@@ -609,7 +618,14 @@ class Core(private val context: Context) {
         val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (o["t"]?.jsonPrimitive?.contentOrNull) {
             "msg" -> handleMessage(o)
-            "hello" -> { refreshContacts(); refreshGroups(); flushQueued(); purgeStatuses(); fetchPendingStatuses() }
+            "hello" -> { refreshContacts(); refreshGroups(); flushQueued(); purgeStatuses(); fetchPendingStatuses()
+                support.fetchNotices(); support.checkAccount() }
+            "notice" -> support.fetchNotices()
+            "account" -> when (o["event"]?.jsonPrimitive?.contentOrNull) {
+                "must_rename" -> support.mustRename.value = true
+                "restrictions" -> support.setRestrictions(o["restrictions"] as? JsonObject)
+                else -> {}
+            }
             "group" -> handleGroupPush(o)
             "sent" -> noteSent(o)
             "error" -> {
@@ -617,6 +633,8 @@ class Core(private val context: Context) {
                 if (parts != null && parts.size == 3 && parts[0] == "m") {
                     updateMessage(parts[1], parts[2]) { if (it.status == ChatStatus.read) it else it.copy(status = ChatStatus.failed) }
                     if (o["error"]?.jsonPrimitive?.contentOrNull == "not_contact") appendSystem(parts[1], "يمكن المراسلة بعد قبول طلب الإضافة فقط.", System.currentTimeMillis())
+                    if (o["error"]?.jsonPrimitive?.contentOrNull == "restricted")
+                        appendSystem(parts[1], SupportText.restricted(o["action"]?.jsonPrimitive?.contentOrNull ?: "", null), System.currentTimeMillis())
                     persist(false)
                 }
             }
@@ -1822,6 +1840,7 @@ class Core(private val context: Context) {
             persist(false)
             profiles.value[h]?.let { if (s.profileKey != null) saveProfileNow(it) }
             uploadBackupNow()
+            support.mustRename.value = false
             null
         } catch (e: ApiException) {
             when (e.code) { "too_soon" -> "يمكن تغيير المعرّف مرة كل 14 يومًا."; "username_taken" -> "هذا المعرّف محجوز أو مستخدم."; else -> e.arabic }

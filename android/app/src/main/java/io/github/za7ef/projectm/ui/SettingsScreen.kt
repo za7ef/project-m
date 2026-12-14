@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-private enum class Page { main, profile, backup, about, terms, privacy, licenses, handle, appearance, privacySettings, chatsSettings }
+private enum class Page { main, profile, backup, about, terms, privacy, licenses, handle, appearance, privacySettings, chatsSettings, reportProblem, notices }
 
 @Composable
 fun SettingsScreen(core: Core, update: UpdateInfo?) {
@@ -65,6 +65,8 @@ fun SettingsScreen(core: Core, update: UpdateInfo?) {
         Page.appearance -> AppearancePage(core) { page = Page.main }
         Page.privacySettings -> PrivacyPage(core) { page = Page.main }
         Page.chatsSettings -> ChatsPage(core) { page = Page.main }
+        Page.reportProblem -> ReportFormPage(core, "problem", null) { page = Page.main }
+        Page.notices -> NoticesPage(core) { page = Page.main }
     }
 }
 
@@ -137,6 +139,17 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                 IOSCard(top = 0) {
                     IOSInfoRow(PMIcon.lock, "تشفير من طرف لطرف: X3DH + Double Ratchet")
                     IOSInfoRow(PMIcon.keyFill, "المفاتيح الخاصة محفوظة في مخزن المفاتيح على هذا الجهاز فقط")
+                }
+            }
+            item {
+                // 1.8: help: official notices / replies, and problem reports
+                val notices by core.support.notices.collectAsStateWithLifecycle()
+                val seen by core.support.seen.collectAsStateWithLifecycle()
+                val unread = notices.count { it.id > seen }
+                IOSHeader(io.github.za7ef.projectm.core.SupportText.help)
+                IOSCard(top = 0) {
+                    IOSRow(io.github.za7ef.projectm.core.SupportText.notices, PMIcon.megaphone, value = if (unread > 0) "$unread" else null, chevron = true) { go(Page.notices) }
+                    IOSRow(io.github.za7ef.projectm.core.SupportText.reportProblem, PMIcon.info, chevron = true) { go(Page.reportProblem) }
                 }
             }
             item {
@@ -279,7 +292,7 @@ private fun ChatsPage(core: Core, back: () -> Unit) {
 
 /** iOS HandleChangeView: new @handle with live availability, 14-day limit. */
 @Composable
-private fun HandleChangePage(core: Core, back: () -> Unit) {
+internal fun HandleChangePage(core: Core, back: () -> Unit) {
     val me = core.me.collectAsStateWithLifecycle().value ?: ""
     var h by remember { mutableStateOf("") }
     var avail by remember { mutableStateOf<Boolean?>(null) }

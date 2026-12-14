@@ -19,7 +19,7 @@ X25519، وEd25519، وHKDF-SHA256، وHMAC-SHA256، وAES-256-GCM، وSHA-512.
 - `KDF_CK(ck)`: `ck' = HMAC(ck, 0x02)`، `mk = HMAC(ck, 0x01)`
 - مفاتيح الرسالة: `HKDF(salt=0x00*32, ikm=mk, info="ProjectM_MsgKeys_v1", 44)` تُنتج مفتاح AES (32) وnonce (12)
 - `header = DHs_pub(32) || PN(u32 BE) || N(u32 BE)`، والتشفير `AES-GCM(key, nonce, pt, AD || header)` بإخراج ct‖tag
-- الحد الأقصى للمفاتيح المتخطاة: 1000
+- الحد الأقصى للمفاتيح المتخطاة: 1000 في الخطوة الواحدة، و2000 مفتاح محفوظ إجمالًا؛ التخطي الذي يتجاوز الحد يُرفض ولا تُحذف المفاتيح المحفوظة
 
 ## صيغة السلك
 - type 3 (PreKey، تُرسل حتى يصل أول رد): `0x01 | identity_A(64) | EK(32) | spk_id(u32) | opk_id(u32, 0xFFFFFFFF=لا يوجد) | header(40) | ct`
@@ -207,3 +207,11 @@ Older clients ignore control op 5.
 Watchdog: once active, no relay packet of any kind (audio, video, control or the 1 s `hello` keepalive) for 10 s →
 send signaling `end` with `"reason":"timeout"`, close, show «انقطع الاتصال». Clients must keep sending `hello` every
 1 s while muted / camera off so the peer's watchdog doesn't fire.
+
+
+## الاختبارات التشفيرية (2026-12)
+
+- `crypto_kat.py` → `crypto_kat.json`: متجهات رسمية لكل بدائية مستخدمة: X25519 (RFC 7748، مع 1 و1000 تكرار)، Ed25519 (RFC 8032، ومع حالات يجب رفضها منها S غير القانوني)، HKDF (RFC 5869)، HMAC-SHA256 (RFC 4231)، PBKDF2-SHA256 (RFC 7914)، AES-256-GCM (حالات NIST 13–16)، SHA-256/512. يتحقق السكربت في CI من ظهور كل قيمة حرفيًا في نص الـRFC. لا يستخدم التطبيقان ChaCha20-Poly1305 ولا XEdDSA.
+- `pm1_transcripts.py` → `pm1_transcripts.json`: نصوص محادثة كاملة مبنية على `pm1_reference.py`، مع حالة الـratchet بعد كل حدث (مفتاح الجذر ومفاتيح السلاسل ومفاتيح DH والعدادات والمفاتيح المتخطاة): تسليم خارج الترتيب، ومفاتيح متخطاة عبر خطوات DH، وتلاعب وإعادة إرسال، وحد التخطي 1000، وX3DH بدون مفتاح لمرة واحدة.
+- يعيد iOS (XCTest، المخطط `CryptoInterop`) وAndroid (JUnit) تشغيل النصوص نفسها، وكل منهما يصدّر النصوص بمفاتيح عشوائية؛ فيعيد الآخر والمرجع تشغيلها في `.github/workflows/crypto-tests.yml`.
+- مقارنة libsignal في CI فقط: انظر `libsignal-compare/README.md`.
