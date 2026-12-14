@@ -27,7 +27,8 @@ enum class PMIcon { chats, contacts, calls, updates, settings, compose, chevronB
     photo, camera, doc, location, pin, trash, lockOpen, chevronUp, play, pause, download, close, share, save, hourglass, original, check,
     cameraFill, pencil, eyeSlash, chevronDown, wifiOff, megaphone, phonePlus, arrowOut, arrowIn, eye, video, videoSlash, flipCamera,
     search, star, bell, palette, at, idCard, hand, key, info, drive, qr, faceId, sticker, block, personMinus, refresh, bubbles, keyFill, gif, game, clock,
-    flashOn, flashOff, textFormat, scribble, cropRotate, undo, smile }
+    flashOn, flashOff, textFormat, scribble, cropRotate, undo, smile,
+    speaker, iphone, headphones, earbuds, car, bluetooth }
 
 private fun svg(d: String): Path = PathParser().parsePathString(d).toPath()
 
@@ -364,5 +365,22 @@ private fun DrawScope.drawGlyph(icon: PMIcon, color: Color) {
             drawCircle(color, 1.05f, Offset(15.6f, 10.6f)); drawCircle(color, 1.05f, Offset(17.6f, 12.6f)) }
         PMIcon.clock -> { drawCircle(color, 8.8f, Offset(12f, 12f), style = line)
             drawPath(svg("M12 7v5.2l3.4 2"), color, style = line) }
+        // 1.9.1 audio outputs: loudspeaker with waves, the phone, headphones, earbuds, a car, Bluetooth
+        PMIcon.speaker -> { drawPath(svg("M3.5 9.2h3.6L12 5v14l-4.9-4.2H3.5z"), color)
+            drawArc(color, -45f, 90f, false, Offset(10.5f, 8f), Size(8f, 8f), style = line)
+            drawArc(color, -50f, 100f, false, Offset(9.5f, 4.5f), Size(13f, 15f), style = line) }
+        PMIcon.iphone -> { drawRoundRect(color, Offset(6.5f, 2.5f), Size(11f, 19f), androidx.compose.ui.geometry.CornerRadius(2.6f, 2.6f), style = line)
+            drawLine(color, Offset(10.5f, 5.2f), Offset(13.5f, 5.2f), 1.8f, StrokeCap.Round) }
+        PMIcon.headphones -> { drawPath(svg("M4 15v-3a8 8 0 0 1 16 0v3"), color, style = line)
+            drawRoundRect(color, Offset(3f, 13.5f), Size(4.6f, 7.5f), androidx.compose.ui.geometry.CornerRadius(1.8f, 1.8f))
+            drawRoundRect(color, Offset(16.4f, 13.5f), Size(4.6f, 7.5f), androidx.compose.ui.geometry.CornerRadius(1.8f, 1.8f)) }
+        PMIcon.earbuds -> { listOf(6.5f to 1f, 17.5f to -1f).forEach { (x, d) ->
+                drawCircle(color, 3.2f, Offset(x, 8f))
+                drawLine(color, Offset(x + d * 1.4f, 10f), Offset(x + d * 1.4f, 19.5f), 2.4f, StrokeCap.Round) } }
+        PMIcon.car -> { drawPath(svg("M5 11l1.8-4.6A2 2 0 0 1 8.7 5h6.6a2 2 0 0 1 1.9 1.4L19 11"), color, style = line)
+            drawRoundRect(color, Offset(3f, 10.5f), Size(18f, 6.5f), androidx.compose.ui.geometry.CornerRadius(2f, 2f), style = line)
+            drawCircle(color, 1.3f, Offset(7f, 13.8f)); drawCircle(color, 1.3f, Offset(17f, 13.8f))
+            drawLine(color, Offset(6f, 17f), Offset(6f, 19.5f), 2.1f, StrokeCap.Round); drawLine(color, Offset(18f, 17f), Offset(18f, 19.5f), 2.1f, StrokeCap.Round) }
+        PMIcon.bluetooth -> drawPath(svg("M7 7.5l10 9-5 4.5V3l5 4.5-10 9"), color, style = line)
     }
 }

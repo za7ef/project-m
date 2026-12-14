@@ -884,4 +884,7 @@
     <string name="s1107">📷 फ़ोटो</string>
     <string name="s1108">🕓 भेजा जा रहा है…</string>
     <string name="s1109">🚫 यह मैसेज डिलीट कर दिया गया</string>
+    <string name="a0100">फ़ोन</string>
+    <string name="a0101">ऑडियो</string>
+    <string name="a0102">हेडफ़ोन</string>
 </resources>

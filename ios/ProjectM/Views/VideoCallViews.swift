@@ -136,7 +136,7 @@ struct VideoCallControls: View {
                     small(call.cameraOn ? "video.fill" : "video.slash.fill", String(localized: "الكاميرا"), on: call.cameraOn) { model.toggleCamera() }
                     small("arrow.triangle.2.circlepath.camera", String(localized: "تبديل الكاميرا"), disabled: !call.cameraOn) { model.flipCamera() }
                     small(call.muted ? "mic.slash.fill" : "mic.fill", String(localized: "كتم"), on: call.muted) { model.setMuted(!call.muted, fromSystem: false) }
-                    small("speaker.wave.3.fill", String(localized: "مكبر الصوت"), on: call.speaker) { model.toggleSpeaker() }
+                    AudioRouteButton(call: call, large: false)
                     Button { model.endFromUI() } label: {
                         Image(systemName: "phone.down.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 58, height: 58)

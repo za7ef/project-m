@@ -884,4 +884,7 @@
     <string name="s1107">📷 Photo</string>
     <string name="s1108">🕓 Envoi…</string>
     <string name="s1109">🚫 Ce message a été supprimé</string>
+    <string name="a0100">Téléphone</string>
+    <string name="a0101">Audio</string>
+    <string name="a0102">Casque</string>
 </resources>

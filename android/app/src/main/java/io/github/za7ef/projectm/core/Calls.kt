@@ -88,6 +88,21 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     @Volatile private var lastPacketAt = 0L
     private var watchdog: Job? = null
     private var ringtone: Ringtone? = null
+    /** 1.9.1: audio outputs (earpiece, loudspeaker, headsets) for the call screen's audio button. */
+    val routes = CallRoutes(ctx)
+
+    private fun watchRoutes() {
+        routes.start()
+        routes.onChange = { spk -> update { it.copy(speaker = spk) } }
+    }
+
+    /** Earpiece/loudspeaker per the call, unless a headset or car audio is in use (it keeps the call). */
+    private fun applyRoute(speaker: Boolean) {
+        if (routes.externalInUse) { update { it.copy(speaker = false) }; return }
+        CallAudio.setSpeaker(ctx, speaker); routes.refresh()
+    }
+
+    fun selectRoute(r: AudioRoute) { routes.select(r); update { it.copy(speaker = r.kind == RouteKind.speaker) } }
 
     private fun update(f: (CallState) -> CallState) { state.value?.let { state.value = f(it) } }
 
@@ -115,11 +130,14 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         // video calls start on the loudspeaker, like FaceTime
         state.value = CallState(peer, true, CallPhase.calling, video = video, speaker = video)
         serviceControl?.invoke(true)
+        watchRoutes()
         scope.launch {
             try {
                 openRelay(c, 0)
                 signal(c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", if (video) "video" else "audio") })
                 if (video) startCamera()      // our preview shows while it rings; frames flow once media connects
+                // 1.9.1: ringback «tuut… tuut» until answered, declined or timed out
+                if (cur === c && state.value?.phase == CallPhase.calling) CallTones.startRingback(ctx, (state.value?.speaker ?: video) && !routes.externalInUse)
             } catch (e: Exception) {
                 finish(CallOutcome.failed, (e as? ApiException)?.arabic ?: L.s(R.string.s0531)); return@launch
             }
@@ -206,6 +224,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 state.value = CallState(peer, false, CallPhase.incoming, video = video, speaker = video)
                 ring(true)
                 ringNotifier?.invoke(peer)
+                watchRoutes()
                 scope.launch { signal(a, "ringing") }
                 arm(RING_TIMEOUT_MS) { if (cur === a && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, L.s(R.string.s0978)) }
             }
@@ -213,6 +232,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             "accept" -> {
                 if (c == null || !c.outgoing || state.value?.phase != CallPhase.calling) return
                 update { it.copy(phase = CallPhase.connecting) }
+                CallTones.stop(ctx, restoreMode = false)   // call media takes over the audio mode
                 startMedia()
                 if (mediaConnected) { mediaArrived(c); return }   // packets raced ahead of the accept message
                 arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, L.s(R.string.s0516)) } }
@@ -312,7 +332,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     }
 
     fun setMuted(on: Boolean) { audio?.muted = on; update { it.copy(muted = on) } }
-    fun toggleSpeaker() { val on = !(state.value?.speaker ?: false); CallAudio.setSpeaker(ctx, on); update { it.copy(speaker = on) } }
+    fun toggleSpeaker() { val on = !(state.value?.speaker ?: false); CallAudio.setSpeaker(ctx, on); update { it.copy(speaker = on) }; routes.refresh() }
 
     // MARK: media
 
@@ -327,7 +347,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         try {
             a.start()
             audio = a
-            CallAudio.setSpeaker(ctx, st.speaker)
+            applyRoute(st.speaker)
         } catch (e: Exception) {
             runCatching { a.stop() }
             cur?.let { c -> scope.launch { signal(c, "end") } }
@@ -354,6 +374,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         timer?.cancel(); timer = null
         watchdog?.cancel(); watchdog = null
         ring(false); ringNotifier?.invoke(null)
+        routes.stop()
+        // 1.9.1: end the ringback; a short busy tone when the other side declined or is busy
+        if (c.outgoing && st.phase == CallPhase.calling && (outcome == CallOutcome.busy || outcome == CallOutcome.declined)) CallTones.playBusy(ctx, st.speaker)
+        else CallTones.stop(ctx, restoreMode = audio == null)
         // 1.6.2: mic thread join + codec release can block; not on the main thread
         audio?.let { a -> Thread({ runCatching { a.stop() } }, "pm.call.stop").start() }; audio = null
         tx?.close(); tx = null
@@ -393,7 +417,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val t = tx ?: return
         if (st.phase == CallPhase.ended) return
         if (!hasCamera()) { update { it.copy(error = L.s(R.string.s0215)) }; return }
-        if (!st.speaker) { CallAudio.setSpeaker(ctx, true); update { it.copy(speaker = true) } }
+        if (!st.speaker && !routes.externalInUse) { CallAudio.setSpeaker(ctx, true); update { it.copy(speaker = true) }; routes.refresh() }
         serviceControl?.invoke(true)      // camera foreground-service type before opening the camera
         if (!t.startCamera(st.frontCamera, st.phase == CallPhase.active)) update { it.copy(error = L.s(R.string.s0542) + (t.lastError?.let { e -> " ($e)." } ?: ".")) }
     }

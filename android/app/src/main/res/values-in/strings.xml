@@ -884,4 +884,7 @@
     <string name="s1107">📷 Foto</string>
     <string name="s1108">🕓 Mengirim…</string>
     <string name="s1109">🚫 Pesan ini telah dihapus</string>
+    <string name="a0100">Ponsel</string>
+    <string name="a0101">Audio</string>
+    <string name="a0102">Headphone</string>
 </resources>

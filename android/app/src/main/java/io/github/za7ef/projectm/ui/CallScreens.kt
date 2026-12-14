@@ -183,7 +183,7 @@ fun CallOverlay(core: Core) {
             } else if (s.phase != CallPhase.ended) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     ToggleAction(PMIcon.mic, L.s(R.string.s0809), s.muted) { core.calls.setMuted(!s.muted) }
-                    ToggleAction(PMIcon.calls, L.s(R.string.s0984), s.speaker) { core.calls.toggleSpeaker() }
+                    AudioButton(core, s, large = true)
                     // 2.8: voice → video mid-call
                     ToggleAction(PMIcon.video, L.s(R.string.s0786), false, enabled = s.phase == CallPhase.active) { toggleCamera() }
                     ToggleAction(PMIcon.share, if (s.sharing) L.s(R.string.s0170) else L.s(R.string.s0943), s.sharing, enabled = s.phase == CallPhase.active) {
@@ -290,7 +290,7 @@ private fun VideoControls(core: Core, s: io.github.za7ef.projectm.core.CallState
             SmallGlass(if (s.cameraOn) PMIcon.video else PMIcon.videoSlash, L.s(R.string.s0357), on = s.cameraOn, enabled = !ended) { toggleCamera() }
             SmallGlass(PMIcon.flipCamera, L.s(R.string.s0477), enabled = s.cameraOn && !ended) { core.calls.flipCamera() }
             SmallGlass(PMIcon.mic, L.s(R.string.s0809), on = s.muted, enabled = !ended) { core.calls.setMuted(!s.muted) }
-            SmallGlass(PMIcon.calls, L.s(R.string.s0984), on = s.speaker, enabled = !ended) { core.calls.toggleSpeaker() }
+            AudioButton(core, s, large = false, enabled = !ended)
             Box(Modifier.size(58.dp).clip(CircleShape).background(PM.danger).clickable(enabled = !ended) { core.calls.hangUp() },
                 contentAlignment = Alignment.Center) {
                 Glyph(PMIcon.phone, Color.White, Modifier.size(24.dp).graphicsLayer { rotationZ = 135f })
@@ -503,5 +503,35 @@ fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modi
                 Text(l, color = PM.text, fontSize = 14.sp, fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
+    }
+}
+
+/** 1.9.1 (iOS AudioRouteButton): nothing connected → loudspeaker toggle; a headset or car audio connected → a menu of
+ *  outputs with icons and a check on the current one. The button shows the device in use. */
+private fun routeIcon(k: io.github.za7ef.projectm.core.RouteKind) = when (k) {
+    io.github.za7ef.projectm.core.RouteKind.receiver -> PMIcon.iphone
+    io.github.za7ef.projectm.core.RouteKind.speaker -> PMIcon.speaker
+    io.github.za7ef.projectm.core.RouteKind.headphones -> PMIcon.headphones
+    io.github.za7ef.projectm.core.RouteKind.earbuds -> PMIcon.earbuds
+    io.github.za7ef.projectm.core.RouteKind.bluetooth -> PMIcon.bluetooth
+    io.github.za7ef.projectm.core.RouteKind.car -> PMIcon.car
+}
+
+@Composable
+private fun AudioButton(core: Core, s: io.github.za7ef.projectm.core.CallState, large: Boolean, enabled: Boolean = true) {
+    val list by core.calls.routes.routes.collectAsStateWithLifecycle()
+    val curId by core.calls.routes.currentId.collectAsStateWithLifecycle()
+    val ext = list.any { it.external }
+    val current = list.firstOrNull { it.id == curId }
+    val icon = if (ext && current?.external == true) routeIcon(current.kind) else PMIcon.speaker
+    val title = if (ext) L.s(R.string.a0101) else L.s(R.string.s0984)
+    var menu by remember { mutableStateOf(false) }
+    val click: () -> Unit = { if (ext) { menu = true } else { core.calls.toggleSpeaker() } }
+    Box {
+        if (large) ToggleAction(icon, title, on = !ext && s.speaker, enabled = enabled) { click() }
+        else SmallGlass(icon, title, on = !ext && s.speaker, enabled = enabled) { click() }
+        GlassMenu(menu && ext, { menu = false }, alignLeft = true, preferAbove = true, items = list.map { r ->
+            GlassMenuItem(r.name, routeIcon(r.kind), checked = r.id == curId) { core.calls.selectRoute(r) }
+        })
     }
 }

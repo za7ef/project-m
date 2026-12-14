@@ -96,7 +96,7 @@ struct CallView: View {
                         RoundButton(icon: call.muted ? "mic.slash.fill" : "mic.fill", title: String(localized: "كتم"), on: call.muted) {
                             model.setMuted(!call.muted, fromSystem: false)
                         }
-                        RoundButton(icon: "speaker.wave.3.fill", title: String(localized: "مكبر الصوت"), on: call.speaker) { model.toggleSpeaker() }
+                        AudioRouteButton(call: call)
                         // 2.8: voice → video
                         RoundButton(icon: "video.fill", title: String(localized: "فيديو"), disabled: call.phase != .active) { model.startCamera() }
                         ScreenShareButton(call: call)

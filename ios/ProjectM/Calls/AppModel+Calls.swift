@@ -143,6 +143,7 @@ extension AppModel {
         case "accept":
             guard let c = current, c.outgoing, c.phase == .calling else { return }
             c.phase = .connecting
+            CallTones.shared.stop()
             callKit.reportConnecting(c.uuid)
             startMediaIfReady()
             if callSink.connected { mediaArrived(c); return }   // packets raced ahead of the accept message
@@ -276,12 +277,34 @@ extension AppModel {
         guard let c = call else { return }
         c.speaker.toggle()
         CallAudio.setSpeaker(c.speaker)
+        CallRoutes.shared.refresh()
+    }
+
+    /// 2.10.2: earpiece/loudspeaker per the call, unless a headset or car audio is in use (it keeps the call).
+    private func applyRoute(_ c: ActiveCall) {
+        if CallRoutes.shared.externalInUse { c.speaker = false; return }
+        CallAudio.setSpeaker(c.speaker)
+        CallRoutes.shared.refresh()
+    }
+
+    /// 2.10.2: a choice from the audio output menu (earpiece, loudspeaker, a headset).
+    func selectRoute(_ r: AudioRoute) {
+        guard let c = call else { return }
+        c.speaker = r.kind == .speaker
+        CallRoutes.shared.select(r)
     }
 
     // MARK: media
 
     func audioSessionActivated() {
         callAudioActive = true
+        CallRoutes.shared.refresh()
+        CallRoutes.shared.onRouteChange = { [weak self] onSpeaker in self?.call?.speaker = onSpeaker }
+        // 2.10.2: the caller hears a ringback while the other side rings (CallKit plays none for app calls)
+        if let c = call, c.outgoing, c.phase == .calling {
+            applyRoute(c)
+            CallTones.shared.startRingback()
+        }
         startMediaIfReady()
     }
 
@@ -289,6 +312,7 @@ extension AppModel {
     private func startMediaIfReady() {
         guard let c = call, c.phase == .connecting || c.phase == .active, callAudioActive,
               let relay = callRelay, callAudio == nil else { return }
+        CallTones.shared.stop()      // the call's own engine takes over the session
         let audio = CallAudio()
         audio.onEncoded = { [weak relay] pkt in relay?.send(.opus, pkt) }
         audio.muted = c.muted
@@ -296,7 +320,7 @@ extension AppModel {
             try audio.start()
             callAudio = audio
             callSink.audio = audio
-            CallAudio.setSpeaker(c.speaker)
+            applyRoute(c)
         } catch {
             Task { await signal(c.peer, "end", c) }
             callKit.reportEnded(c.uuid, .failed)
@@ -356,6 +380,9 @@ extension AppModel {
         guard let c = call else { return }
         if case .ended = c.phase { return }
         callTimer?.cancel(); callTimer = nil
+        CallTones.shared.stop()
+        CallRoutes.shared.onRouteChange = nil
+        CallRoutes.shared.reset()
         // 2.8.3: stopping AVAudioEngine / voice processing can block for a while: not on the main thread
         if let a = callAudio { DispatchQueue.global(qos: .userInitiated).async { a.stop() } }
         callAudio = nil
@@ -394,7 +421,7 @@ extension AppModel {
             }
             guard call === c else { return }
             if c.sharing { stopScreenShare() }
-            if !c.speaker { c.speaker = true; CallAudio.setSpeaker(true) }
+            if !c.speaker && !CallRoutes.shared.externalInUse { c.speaker = true; CallAudio.setSpeaker(true); CallRoutes.shared.refresh() }
             screenSender?.startCamera(front: c.frontCamera, live: c.phase == .active)
         }
     }

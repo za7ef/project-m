@@ -884,4 +884,7 @@
     <string name="s1107">📷 Fotoğraf</string>
     <string name="s1108">🕓 Gönderiliyor…</string>
     <string name="s1109">🚫 Bu mesaj silindi</string>
+    <string name="a0100">Telefon</string>
+    <string name="a0101">Ses</string>
+    <string name="a0102">Kulaklık</string>
 </resources>
