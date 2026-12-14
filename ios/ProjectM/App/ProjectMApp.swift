@@ -107,6 +107,12 @@ struct RootView: View {
         // design rule: every top bar is a progressive blur over scrolling content, no hard edge or divider
         .scrollEdgeEffectStyle(.soft, for: .all)
         .overlay(alignment: .top) { UpdateBanner() }
+        // 2.8.4: one device per account
+        .alert("تم تسجيل الدخول من جهاز آخر", isPresented: Binding(get: { model.signedInElsewhere }, set: { _ in })) {
+            Button("حسنًا") { model.signedInElsewhere = false; model.resetLocal() }
+        } message: {
+            Text("سُجّل الدخول إلى حسابك من جهاز آخر، فخرجت من هذا الجهاز. سجّل الدخول من جديد لاستخدامه هنا، وسيخرج الجهاز الآخر.")
+        }
         .fullScreenCover(isPresented: Binding(get: { model.call != nil }, set: { if !$0 { model.endFromUI() } })) {
             if let c = model.call { CallView(call: c) }
         }

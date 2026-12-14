@@ -941,6 +941,7 @@ struct BubbleRow: View {
     @State private var bubbleFrame: CGRect = .zero     // 2.8.1 long-press menu
     @State private var showMenu = false
     @State private var showInfo = false
+    @State private var showSafetyNote = false   // 2.8.4
     @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
 
@@ -1013,12 +1014,15 @@ struct BubbleRow: View {
 
     var body: some View {
         if message.system == true {
-            Text(message.text)
+            Text(message.keyNote == true ? Text(Image(systemName: "lock.rotation")) + Text(" " + message.text) : Text(message.text))
                 .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 5)
                 .glassEffect(.regular, in: .capsule)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
+                .contentShape(.rect)
+                .onTapGesture { if message.keyNote == true { showSafetyNote = true } }
+                .sheet(isPresented: $showSafetyNote) { NavigationStack { EncryptionView(peer: peer) } }
         } else {
             bubble
         }
@@ -1236,7 +1240,8 @@ struct AttachmentPickers: ViewModifier {
                     }
                 }
             }
-            .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { r in if case .success(let u) = r { onFile(u) } }
+            // 2.8.4: UIDocumentPicker asCopy instead of fileImporter (taps did nothing on the sideloaded build)
+            .sheet(isPresented: $showFiles) { DocumentPicker { u in onFile(u) }.ignoresSafeArea() }
             // 2.7: the WhatsApp-style map sheet replaces the old confirmation popover
             .fullScreenCover(isPresented: $showLocationConfirm) {
                 LocationPickerSheet(peerName: peerName) { lat, lon, place in onLocation(lat, lon, place) }

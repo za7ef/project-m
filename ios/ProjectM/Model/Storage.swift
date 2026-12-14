@@ -103,6 +103,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var deleted: Bool?             // «تم حذف هذه الرسالة»
     var serverIds: [String]?       // ids of our queued copies, so «حذف لدى الجميع» can drop undelivered ones
     var system: Bool?              // group events («فلان أضاف فلان»)
+    var keyNote: Bool?             // 2.8.4: «تغيّر رمز الأمان» line, opens the safety number
     // 2.5
     var statusRef: String?         // a reply to a status: short label of what was replied to
     // 2.7

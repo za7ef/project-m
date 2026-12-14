@@ -102,7 +102,12 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   }
   async function startSession(username: string): Promise<string> {
     const t = newToken();
-    store.addSession(await sha256Hex(t), username);
+    const h = await sha256Hex(t);
+    store.addSession(h, username);
+    // 2.8.4: one device per account. A new login signs out every other device:
+    // their tokens are revoked and their live sockets are closed with 4002 ("replaced").
+    store.deleteOtherSessions(username, h);
+    for (const ws of [...(sockets.get(username) ?? [])]) { try { ws.close(4002, "replaced"); } catch {} }
     return t;
   }
 

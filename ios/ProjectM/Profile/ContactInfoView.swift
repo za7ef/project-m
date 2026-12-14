@@ -512,6 +512,7 @@ struct EncryptionView: View {
     let peer: String
     @State private var scanning = false
     @State private var result: String?
+    @State private var confirmReset = false   // 2.8.4
 
     var conv: Conversation { model.chats[peer] ?? Conversation(peer: peer) }
 
@@ -540,6 +541,15 @@ struct EncryptionView: View {
                 }
             } else {
                 Section { Text("يظهر رقم الأمان بعد أول رسالة متبادلة.").foregroundStyle(.secondary) }
+            }
+            // 2.8.4: fixes a stuck session (e.g. different safety numbers on the two phones)
+            Section {
+                Button { confirmReset = true } label: { Label("إعادة ضبط التشفير", systemImage: "arrow.triangle.2.circlepath") }
+            } footer: {
+                Text("يبدأ جلسة تشفير جديدة مع \(model.displayName(peer)) بمفتاحه الحالي من الخادم. استخدمه إذا تعذّر فك الرسائل أو اختلف رقم الأمان بين الجهازين.")
+            }
+            .confirmationDialog("إعادة ضبط التشفير؟", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("إعادة الضبط") { Task { await model.resetEncryption(peer) } }
             }
         }
         .navigationTitle("التشفير")

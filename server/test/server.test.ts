@@ -242,7 +242,9 @@ test("backup put/get/delete and size limit", async () => {
   expect((await authed(l.token, "/v1/backup")).status).toBe(404);
   expect((await authed(l.token, "/v1/backup", "PUT", { blob: b64("enc-chats") })).status).toBe(200);
   expect((await (await authed(l.token, "/v1/backup")).json()).blob).toBe(b64("enc-chats"));
-  expect((await (await login("dave", key32("d"))).json()).hasBackup).toBe(true);
+  const l2 = await (await login("dave", key32("d"))).json();
+  expect(l2.hasBackup).toBe(true);
+  l.token = l2.token; // 2.8.4: a new login signs out the older session
   const big = "A".repeat(12 * 1024 * 1024 + 4);
   expect((await authed(l.token, "/v1/backup", "PUT", { blob: big })).status).toBe(413);
   expect((await authed(l.token, "/v1/backup", "DELETE")).status).toBe(200);
@@ -250,8 +252,9 @@ test("backup put/get/delete and size limit", async () => {
 });
 
 test("password change requires old key, kills other sessions and backup", async () => {
-  const s1 = (await (await login("dave", key32("d"))).json()).token;
+  // 2.8.4: one device per account, the newest login wins
   const s2 = (await (await login("dave", key32("d"))).json()).token;
+  const s1 = (await (await login("dave", key32("d"))).json()).token;
   await authed(s1, "/v1/backup", "PUT", { blob: b64("old") });
   const body = { auth: { key: key32("n"), salt: Buffer.alloc(16, 9).toString("base64"), iterations: 600000 }, keyBlob: b64("resealed") };
   expect((await authed(s1, "/v1/account/password", "PUT", { ...body, oldAuthKey: key32("x") })).status).toBe(401);
@@ -424,7 +427,7 @@ test("handle change: contacts, messages and profile follow; cooldown and reserva
   const li = await (await loginBy("hadi.login", k1)).json();
   expect(li.username).toBe("hadi_new"); expect(li.keyBlob).toBe(b64("kb2"));
   // cooldown
-  expect((await authed(t1, "/v1/account/handle", "PUT", { handle: "hadi3", keyBlob: b64("kb3") })).status).toBe(429);
+  expect((await authed(li.token, "/v1/account/handle", "PUT", { handle: "hadi3", keyBlob: b64("kb3") })).status).toBe(429);
   // the old handle is reserved: others can't register or rename to it
   expect((await regLogin("hadi", "thief.login", k3)).status).toBe(409);
   expect((await authed(t3, "/v1/account/handle", "PUT", { handle: "hadi", keyBlob: b64("kb") })).status).toBe(409);

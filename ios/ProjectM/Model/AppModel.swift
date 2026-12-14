@@ -15,6 +15,8 @@ final class AppModel {
     var chats: [String: Conversation] = LocalStore.loadChats()
     var connected = false
     var lastError: String?
+    /// 2.8.4: set when another device logged into this account; the app stops reconnecting.
+    var signedInElsewhere = false
     var update: UpdateInfo?
     var contacts = LocalStore.loadContacts() ?? ContactsState()
     /// true once a contacts list exists (cached or fetched); before that the composer is never hidden
@@ -583,6 +585,12 @@ final class AppModel {
                 case .failure:
                     self.socket = nil
                     self.connected = false
+                    // 2.8.4: one device per account. 4002 = a newer login replaced this device; 401 = its token was revoked.
+                    if ws.closeCode.rawValue == 4002 || (ws.response as? HTTPURLResponse)?.statusCode == 401 {
+                        self.stopped = true
+                        self.signedInElsewhere = true
+                        return
+                    }
                     guard !self.stopped else { return }
                     let delay = self.reconnectDelay
                     self.reconnectDelay = min(self.reconnectDelay * 2, 30)
@@ -677,7 +685,10 @@ final class AppModel {
                 if session?.initEK != info.ek {
                     // new session from the peer (first contact or a reinstall)
                     if let known = s.trusted[sender], known != info.identity {
-                        chats[sender, default: Conversation(peer: sender)].keyChanged = true
+                        // 2.8.4: WhatsApp-style. A changed key (reinstall / new login) is accepted automatically,
+                        // with an info line in the chat instead of blocking the conversation.
+                        s.trusted[sender] = info.identity
+                        noteKeyChanged(sender)
                     }
                     guard let spk = s.signedPreKeys[info.spkId] else { throw PM1Error.badKey }
                     let opk = info.opkId.flatMap { s.oneTimePreKeys[$0] }
@@ -834,7 +845,7 @@ final class AppModel {
             s = secrets ?? s // state may have changed while waiting
             guard let ib = Data(base64Encoded: b.identityKey), let spk = Data(base64Encoded: b.signedPreKey.pub),
                   let sig = Data(base64Encoded: b.signedPreKey.sig) else { throw PM1Error.badKey }
-            if let known = s.trusted[peer], known != ib { chats[peer]?.keyChanged = true; throw PM1Error.badKey }
+            if let known = s.trusted[peer], known != ib { noteKeyChanged(peer) }   // 2.8.4: auto-accept, never block
             sess = try PM1Session.initiate(identity: s.identity, bundleIdentity: ib, spkId: b.signedPreKey.id, spkPub: spk, spkSig: sig,
                                            opkId: b.preKey?.id, opkPub: b.preKey.flatMap { Data(base64Encoded: $0.pub) })
             s.trusted[peer] = ib
@@ -1013,6 +1024,31 @@ final class AppModel {
     func safetyNumber(for peer: String) -> String? {
         guard let s = secrets, let their = s.trusted[peer], let mine = try? s.identity.blob() else { return nil }
         return PM1Safety.number(myBlob: mine, myUser: s.username, theirBlob: their, theirUser: peer)
+    }
+
+    /// 2.8.4: info line «رمز الأمان تغيّر» (tappable, opens the safety number); a new key has to be verified again.
+    func noteKeyChanged(_ peer: String) {
+        var c = chats[peer] ?? Conversation(peer: peer)
+        c.keyChanged = false
+        c.verified = nil
+        chats[peer] = c
+        var m = ChatMessage(id: UUID().uuidString, text: "تغيّر رمز الأمان مع \(displayName(peer)). اضغط للعرض.", outgoing: false, date: Date(), status: .read)
+        m.system = true
+        m.keyNote = true
+        chats[peer]?.messages.append(m)
+    }
+
+    /// 2.8.4: «إعادة ضبط التشفير». Drops the pinned key and the session, then starts a fresh one from the server's bundle.
+    func resetEncryption(_ peer: String) async {
+        secrets?.trusted.removeValue(forKey: peer)
+        secrets?.sessions.removeValue(forKey: peer)
+        chats[peer]?.keyChanged = false
+        chats[peer]?.verified = nil
+        lastResync[peer] = nil
+        persist()
+        await resync(peer)
+        addNote(peer, "أُعيد ضبط التشفير", date: Date())
+        persist()
     }
 
     /// Accept a peer's new key after a confirmed reinstall.
