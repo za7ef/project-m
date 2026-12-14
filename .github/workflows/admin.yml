@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   admin:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 26
