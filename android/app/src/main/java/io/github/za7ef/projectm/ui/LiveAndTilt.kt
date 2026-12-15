@@ -107,9 +107,11 @@ fun Modifier.tiltParallax(): Modifier = composed {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     clipToBounds().graphicsLayer {
-        scaleX = 1.06f; scaleY = 1.06f
-        translationX = TiltState.x.floatValue * 5.dp.toPx()
-        translationY = TiltState.y.floatValue * 5.dp.toPx()
+        // 1.9.12: overscan from the real size, 1 + 2·(shift + 1 dp)/shorter side, with the tilt clamped, so no edge shows
+        val k = 1f + 2f * 6.dp.toPx() / kotlin.math.max(1f, kotlin.math.min(size.width, size.height))
+        scaleX = k; scaleY = k
+        translationX = TiltState.x.floatValue.coerceIn(-1f, 1f) * 5.dp.toPx()
+        translationY = TiltState.y.floatValue.coerceIn(-1f, 1f) * 5.dp.toPx()
     }
 }
 

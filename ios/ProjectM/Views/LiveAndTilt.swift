@@ -81,9 +81,14 @@ struct TiltParallax: ViewModifier {
         let content: Content
         var body: some View {
             let t = TiltMotion.shared
+            // 2.10.15: the overscan follows the frame: 1 + 2·(max shift + 1 pt)/shorter side, and the shift is clamped,
+            // so a short/wide photo (125 pt tall at 250 wide) never shows an empty edge (a fixed 6 % left only 3.75 pt)
+            let dx = max(-1, min(1, t.x)) * 5, dy = max(-1, min(1, t.y)) * 5
             content
-                .scaleEffect(1.06)
-                .offset(x: t.x * 5, y: t.y * 5)
+                .visualEffect { c, proxy in
+                    let side = max(1, min(proxy.size.width, proxy.size.height))
+                    return c.scaleEffect(1 + 2 * 6 / side).offset(x: dx, y: dy)
+                }
                 .overlay {
                     LinearGradient(colors: [.clear, .white.opacity(0.10), .clear],
                                    startPoint: UnitPoint(x: 0.2 + t.x * 0.4, y: 0), endPoint: UnitPoint(x: 0.8 + t.x * 0.4, y: 1))

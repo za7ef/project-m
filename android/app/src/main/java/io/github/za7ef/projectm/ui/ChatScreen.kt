@@ -796,11 +796,25 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                 if (m.hasGame && m.deleted != true) {
                     GameCard(core, peer, m, ink)
                 } else if (att) {
-                    AttachmentContent(core, peer, m, flush = flush, onOpen = onOpen)
-                    if (m.text.isNotEmpty()) Text(m.text, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
-                        style = TextStyle(textDirection = TextDirection.Content),
-                        modifier = if (flush) Modifier.widthIn(max = 256.dp).padding(start = 12.dp, end = 12.dp, top = 6.dp) else Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
-                    if (flush && m.text.isNotEmpty()) BubbleTime(m.date, ink)
+                    if (flush) {
+                        // 1.9.12: the bubble is exactly the photo's width (256 dp); the caption wraps inside it and the
+                        // time sits at the end of the last line when it fits (WhatsApp: a reserved blank tail on the text)
+                        Column(Modifier.width(256.dp)) {
+                            AttachmentContent(core, peer, m, flush = true, onOpen = onOpen)
+                            if (m.text.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)) {
+                                Text(m.text + "\u2003\u2003\u2003\u2003\u00A0", fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
+                                    style = TextStyle(textDirection = TextDirection.Content), modifier = Modifier.fillMaxWidth())
+                                Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.date)),
+                                    fontSize = 11.sp, color = ink.copy(alpha = 0.65f), maxLines = 1,
+                                    modifier = Modifier.align(Alignment.BottomEnd))
+                            }
+                        }
+                    } else {
+                        AttachmentContent(core, peer, m, flush = false, onOpen = onOpen)
+                        if (m.text.isNotEmpty()) Text(m.text, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
+                            style = TextStyle(textDirection = TextDirection.Content),
+                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
+                    }
                 } else {
                     // a reply to a status: the status label as a quote
                     // iOS StatusQuote: a bar, «رد على تحديث» in bold, then the status label

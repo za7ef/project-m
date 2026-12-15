@@ -61,14 +61,26 @@ struct AttachmentContent: View {
             case .gif: gif
             }
             if !message.text.isEmpty {
-                Text(message.text).font(Theme.plex("Regular", 17))
-                    .foregroundStyle(message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary))
-                    .padding(.horizontal, flush ? 12 : 8).padding(.top, flush ? 6 : 0).padding(.bottom, flush ? 0 : 4)
+                let ink = message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary)
                 if flush {
-                    Text(message.date.formatted(date: .omitted, time: .shortened)).font(Theme.plex("Regular", 11))
-                        .foregroundStyle((message.outgoing ? model.sentRGBA(peer).textColor : (model.receivedRGBA(peer)?.textColor ?? .primary)).opacity(0.65))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 6)
+                    // 2.10.15: the caption block is exactly the photo's width (250). Before, the time row's
+                    // maxWidth: .infinity stretched the bubble to its max width and the photo sat at one side.
+                    // The time sits at the end of the last caption line when it fits (reserved blank tail), like WhatsApp.
+                    ZStack(alignment: .bottomTrailing) {
+                        Text(message.text + "\u{2003}\u{2003}\u{2003}\u{2003}\u{00A0}").font(Theme.plex("Regular", 17))
+                            .foregroundStyle(ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(message.date.formatted(date: .omitted, time: .shortened)).font(Theme.plex("Regular", 11))
+                            .foregroundStyle(ink.opacity(0.65)).lineLimit(1)
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+                    .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 6)
+                    .frame(width: 250)
+                } else {
+                    Text(message.text).font(Theme.plex("Regular", 17))
+                        .foregroundStyle(ink)
+                        .padding(.horizontal, 8).padding(.bottom, 4)
                 }
             }
         }
