@@ -237,7 +237,7 @@ struct ChatView: View {
                 Task { try? await Task.sleep(for: .milliseconds(900)); if flyingID == id { flyingID = nil } }
             }
             if settling && !userScrolled { jumpToBottom() }
-            else if atBottom || mine { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
+            else if atBottom || mine { withAnimation(.smooth) { scrollToNewest() } }
         }
         // 2.10.6: animated backgrounds get a push when the keyboard shows/hides (up on show), a soft one on open
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in BackgroundMotion.shared.kick(1, push: 0.10) }
@@ -255,7 +255,7 @@ struct ChatView: View {
             if showStickers { showStickers = false }   // tapping the field brings the keyboard back
             Task {
                 try? await Task.sleep(for: .milliseconds(300))
-                if atBottom { withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) } }
+                if atBottom { withAnimation(.smooth) { scrollToNewest() } }
             }
         }
     }
@@ -265,7 +265,21 @@ struct ChatView: View {
     func jumpToBottom() {
         var t = Transaction()
         t.disablesAnimations = true
-        withTransaction(t) { scrollPos.scrollTo(edge: .bottom) }
+        withTransaction(t) { scrollToNewest() }
+    }
+
+    /// 2.10.10: the real cause of the dead scroll-down button. Without `.scrollTargetLayout` the ScrollPosition
+    /// doesn't follow the user's scrolling, so it still reads «edge .bottom» from the last programmatic scroll;
+    /// `scrollTo(edge: .bottom)` then sets the SAME value and SwiftUI does nothing. Now, when it already says
+    /// bottom, it first goes to the newest message's id (a different value, so it always scrolls), and right after
+    /// to the bottom edge (so the status line and bottom margin are included).
+    func scrollToNewest() {
+        if scrollPos.edge == .bottom, let last = conversation.messages.last?.id {
+            scrollPos.scrollTo(id: last, anchor: .bottom)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { withAnimation(.smooth(duration: 0.2)) { scrollPos.scrollTo(edge: .bottom) } }
+        } else {
+            scrollPos.scrollTo(edge: .bottom)
+        }
     }
 
     var messageStack: some View {
@@ -1653,7 +1667,9 @@ extension ChatView {
         if pinnedOnce && showDown && !atBottom && !searching {
             Button {
                 newWhileUp = 0
-                withAnimation(.smooth) { scrollPos.scrollTo(edge: .bottom) }
+                hideDown()
+                userScrolled = true; dragging = false      // an explicit tap always scrolls, whatever the pin guards say
+                withAnimation(.smooth) { scrollToNewest() }
             } label: {
                 Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
