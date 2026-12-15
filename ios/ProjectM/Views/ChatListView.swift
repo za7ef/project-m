@@ -76,7 +76,12 @@ struct ChatListView: View {
                     }
                 }
             }
-            .navigationDestination(for: String.self) { ChatView(peer: $0) }
+            // 2.10.13: the tab bar follows the navigation path itself, so it hides as the push starts and comes
+            // back as the pop starts (it used to wait for the chat's own toolbar modifier to be torn down, after the
+            // transition). The chat keeps its own .hidden for chats opened from other tabs.
+            .toolbarVisibility(path.isEmpty && !showLocked ? .visible : .hidden, for: .tabBar)
+            .animation(.smooth(duration: 0.3), value: path.isEmpty)
+            .navigationDestination(for: String.self) { ChatView(peer: $0).toolbarVisibility(.hidden, for: .tabBar) }
             .navigationDestination(isPresented: $showLocked) {
                 LockedChatsView { peer in path.append(peer) }
             }

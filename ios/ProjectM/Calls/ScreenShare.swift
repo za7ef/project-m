@@ -60,6 +60,7 @@ final class ScreenSender: @unchecked Sendable {
     var onState: ((Bool) -> Void)?
     // 2.8 camera video (same H.264 stream; the camera and screen sharing never run together)
     private var camera: CameraSource?
+    private var firstSent = false       // 2.10.13 diag
     private var cameraLive = false     // false while an outgoing video call rings: preview only, nothing sent
     /// Main-actor UI hook: camera on/off, with the capture session for the local preview.
     var onCamera: ((AVCaptureSession?) -> Void)?
@@ -145,6 +146,7 @@ final class ScreenSender: @unchecked Sendable {
     private func forward(_ type: UInt8, _ body: Data) {
         guard body.count <= ScreenWire.maxUnit else { return }
         unitId &+= 1
+        if type == ScreenLink.frame && !firstSent { firstSent = true; pmCallLog.info("video: first frame sent (key \(body.first == 1), \(body.count) B)") }
         relay?.sendBatch(.video, ScreenWire.fragments(unitId: unitId, type: type, body))
     }
 
@@ -159,8 +161,9 @@ final class ScreenSender: @unchecked Sendable {
             switch op {
             case ScreenWire.pli:
                 // at most two keyframes a second, whatever the viewer asks
-                guard Date().timeIntervalSince(lastPLI) > 0.5 else { return }
+                guard Date().timeIntervalSince(lastPLI) > 0.25 else { return }   // 2.10.13: was 0.5
                 lastPLI = Date()
+                pmCallLog.info("video: keyframe requested by peer")
                 tell(ScreenLink.wantKey, Data()); inApp?.requestKeyframe(); camera?.encoder.requestKeyframe()
             case ScreenWire.report:
                 guard let loss = BE.r16(d, 1) else { return }
@@ -206,10 +209,18 @@ final class ScreenSender: @unchecked Sendable {
     private func goLiveLocked() {
         guard let cam = camera, !cameraLive else { return }
         cameraLive = true
+        pmCallLog.info("video: going live")
         relay?.send(.videoCtl, Data([ScreenWire.started, ScreenWire.srcCamera]))
         cam.encoder.requestKeyframe()
-        // 2.8.7: a second keyframe shortly after, in case the first one is lost while the path settles
-        queue.asyncAfter(deadline: .now() + 0.6) { [weak self] in if self?.cameraLive == true { self?.camera?.encoder.requestKeyframe() } }
+        // 2.10.13: «started» is one unreliable packet and the first keyframe can be lost while the path settles:
+        // repeat both over the first 2 s (the viewer ignores a repeated «started» once its picture shows)
+        for ms in [300, 700, 1200, 2000] {
+            queue.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in
+                guard let self, self.cameraLive, let cam = self.camera else { return }
+                self.relay?.send(.videoCtl, Data([ScreenWire.started, ScreenWire.srcCamera]))
+                cam.encoder.requestKeyframe()
+            }
+        }
     }
 
     func switchCamera(front: Bool) { queue.async { [self] in camera?.switchTo(front: front) } }
@@ -287,6 +298,7 @@ final class ScreenReceiver: @unchecked Sendable {
     private var format: CMVideoFormatDescription?
     private var lastUnit: UInt32 = 0
     private var needKey = true
+    private var firstShown = false   // 2.10.13 diag
     private var lastPLI = Date.distantPast
     private var received = 0, lost = 0, frames = 0
     private var lastReport = Date()
@@ -305,7 +317,9 @@ final class ScreenReceiver: @unchecked Sendable {
             let cam = d.count > 1 && d[d.startIndex + 1] == ScreenWire.srcCamera
             let l = layer, cb = onCamera
             DispatchQueue.main.async { l.videoGravity = cam ? .resizeAspectFill : .resizeAspect; cb?(cam) }
-            setActive(true); needKey = true; pli(force: true)
+            pmCallLog.info("video: peer started (\(cam ? "camera" : "screen")), shown yet: \(firstShown)")
+            // a repeated «started» after the picture shows changes nothing (it used to drop frames until a keyframe)
+            if !(active && firstShown) { setActive(true); needKey = true; pli(force: true) }
         }
         if op == ScreenWire.stopped { setActive(false); reset() }
     }
@@ -351,6 +365,7 @@ final class ScreenReceiver: @unchecked Sendable {
         // instead of showing nothing until the periodic keyframe 4 s later
         if format == nil { needKey = true; pli(force: key); return }
         if key { needKey = false }
+        if !firstShown { firstShown = true; pmCallLog.info("video: first frame decoded → renderer (key \(key))") }
         let rot = body[body.startIndex + 1]
         if rot != rotation { rotation = rot; let cb = onRotation; DispatchQueue.main.async { cb?(rot) } }
         enqueue(Data(body.dropFirst(6)))
@@ -415,8 +430,10 @@ final class ScreenReceiver: @unchecked Sendable {
     }
 
     private func pli(force: Bool = false) {
-        guard force || Date().timeIntervalSince(lastPLI) > 0.5 else { return }
+        // 2.10.13: until the first picture shows, ask every 300 ms (was every 500 ms at best)
+        guard force || Date().timeIntervalSince(lastPLI) > (firstShown ? 0.5 : 0.3) else { return }
         lastPLI = Date()
+        if !firstShown { pmCallLog.info("video: asking peer for a keyframe") }
         sendCtl?(Data([ScreenWire.pli]))
     }
 
@@ -444,7 +461,7 @@ final class ScreenReceiver: @unchecked Sendable {
     }
 
     private func reset() {
-        partial.removeAll(); lastUnit = 0; needKey = true; format = nil
+        partial.removeAll(); lastUnit = 0; needKey = true; format = nil; firstShown = false
         let l = layer
         DispatchQueue.main.async { l.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil) }
     }
@@ -459,6 +476,7 @@ final class CameraSource: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private let output = AVCaptureVideoDataOutput()
     private let q = DispatchQueue(label: "pm.camera")
     private var front: Bool
+    private var firstCaptured = false   // 2.10.13 diag
 
     init(front: Bool) {
         self.front = front
@@ -518,6 +536,7 @@ final class CameraSource: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pb = CMSampleBufferGetImageBuffer(sample) else { return }
+        if !firstCaptured { firstCaptured = true; pmCallLog.info("video: camera started (first frame captured)") }
         encoder.encode(pb, time: CMSampleBufferGetPresentationTimeStamp(sample), rotation: 1)
     }
 }

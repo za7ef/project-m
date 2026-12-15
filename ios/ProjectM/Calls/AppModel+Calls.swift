@@ -171,6 +171,9 @@ extension AppModel {
             CallTones.shared.stop()
             if !c.reportedConnecting { callKit.reportConnecting(c.uuid) }
             startMediaIfReady()
+            // 2.10.13: the caller's ringing preview goes live at «accept» (the callee's relay is open by then),
+            // not at the first remote audio packet, so the callee's first keyframe isn't held back by audio start-up
+            if c.cameraOn { screenSender?.cameraGoLive() }
             if callSink.connected { mediaArrived(c); return }   // packets raced ahead of the accept message
             armTimer(Self.connectTimeout) { [weak self] in
                 guard let self, let cur = self.call, cur === c, cur.phase == .connecting else { return }
@@ -224,7 +227,7 @@ extension AppModel {
                 try await openRelay(c, side: 1)
                 // 2.8.7: answered a video call: the camera and encoder warm up while the media connects (preview only),
                 // so the first keyframe goes out as soon as it does; it used to start cold only after media arrived
-                if c.video, call === c { startCamera() }
+                if c.video, call === c { startCamera(live: true) }   // 2.10.13: live right away (the caller's relay is already open)
                 await signal(c.peer, "accept", c)
                 startMediaIfReady()
             } catch {
@@ -455,7 +458,7 @@ extension AppModel {
     // MARK: 2.8 video
 
     /// Camera on (also how a voice call becomes video). Asks for camera access once.
-    func startCamera() {
+    func startCamera(live forceLive: Bool = false) {
         guard let c = call else { return }
         Task {
             switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -468,7 +471,7 @@ extension AppModel {
             guard call === c else { return }
             if c.sharing { stopScreenShare() }
             if !c.speaker && !CallRoutes.shared.externalInUse { c.speaker = true; CallAudio.setSpeaker(true); CallRoutes.shared.refresh() }
-            screenSender?.startCamera(front: c.frontCamera, live: c.phase == .active)
+            screenSender?.startCamera(front: c.frontCamera, live: forceLive || c.phase == .active)
         }
     }
 

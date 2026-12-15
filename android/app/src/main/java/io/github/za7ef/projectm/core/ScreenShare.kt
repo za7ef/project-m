@@ -86,6 +86,7 @@ class ScreenReceiver {
     private var lastUnit = 0L
     private var needKey = true
     private var lastPLI = 0L
+    private var firstShown = false   // 1.9.10: until then, ask for a keyframe every 300 ms
     private var received = 0; private var lost = 0; private var frames = 0
     private var lastReport = System.currentTimeMillis()
     private var rotation = 1
@@ -108,7 +109,8 @@ class ScreenReceiver {
             ScreenWire.STARTED -> {
                 val cam = d.size > 1 && d[1].toInt() == ScreenWire.SRC_CAMERA
                 val cb = onCamera; Handler(Looper.getMainLooper()).post { cb?.invoke(cam) }
-                setActive(true); needKey = true; pli(true)
+                // 1.9.10: a repeated «started» after the picture shows changes nothing
+                if (!(active && firstShown)) { setActive(true); needKey = true; pli(true) }
             }
             ScreenWire.STOPPED -> { setActive(false); reset() }
         }
@@ -195,6 +197,7 @@ class ScreenReceiver {
                 val oi = m.dequeueOutputBuffer(info, 0)
                 if (oi < 0) break
                 m.releaseOutputBuffer(oi, true)   // show at once
+                firstShown = true
             }
         } catch (e: Exception) { release(); needKey = true; pli() }
     }
@@ -211,7 +214,7 @@ class ScreenReceiver {
 
     private fun pli(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastPLI < 500) return
+        if (!force && now - lastPLI < (if (firstShown) 500 else 300)) return
         lastPLI = now
         sendCtl?.invoke(byteArrayOf(ScreenWire.PLI.toByte()))
     }
@@ -234,7 +237,7 @@ class ScreenReceiver {
         val cb = onActive; Handler(Looper.getMainLooper()).post { cb?.invoke(on) }
     }
 
-    private fun reset() { partial.clear(); lastUnit = 0; needKey = true; config = null; release() }
+    private fun reset() { partial.clear(); lastUnit = 0; needKey = true; config = null; firstShown = false; release() }
 
     private fun release() {
         runCatching { codec?.stop() }; runCatching { codec?.release() }; codec = null; configured = null
@@ -291,7 +294,7 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)   // 1.9.10: was 4 (a missed first keyframe cost up to 4 s)
             repeatUs?.let { setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, it) }   // static screens still send frames
             if (profile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
@@ -383,7 +386,13 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
         relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STARTED.toByte(), ScreenWire.SRC_CAMERA.toByte()))
         codec?.let { c -> runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } }
         // 1.7.4: a second keyframe shortly after, in case the first one is lost while the path settles
-        main.postDelayed({ if (cameraLive) codec?.let { c -> runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } } }, 600)
+        // 1.9.10: repeat «started» (one unreliable packet) and a keyframe over the first 2 s
+        for (ms in longArrayOf(300, 700, 1200, 2000)) main.postDelayed({
+            if (cameraLive) {
+                relay.send(MediaRelay.VIDEO_CTL, byteArrayOf(ScreenWire.STARTED.toByte(), ScreenWire.SRC_CAMERA.toByte()))
+                codec?.let { c -> runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } }
+            }
+        }, ms)
     }
 
     fun switchCamera(front: Boolean) { camera?.switch(front) }
@@ -441,7 +450,7 @@ class ScreenSender(private val ctx: Context, private val relay: MediaRelay) {
         when (d.firstOrNull()?.toInt()) {
             ScreenWire.PLI -> {
                 val now = System.currentTimeMillis()
-                if (now - lastPLI < 500) return@execute
+                if (now - lastPLI < 250) return@execute   // 1.9.10: was 500
                 lastPLI = now
                 runCatching { c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) }
             }
