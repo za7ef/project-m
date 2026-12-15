@@ -28,29 +28,7 @@ struct ChatListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if !model.lockedChats.isEmpty && search.isEmpty {
-                    Button { openLocked() } label: {
-                        Label("الدردشات المقفلة", systemImage: "lock.fill")
-                            .font(Theme.plex("Medium", 16)).frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .listRowSeparator(.hidden)
-                }
-                ForEach(filtered) { c in
-                    // a plain button + own chevron (next to the time, like iMessage) instead of the system disclosure
-                    Button { path.append(c.peer) } label: { ChatRow(conversation: c).contentShape(.rect) }
-                        .buttonStyle(.plain)
-                        .listRowSeparator(.hidden, edges: Self.hiddenEdges(c.id, filtered.map(\.id)))
-                        .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + 10 + 12 + 50 + 12 }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { delete(c.peer) } label: {
-                                Label("حذف", systemImage: "trash")
-                            }
-                        }
-                }
-            }
+            chatList
             .listStyle(.plain)
             .overlay {
                 if model.chats.isEmpty {
@@ -61,22 +39,7 @@ struct ChatListView: View {
             .searchable(text: $search, prompt: String(localized: "بحث"))
             .navigationTitle("الدردشات")
             .scrollEdgeEffectStyle(.soft, for: .all)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("محادثة جديدة", systemImage: "bubble.left") { showNew = true }
-                        Button("مجموعة جديدة", systemImage: "person.3") { showNewGroup = true }
-                        Button("رسالة جماعية", systemImage: "megaphone") { showNewList = true }
-                    } label: { Image(systemName: "square.and.pencil") }
-                        .accessibilityLabel("محادثة جديدة")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    if !model.connected {
-                        Image(systemName: "wifi.exclamationmark").foregroundStyle(.secondary)
-                            .accessibilityLabel("غير متصل بالخادم")
-                    }
-                }
-            }
+            .toolbar { listToolbar }
             // 2.10.14 (known SwiftUI bug, SO 79562576 / 79528760): a `.hidden` tab bar inside the pushed view is
             // only re-shown after the pop finishes. One state above the stack drives it instead: the root list's
             // onAppear (fires as the pop STARTS, swipe-back included) shows it; the chat's onAppear hides it.
@@ -110,6 +73,50 @@ struct ChatListView: View {
                     showNew = false
                     path.append(peer)
                 }
+            }
+        }
+    }
+
+    // 2.10.27: split out of body (Xcode 26 type-checks the whole chain at once)
+    var chatList: some View {
+    List {
+        if !model.lockedChats.isEmpty && search.isEmpty {
+            Button { openLocked() } label: {
+                Label("الدردشات المقفلة", systemImage: "lock.fill")
+                    .font(Theme.plex("Medium", 16)).frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .listRowSeparator(.hidden)
+        }
+        ForEach(filtered) { c in
+            // a plain button + own chevron (next to the time, like iMessage) instead of the system disclosure
+            Button { path.append(c.peer) } label: { ChatRow(conversation: c).contentShape(.rect) }
+                .buttonStyle(.plain)
+                .listRowSeparator(.hidden, edges: Self.hiddenEdges(c.id, filtered.map(\.id)))
+                .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + CGFloat(84) }   // 10 + 12 + 50 + 12
+                .swipeActions(edge: .trailing) {
+                    Button(role: .destructive) { delete(c.peer) } label: {
+                        Label("حذف", systemImage: "trash")
+                    }
+                }
+        }
+    }
+    }
+
+    @ToolbarContentBuilder var listToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("محادثة جديدة", systemImage: "bubble.left") { showNew = true }
+                Button("مجموعة جديدة", systemImage: "person.3") { showNewGroup = true }
+                Button("رسالة جماعية", systemImage: "megaphone") { showNewList = true }
+            } label: { Image(systemName: "square.and.pencil") }
+                .accessibilityLabel("محادثة جديدة")
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            if !model.connected {
+                Image(systemName: "wifi.exclamationmark").foregroundStyle(.secondary)
+                    .accessibilityLabel("غير متصل بالخادم")
             }
         }
     }

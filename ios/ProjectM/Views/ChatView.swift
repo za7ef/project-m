@@ -1102,8 +1102,8 @@ struct RecordingStrip: View {
                         .font(Theme.plex("Regular", 14)).lineLimit(1).fixedSize()
                 }
                 .foregroundStyle(cancelling ? Color.red : Color.secondary)
-                .offset(x: -progress * 36)
-                .opacity(trashing ? 0 : 1 - progress * 0.5)
+                .offset(x: progress * -36)
+                .opacity(trashing ? 0.0 : 1.0 - Double(progress) * 0.5)
                 .animation(.smooth(duration: 0.15), value: cancelling)
                 Spacer(minLength: 4)
             }

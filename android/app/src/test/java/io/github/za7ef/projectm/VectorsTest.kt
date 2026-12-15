@@ -118,8 +118,8 @@ class VectorsTest {
             val blob2 = AttachmentSeal.seal(a2.b("key"), plain, a2.b("base"), a2["chunk"]!!.jsonPrimitive.int)
             assertArrayEquals(want, blob2)
             assertArrayEquals(plain, AttachmentSeal.open(a2.b("key"), blob2, sha))
-            val src = java.io.File.createTempFile("a2", ".bin").apply { writeBytes(blob2) }
-            val dst = java.io.File.createTempFile("a2", ".out")
+            val src = java.io.File.createTempFile("pma2", ".bin").apply { writeBytes(blob2) }
+            val dst = java.io.File.createTempFile("pma2", ".out")
             AttachmentSeal.openFile(a2.b("key"), src, sha, dst)
             assertArrayEquals(plain, dst.readBytes())
             if (blob2.size > 16 + 1040) {
