@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">Wasm Chat</string>
     <string name="a0060">nama pengguna</string>
     <string name="s0000">\nAlasan: %1$s</string>
     <string name="s0001">\n%1$s tersisa (hingga %2$s).</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@nama_pengguna</string>
     <string name="s0027">AndroidX Core, Activity, dan Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI, Foundation, Material 3, dan Material Icons)</string>
-    <string name="s0031">Project M adalah aplikasi pesan terenkripsi end-to-end yang berjalan melalui server Project M. Aplikasi disediakan \"sebagaimana adanya\" tanpa jaminan apa pun, tersurat maupun tersirat, termasuk jaminan ketersediaan terus-menerus atau bebas dari kesalahan.</string>
-    <string name="s0032">Project M terkunci</string>
+    <string name="s0031">Wasm Chat adalah aplikasi pesan terenkripsi end-to-end yang berjalan melalui server Wasm Chat. Aplikasi disediakan \"sebagaimana adanya\" tanpa jaminan apa pun, tersurat maupun tersirat, termasuk jaminan ketersediaan terus-menerus atau bebas dari kesalahan.</string>
+    <string name="s0032">Wasm Chat terkunci</string>
     <string name="s0033">Hanya Wi‑Fi</string>
     <string name="s0034">Wi‑Fi dan data seluler</string>
     <string name="s0035">d MMM yyyy, HH.mm</string>
@@ -153,7 +154,7 @@
     <string name="s0182">Simpan GIF dari chat (tekan lama), atau buat dari video atau file Anda dengan tombol \"+\"</string>
     <string name="s0184">Pilih…</string>
     <string name="s0187">Pilih ID baru</string>
-    <string name="s0188">Menggunakan Project M berarti menyetujui kebijakan ini. Jika tidak setuju, Anda harus berhenti menggunakan aplikasi.</string>
+    <string name="s0188">Menggunakan Wasm Chat berarti menyetujui kebijakan ini. Jika tidak setuju, Anda harus berhenti menggunakan aplikasi.</string>
     <string name="s0189">Gunakan warna aplikasi</string>
     <string name="s0190">Gunakan akun di lebih dari satu perangkat</string>
     <string name="s0191">Gunakan wallpaper default</string>
@@ -172,7 +173,7 @@
     <string name="s0209">Nama pribadi khusus untuk login, tidak dilihat siapa pun selain Anda. 3 hingga 32 karakter.</string>
     <string name="s0212">Izinkan akses kamera dari \"Pengaturan\", atau pilih dari Foto.</string>
     <string name="s0213">Izinkan akses lokasi dari \"Pengaturan\"</string>
-    <string name="s0214">Izinkan Project M memasang aplikasi dari \"Pengaturan\", lalu kembali dan ketuk \"Perbarui\".</string>
+    <string name="s0214">Izinkan Wasm Chat memasang aplikasi dari \"Pengaturan\", lalu kembali dan ketuk \"Perbarui\".</string>
     <string name="s0215">Izinkan aplikasi menggunakan kamera untuk panggilan video.</string>
     <string name="s0218">Izinkan aplikasi menggunakan mikrofon untuk melakukan panggilan.</string>
     <string name="s0220">Jelaskan masalahnya: apa yang Anda lakukan, apa yang terjadi, dan apa yang Anda harapkan</string>
@@ -321,7 +322,7 @@
     <string name="s0414">Profil</string>
     <string name="s0415">File yang dipilih</string>
     <string name="s0416">File yang dipilih bukan GIF.</string>
-    <string name="s0417">File ini bukan cadangan Project M.</string>
+    <string name="s0417">File ini bukan cadangan Wasm Chat.</string>
     <string name="s0419">File dienkripsi dengan kunci yang sama, dan dipulihkan dari layar login.</string>
     <string name="s0420">File</string>
     <string name="s0421">Kepemilikan</string>
@@ -448,7 +449,7 @@
     <string name="s0580">Laporan kerusakan</string>
     <string name="s0583">Otomatis</string>
     <string name="s0584">Selesai</string>
-    <string name="s0585">Laporan terkirim. Balasan akan masuk di \"Pesan Project M\".</string>
+    <string name="s0585">Laporan terkirim. Balasan akan masuk di \"Pesan Wasm Chat\".</string>
     <string name="s0586">Balasan terkirim.</string>
     <string name="s0587">Permintaan terkirim ke @%1$s</string>
     <string name="s0588">Terkirim</string>
@@ -553,7 +554,7 @@
     <string name="s0704">Balasan untuk laporan Anda</string>
     <string name="s0705">Balas pembaruan</string>
     <string name="s0706">Balas…</string>
-    <string name="s0707">Pesan Project M</string>
+    <string name="s0707">Pesan Wasm Chat</string>
     <string name="s0708">Pesan terenkripsi end-to-end di server pribadi. Server tidak dapat membaca pesan apa pun.</string>
     <string name="s0709">Pesan siaran</string>
     <string name="s0710">Pesan siaran · %1$s penerima</string>
@@ -588,7 +589,7 @@
     <string name="s0743">Foto grup</string>
     <string name="s0745">Foto dari album</string>
     <string name="s0746">Apotek</string>
-    <string name="s0747">Project M dirancang untuk mengetahui sesedikit mungkin. Isi pesan dienkripsi di perangkat sebelum dikirim, dan hanya dapat didekripsi di perangkat penerima.</string>
+    <string name="s0747">Wasm Chat dirancang untuk mengetahui sesedikit mungkin. Isi pesan dienkripsi di perangkat sebelum dikirim, dan hanya dapat didekripsi di perangkat penerima.</string>
     <string name="s0748">Benteng</string>
     <string name="s0749">Sifat layanan</string>
     <string name="s0750">Permintaan pertemanan</string>
@@ -612,7 +613,7 @@
     <string name="s0775">Tak terjawab</string>
     <string name="s0776">Terang</string>
     <string name="s0777">Buka</string>
-    <string name="s0778">Buka Project M</string>
+    <string name="s0778">Buka Wasm Chat</string>
     <string name="s0779">Buka Pengaturan</string>
     <string name="s0780">Buka dengan</string>
     <string name="s0781">Buka di Peta</string>
@@ -677,7 +678,7 @@
     <string name="s0847">Tidak ada</string>
     <string name="s0848">Tidak ada hasil</string>
     <string name="s0849">Developer aplikasi tidak bertanggung jawab atas kerugian langsung maupun tidak langsung akibat penggunaan atau ketidakmampuan menggunakan aplikasi, atau atas hilangnya data.</string>
-    <string name="s0850">Aplikasi tidak menggunakan layanan notifikasi eksternal. Untuk menerima pesan saat aplikasi ditutup, layanan latar belakang menjaga koneksi terenkripsi langsung ke server Project M, dengan notifikasi tetap yang dapat disembunyikan dari pengaturan sistem. Notifikasi pesan dibuat di perangkat itu sendiri setelah didekripsi.</string>
+    <string name="s0850">Aplikasi tidak menggunakan layanan notifikasi eksternal. Untuk menerima pesan saat aplikasi ditutup, layanan latar belakang menjaga koneksi terenkripsi langsung ke server Wasm Chat, dengan notifikasi tetap yang dapat disembunyikan dari pengaturan sistem. Notifikasi pesan dibuat di perangkat itu sendiri setelah didekripsi.</string>
     <string name="s0851">Perangkat ini tidak dapat memproses video dengan editan. Video dapat dikirim apa adanya beserta keterangannya.</string>
     <string name="s0852">Tidak dapat menambahkan akun sendiri.</string>
     <string name="s0853">Tidak dapat membuat akun baru dari perangkat ini karena akun sebelumnya di perangkat ini diblokir.</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ Nomor keamanan cocok.</string>
     <string name="s1098">✗ Izinkan kamera untuk memindai kode QR.</string>
     <string name="s1099">✗ Nomor keamanan tidak cocok. Jangan percayai chat ini sampai Anda memverifikasinya.</string>
-    <string name="s1100">✗ Ini bukan kode keamanan Project M.</string>
+    <string name="s1100">✗ Ini bukan kode keamanan Wasm Chat.</string>
     <string name="s1101">🎙️ Pesan suara</string>
     <string name="s1102">🎥 Video</string>
     <string name="s1103">🎮 Permainan</string>

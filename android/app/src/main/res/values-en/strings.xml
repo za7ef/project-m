@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">Wasm Chat</string>
     <string name="a0060">handle</string>
     <string name="s0000">\nReason: %1$s</string>
     <string name="s0001">\n%1$s remaining (until %2$s).</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@username</string>
     <string name="s0027">AndroidX Core, Activity, and Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI, Foundation, Material 3, and Material Icons)</string>
-    <string name="s0031">Project M is an end-to-end encrypted messaging app that runs through the Project M server. The app is provided “as is” without any warranties, express or implied, including any warranty of continuous availability or freedom from errors.</string>
-    <string name="s0032">Project M is locked</string>
+    <string name="s0031">Wasm Chat is an end-to-end encrypted messaging app that runs through the Wasm Chat server. The app is provided “as is” without any warranties, express or implied, including any warranty of continuous availability or freedom from errors.</string>
+    <string name="s0032">Wasm Chat is locked</string>
     <string name="s0033">Wi‑Fi only</string>
     <string name="s0034">Wi‑Fi and mobile data</string>
     <string name="s0035">d MMM yyyy, h:mm a</string>
@@ -153,7 +154,7 @@
     <string name="s0182">Save a GIF from a chat (long-press), or create one from a video or your files with “+”</string>
     <string name="s0184">Choose…</string>
     <string name="s0187">Choose a new username</string>
-    <string name="s0188">By using Project M, you agree to this policy. If you don\'t agree, you must stop using the app.</string>
+    <string name="s0188">By using Wasm Chat, you agree to this policy. If you don\'t agree, you must stop using the app.</string>
     <string name="s0189">Use app colors</string>
     <string name="s0190">Use your account on multiple devices</string>
     <string name="s0191">Use default wallpaper</string>
@@ -172,7 +173,7 @@
     <string name="s0209">A private name used only to log in; no one else sees it. 3 to 32 characters.</string>
     <string name="s0212">Allow camera access in Settings, or choose from Photos.</string>
     <string name="s0213">Allow location access in Settings</string>
-    <string name="s0214">Allow Project M to install apps in Settings, then come back and tap “Update”.</string>
+    <string name="s0214">Allow Wasm Chat to install apps in Settings, then come back and tap “Update”.</string>
     <string name="s0215">Allow the app to use the camera for video calls.</string>
     <string name="s0218">Allow the app to use the microphone to make calls.</string>
     <string name="s0220">Describe the problem: what you did, what happened, and what you expected</string>
@@ -321,7 +322,7 @@
     <string name="s0414">Profile</string>
     <string name="s0415">Selected file</string>
     <string name="s0416">The selected file isn\'t a GIF.</string>
-    <string name="s0417">This file isn\'t a Project M backup.</string>
+    <string name="s0417">This file isn\'t a Wasm Chat backup.</string>
     <string name="s0419">The file is encrypted with the same key and is restored from the login screen.</string>
     <string name="s0420">Files</string>
     <string name="s0421">Ownership</string>
@@ -448,7 +449,7 @@
     <string name="s0580">Crash Reports</string>
     <string name="s0583">Automatic</string>
     <string name="s0584">Done</string>
-    <string name="s0585">Report sent. You\'ll get the reply in \"Project M Messages\".</string>
+    <string name="s0585">Report sent. You\'ll get the reply in \"Wasm Chat Messages\".</string>
     <string name="s0586">Reply sent.</string>
     <string name="s0587">Request sent to @%1$s</string>
     <string name="s0588">Sent</string>
@@ -553,7 +554,7 @@
     <string name="s0704">Reply to Your Report</string>
     <string name="s0705">Replied to a status</string>
     <string name="s0706">Reply…</string>
-    <string name="s0707">Project M Messages</string>
+    <string name="s0707">Wasm Chat Messages</string>
     <string name="s0708">End-to-end encrypted messages on a private server. The server can\'t read any message.</string>
     <string name="s0709">Broadcast</string>
     <string name="s0710">Broadcast · %1$s recipients</string>
@@ -588,7 +589,7 @@
     <string name="s0743">Group Photo</string>
     <string name="s0745">Photo from Library</string>
     <string name="s0746">Pharmacy</string>
-    <string name="s0747">Project M is designed to know as little as possible. Message content is encrypted on the device before sending and can only be decrypted on the recipient\'s device.</string>
+    <string name="s0747">Wasm Chat is designed to know as little as possible. Message content is encrypted on the device before sending and can only be decrypted on the recipient\'s device.</string>
     <string name="s0748">Rook</string>
     <string name="s0749">Nature of the Service</string>
     <string name="s0750">Contact Request</string>
@@ -612,7 +613,7 @@
     <string name="s0775">Missed</string>
     <string name="s0776">Light</string>
     <string name="s0777">Open</string>
-    <string name="s0778">Open Project M</string>
+    <string name="s0778">Open Wasm Chat</string>
     <string name="s0779">Open Settings</string>
     <string name="s0780">Open With</string>
     <string name="s0781">Open in Maps</string>
@@ -677,7 +678,7 @@
     <string name="s0847">None</string>
     <string name="s0848">No Results</string>
     <string name="s0849">The app developer bears no liability for any direct or indirect damage resulting from the use of, or inability to use, the app, or for any data loss.</string>
-    <string name="s0850">The app doesn\'t use an external notification service. To receive messages while the app is closed, a background service keeps a direct encrypted connection to the Project M server and shows a persistent notification, which can be hidden in system settings. Message notifications are created on the device itself after decryption.</string>
+    <string name="s0850">The app doesn\'t use an external notification service. To receive messages while the app is closed, a background service keeps a direct encrypted connection to the Wasm Chat server and shows a persistent notification, which can be hidden in system settings. Message notifications are created on the device itself after decryption.</string>
     <string name="s0851">This device can\'t process the video with edits. You can send it as is with the caption.</string>
     <string name="s0852">You can\'t add your own account.</string>
     <string name="s0853">A new account can\'t be created on this device because a previous account on it is banned.</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ Safety number matches.</string>
     <string name="s1098">✗ Allow camera access to scan the QR code.</string>
     <string name="s1099">✗ The safety number doesn\'t match. Don\'t trust the chat until you verify.</string>
-    <string name="s1100">✗ This isn\'t a Project M security code.</string>
+    <string name="s1100">✗ This isn\'t a Wasm Chat security code.</string>
     <string name="s1101">🎙️ Voice message</string>
     <string name="s1102">🎥 Video</string>
     <string name="s1103">🎮 Game</string>

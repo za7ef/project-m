@@ -37,7 +37,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm
         PRODUCT_NAME: ProjectM
         GENERATE_INFOPLIST_FILE: "YES"
-        INFOPLIST_KEY_CFBundleDisplayName: "Project M"
+        INFOPLIST_KEY_CFBundleDisplayName: "Wasm Chat"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
@@ -56,7 +56,7 @@ targets:
     info:
       path: ScreenShare/Info.plist
       properties:
-        CFBundleDisplayName: "Project M"
+        CFBundleDisplayName: "Wasm Chat"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).SampleHandler"

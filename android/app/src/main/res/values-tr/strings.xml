@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">Wasm Chat</string>
     <string name="a0060">kullanıcı adı</string>
     <string name="s0000">\nNeden: %1$s</string>
     <string name="s0001">\n%1$s kaldı (%2$s tarihine kadar).</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@kullanıcı_adı</string>
     <string name="s0027">AndroidX Core, Activity ve Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI, Foundation, Material 3 ve Material Icons)</string>
-    <string name="s0031">Project M, Project M sunucusu üzerinden çalışan uçtan uca şifreli bir mesajlaşma uygulamasıdır. Uygulama, sürekli erişilebilirlik veya hatasız olma garantisi dahil olmak üzere, açık ya da örtük hiçbir garanti olmaksızın «olduğu gibi» sunulmaktadır.</string>
-    <string name="s0032">Project M kilitli</string>
+    <string name="s0031">Wasm Chat, Wasm Chat sunucusu üzerinden çalışan uçtan uca şifreli bir mesajlaşma uygulamasıdır. Uygulama, sürekli erişilebilirlik veya hatasız olma garantisi dahil olmak üzere, açık ya da örtük hiçbir garanti olmaksızın «olduğu gibi» sunulmaktadır.</string>
+    <string name="s0032">Wasm Chat kilitli</string>
     <string name="s0033">Yalnızca Wi‑Fi</string>
     <string name="s0034">Wi‑Fi ve mobil veri</string>
     <string name="s0035">d MMM yyyy, HH:mm</string>
@@ -153,7 +154,7 @@
     <string name="s0182">Bir sohbetten GIF kaydedin (uzun basın) veya «+» düğmesiyle videodan ya da dosyalarınızdan oluşturun</string>
     <string name="s0184">Seç…</string>
     <string name="s0187">Yeni kullanıcı adı seç</string>
-    <string name="s0188">Project M\'i kullanmak bu politikayı kabul etmek anlamına gelir. Kabul etmiyorsanız uygulamayı kullanmayı bırakmalısınız.</string>
+    <string name="s0188">Wasm Chat\'i kullanmak bu politikayı kabul etmek anlamına gelir. Kabul etmiyorsanız uygulamayı kullanmayı bırakmalısınız.</string>
     <string name="s0189">Uygulama renklerini kullan</string>
     <string name="s0190">Hesabı birden fazla cihazda kullanma</string>
     <string name="s0191">Varsayılan duvar kağıdını kullan</string>
@@ -172,7 +173,7 @@
     <string name="s0209">Yalnızca giriş için özel bir ad, sizden başka kimse görmez. 3 ile 32 karakter arası.</string>
     <string name="s0212">«Ayarlar»dan kamera erişimine izin verin veya Fotoğraflar\'dan seçin.</string>
     <string name="s0213">«Ayarlar»dan konum erişimine izin verin</string>
-    <string name="s0214">«Ayarlar»dan Project M\'in uygulama yüklemesine izin verin, sonra geri dönüp «Güncelle»ye dokunun.</string>
+    <string name="s0214">«Ayarlar»dan Wasm Chat\'in uygulama yüklemesine izin verin, sonra geri dönüp «Güncelle»ye dokunun.</string>
     <string name="s0215">Görüntülü aramalar için uygulamanın kamerayı kullanmasına izin verin.</string>
     <string name="s0218">Arama yapmak için uygulamanın mikrofonu kullanmasına izin verin.</string>
     <string name="s0220">Sorunu açıklayın: ne yaptınız, ne oldu ve ne bekliyordunuz</string>
@@ -321,7 +322,7 @@
     <string name="s0414">Profil</string>
     <string name="s0415">Seçilen dosya</string>
     <string name="s0416">Seçilen dosya GIF değil.</string>
-    <string name="s0417">Dosya bir Project M yedeği değil.</string>
+    <string name="s0417">Dosya bir Wasm Chat yedeği değil.</string>
     <string name="s0419">Dosya aynı anahtarla şifrelenir ve oturum açma ekranından geri yüklenir.</string>
     <string name="s0420">Dosyalar</string>
     <string name="s0421">Mülkiyet</string>
@@ -448,7 +449,7 @@
     <string name="s0580">Çökme raporları</string>
     <string name="s0583">Otomatik</string>
     <string name="s0584">Bitti</string>
-    <string name="s0585">Bildirim gönderildi. Yanıt “Project M Mesajları”na gelecek.</string>
+    <string name="s0585">Bildirim gönderildi. Yanıt “Wasm Chat Mesajları”na gelecek.</string>
     <string name="s0586">Yanıt gönderildi.</string>
     <string name="s0587">İstek @%1$s kullanıcısına gönderildi</string>
     <string name="s0588">Gönderildi</string>
@@ -553,7 +554,7 @@
     <string name="s0704">Bildiriminize yanıt</string>
     <string name="s0705">Güncellemeye yanıt</string>
     <string name="s0706">Yanıtla…</string>
-    <string name="s0707">Project M Mesajları</string>
+    <string name="s0707">Wasm Chat Mesajları</string>
     <string name="s0708">Özel bir sunucuda uçtan uca şifreli mesajlar. Sunucu hiçbir mesajı okuyamaz.</string>
     <string name="s0709">Toplu mesaj</string>
     <string name="s0710">Toplu mesaj · %1$s alıcı</string>
@@ -588,7 +589,7 @@
     <string name="s0743">Grup fotoğrafı</string>
     <string name="s0745">Albümden fotoğraf</string>
     <string name="s0746">Eczane</string>
-    <string name="s0747">Project M mümkün olduğunca az şey bilecek şekilde tasarlandı. Mesaj içeriği gönderilmeden önce cihazda şifrelenir ve yalnızca alıcının cihazında çözülebilir.</string>
+    <string name="s0747">Wasm Chat mümkün olduğunca az şey bilecek şekilde tasarlandı. Mesaj içeriği gönderilmeden önce cihazda şifrelenir ve yalnızca alıcının cihazında çözülebilir.</string>
     <string name="s0748">Kale</string>
     <string name="s0749">Hizmetin niteliği</string>
     <string name="s0750">Ekleme isteği</string>
@@ -612,7 +613,7 @@
     <string name="s0775">Cevapsız</string>
     <string name="s0776">Açık</string>
     <string name="s0777">Aç</string>
-    <string name="s0778">Project M\'i aç</string>
+    <string name="s0778">Wasm Chat\'i aç</string>
     <string name="s0779">Ayarları aç</string>
     <string name="s0780">Birlikte aç</string>
     <string name="s0781">Haritalar\'da aç</string>
@@ -677,7 +678,7 @@
     <string name="s0847">Hiçbiri</string>
     <string name="s0848">Sonuç yok</string>
     <string name="s0849">Uygulama geliştiricisi, uygulamanın kullanılmasından veya kullanılamamasından ya da veri kaybından doğan doğrudan veya dolaylı hiçbir zarardan sorumlu değildir.</string>
-    <string name="s0850">Uygulama harici bir bildirim hizmeti kullanmaz. Uygulama kapalıyken mesaj almak için arka planda Project M sunucusuyla doğrudan şifreli bağlantı tutan bir hizmet çalışır; bu hizmetin sistem ayarlarından gizlenebilen kalıcı bir bildirimi vardır. Mesaj bildirimleri, şifre çözüldükten sonra cihazın kendisinde oluşturulur.</string>
+    <string name="s0850">Uygulama harici bir bildirim hizmeti kullanmaz. Uygulama kapalıyken mesaj almak için arka planda Wasm Chat sunucusuyla doğrudan şifreli bağlantı tutan bir hizmet çalışır; bu hizmetin sistem ayarlarından gizlenebilen kalıcı bir bildirimi vardır. Mesaj bildirimleri, şifre çözüldükten sonra cihazın kendisinde oluşturulur.</string>
     <string name="s0851">Bu cihaz videoyu düzenlemelerle işleyemiyor. Açıklamayla birlikte olduğu gibi gönderilebilir.</string>
     <string name="s0852">Kendi hesabınızı ekleyemezsiniz.</string>
     <string name="s0853">Bu cihazdaki önceki bir hesap engellendiği için bu cihazdan yeni hesap oluşturulamaz.</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ Güvenlik numarası eşleşti.</string>
     <string name="s1098">✗ QR kodu taramak için kameraya izin verin.</string>
     <string name="s1099">✗ Güvenlik numarası eşleşmiyor. Doğrulayana kadar sohbete güvenmeyin.</string>
-    <string name="s1100">✗ Bu bir Project M güvenlik kodu değil.</string>
+    <string name="s1100">✗ Bu bir Wasm Chat güvenlik kodu değil.</string>
     <string name="s1101">🎙️ Sesli mesaj</string>
     <string name="s1102">🎥 Video</string>
     <string name="s1103">🎮 Oyun</string>

@@ -584,7 +584,7 @@ private fun BackupPage(core: Core, back: () -> Unit) {
 private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit) {
     val uri = LocalUriHandler.current
     TextPage(L.s(R.string.s0685), back) {
-        Text("Project M", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Wasm Chat", fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text(L.s(R.string.s0258, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), color = PM.secondary,
             style = TextStyle(textDirection = TextDirection.Content))
         val ctx = LocalContext.current
@@ -593,6 +593,7 @@ private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit)
         var result by remember { mutableStateOf<String?>(null) }
         var found by remember { mutableStateOf<UpdateInfo?>(null) }
         found?.let { UpdateSheet(it) { found = null } }
+        if (!BuildConfig.STORE) {
         if (update != null) UpdateBanner(update)
         Spacer(Modifier.height(8.dp))
         Group {
@@ -608,6 +609,7 @@ private fun AboutPage(update: UpdateInfo?, back: () -> Unit, go: (Page) -> Unit)
             }
         }
         result?.let { Text(it, color = PM.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, start = 20.dp)) }
+        }
         Text(L.s(R.string.s0924), modifier = Modifier.padding(top = 16.dp))
         Spacer(Modifier.height(12.dp))
         Group {

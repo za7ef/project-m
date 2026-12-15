@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">Wasm Chat</string>
     <string name="a0060">identifiant</string>
     <string name="s0000">\nMotif : %1$s</string>
     <string name="s0001">\nIl reste %1$s (jusqu’au %2$s).</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@nom_utilisateur</string>
     <string name="s0027">AndroidX Core, Activity et Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI, Foundation, Material 3 et Material Icons)</string>
-    <string name="s0031">Project M est une application de messagerie chiffrée de bout en bout qui fonctionne via le serveur Project M. L’application est fournie « en l’état », sans aucune garantie, expresse ou implicite, y compris quant à sa disponibilité permanente ou à l’absence d’erreurs.</string>
-    <string name="s0032">Project M est verrouillé</string>
+    <string name="s0031">Wasm Chat est une application de messagerie chiffrée de bout en bout qui fonctionne via le serveur Wasm Chat. L’application est fournie « en l’état », sans aucune garantie, expresse ou implicite, y compris quant à sa disponibilité permanente ou à l’absence d’erreurs.</string>
+    <string name="s0032">Wasm Chat est verrouillé</string>
     <string name="s0033">Wi‑Fi uniquement</string>
     <string name="s0034">Wi‑Fi et données mobiles</string>
     <string name="s0035">d MMM yyyy, HH:mm</string>
@@ -153,7 +154,7 @@
     <string name="s0182">Enregistrez un GIF depuis une discussion (appui long), ou créez-le à partir d’une vidéo ou de vos fichiers avec « + »</string>
     <string name="s0184">Choisir…</string>
     <string name="s0187">Choisir un nouvel identifiant</string>
-    <string name="s0188">Utiliser Project M implique l’acceptation de cette politique. En cas de désaccord, vous devez cesser d’utiliser l’application.</string>
+    <string name="s0188">Utiliser Wasm Chat implique l’acceptation de cette politique. En cas de désaccord, vous devez cesser d’utiliser l’application.</string>
     <string name="s0189">Utiliser les couleurs de l’app</string>
     <string name="s0190">Utiliser le compte sur plusieurs appareils</string>
     <string name="s0191">Utiliser le fond d’écran par défaut</string>
@@ -172,7 +173,7 @@
     <string name="s0209">Un nom privé, utilisé uniquement pour la connexion, que personne d’autre ne voit. De 3 à 32 caractères.</string>
     <string name="s0212">Autorisez l’accès à l’appareil photo dans « Réglages », ou choisissez dans vos photos.</string>
     <string name="s0213">Autorisez l’accès à la position dans « Réglages »</string>
-    <string name="s0214">Autorisez Project M à installer des applications dans « Réglages », puis revenez et appuyez sur « Mettre à jour ».</string>
+    <string name="s0214">Autorisez Wasm Chat à installer des applications dans « Réglages », puis revenez et appuyez sur « Mettre à jour ».</string>
     <string name="s0215">Autorisez l’app à utiliser l’appareil photo pour les appels vidéo.</string>
     <string name="s0218">Autorisez l’app à utiliser le micro pour passer des appels.</string>
     <string name="s0220">Décrivez le problème : ce que vous avez fait, ce qui s’est passé et ce que vous attendiez</string>
@@ -321,7 +322,7 @@
     <string name="s0414">Profil</string>
     <string name="s0415">Fichier sélectionné</string>
     <string name="s0416">Le fichier sélectionné n’est pas un GIF.</string>
-    <string name="s0417">Ce fichier n’est pas une sauvegarde Project M.</string>
+    <string name="s0417">Ce fichier n’est pas une sauvegarde Wasm Chat.</string>
     <string name="s0419">Le fichier est chiffré avec la même clé et se restaure depuis l’écran de connexion.</string>
     <string name="s0420">Fichiers</string>
     <string name="s0421">Propriété</string>
@@ -448,7 +449,7 @@
     <string name="s0580">Rapports de plantage</string>
     <string name="s0583">Automatique</string>
     <string name="s0584">OK</string>
-    <string name="s0585">Signalement envoyé. Vous recevrez la réponse dans « Messages Project M ».</string>
+    <string name="s0585">Signalement envoyé. Vous recevrez la réponse dans « Messages Wasm Chat ».</string>
     <string name="s0586">Réponse envoyée.</string>
     <string name="s0587">Demande envoyée à @%1$s</string>
     <string name="s0588">Envoyé</string>
@@ -553,7 +554,7 @@
     <string name="s0704">Réponse à votre signalement</string>
     <string name="s0705">Réponse à une mise à jour</string>
     <string name="s0706">Répondre…</string>
-    <string name="s0707">Messages Project M</string>
+    <string name="s0707">Messages Wasm Chat</string>
     <string name="s0708">Messages chiffrés de bout en bout sur un serveur privé. Le serveur ne peut lire aucun message.</string>
     <string name="s0709">Diffusion</string>
     <string name="s0710">Diffusion · %1$s destinataires</string>
@@ -588,7 +589,7 @@
     <string name="s0743">Photo du groupe</string>
     <string name="s0745">Photo de l’album</string>
     <string name="s0746">Pharmacie</string>
-    <string name="s0747">Project M est conçu pour en savoir le moins possible. Le contenu des messages est chiffré sur l’appareil avant l’envoi et ne peut être déchiffré que sur l’appareil du destinataire.</string>
+    <string name="s0747">Wasm Chat est conçu pour en savoir le moins possible. Le contenu des messages est chiffré sur l’appareil avant l’envoi et ne peut être déchiffré que sur l’appareil du destinataire.</string>
     <string name="s0748">Tour</string>
     <string name="s0749">Nature du service</string>
     <string name="s0750">Demande d’ajout</string>
@@ -612,7 +613,7 @@
     <string name="s0775">Manqué</string>
     <string name="s0776">Clair</string>
     <string name="s0777">Ouvrir</string>
-    <string name="s0778">Ouvrir Project M</string>
+    <string name="s0778">Ouvrir Wasm Chat</string>
     <string name="s0779">Ouvrir les réglages</string>
     <string name="s0780">Ouvrir avec</string>
     <string name="s0781">Ouvrir dans Plans</string>
@@ -677,7 +678,7 @@
     <string name="s0847">Rien</string>
     <string name="s0848">Aucun résultat</string>
     <string name="s0849">Le développeur de l’app décline toute responsabilité pour tout dommage direct ou indirect résultant de l’utilisation de l’app ou de l’impossibilité de l’utiliser, ou de la perte de données.</string>
-    <string name="s0850">L’app n’utilise aucun service de notifications externe. Pour recevoir les messages app fermée, un service en arrière-plan maintient une connexion chiffrée directe avec le serveur Project M ; il affiche une notification permanente que vous pouvez masquer dans les réglages du système. Les notifications de messages sont créées sur l’appareil lui-même après déchiffrement.</string>
+    <string name="s0850">L’app n’utilise aucun service de notifications externe. Pour recevoir les messages app fermée, un service en arrière-plan maintient une connexion chiffrée directe avec le serveur Wasm Chat ; il affiche une notification permanente que vous pouvez masquer dans les réglages du système. Les notifications de messages sont créées sur l’appareil lui-même après déchiffrement.</string>
     <string name="s0851">Cet appareil ne peut pas traiter la vidéo avec les modifications. Elle peut être envoyée telle quelle avec la légende.</string>
     <string name="s0852">Impossible d’ajouter votre propre compte.</string>
     <string name="s0853">Impossible de créer un nouveau compte sur cet appareil, car un ancien compte y est banni.</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ Le numéro de sécurité correspond.</string>
     <string name="s1098">✗ Autorisez la caméra pour scanner le code QR.</string>
     <string name="s1099">✗ Le numéro de sécurité ne correspond pas. Ne vous fiez pas à la discussion avant de vérifier.</string>
-    <string name="s1100">✗ Ce n’est pas un code de sécurité Project M.</string>
+    <string name="s1100">✗ Ce n’est pas un code de sécurité Wasm Chat.</string>
     <string name="s1101">🎙️ Message vocal</string>
     <string name="s1102">🎥 Vidéo</string>
     <string name="s1103">🎮 Jeu</string>

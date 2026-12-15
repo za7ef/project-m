@@ -104,7 +104,7 @@ class MessagingService : Service() {
     private fun serviceNotification(connected: Boolean): Notification =
         Notification.Builder(this, CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Project M")
+            .setContentTitle("Wasm Chat")
             .setContentText(if (connected) L.s(R.string.s0907) else L.s(R.string.s0634))
             .setOngoing(true)
             .setContentIntent(openChatIntent(this, null))

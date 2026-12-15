@@ -78,6 +78,7 @@ object UpdateChecker {
 
     /** On launch: at most one request every 6 hours; otherwise the last answer (still newer than this build). */
     suspend fun checkOnLaunch(ctx: Context): UpdateInfo? {
+        if (BuildConfig.STORE) return null // store builds are updated by the store only
         val p = prefs(ctx)
         // a downloaded APK is only needed until it is installed
         withContext(Dispatchers.IO) { File(ctx.cacheDir, "update").deleteRecursively() }
@@ -88,7 +89,7 @@ object UpdateChecker {
     }
 
     /** Asks GitHub now. Failure → Arabic message. Success with null → already up to date. */
-    suspend fun check(ctx: Context): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+    suspend fun check(ctx: Context): Result<UpdateInfo?> = if (BuildConfig.STORE) Result.success(null) else withContext(Dispatchers.IO) {
         runCatching {
             val c = URL("https://api.github.com/repos/$REPO/releases?per_page=20").openConnection() as HttpURLConnection
             c.setRequestProperty("accept", "application/vnd.github+json")

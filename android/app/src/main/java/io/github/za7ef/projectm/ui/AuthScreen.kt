@@ -118,7 +118,7 @@ fun AuthScreen(core: Core) {
         Box(Modifier.padding(top = 30.dp).size(120.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
             Glyph(PMIcon.lock, PM.accent, Modifier.size(60.dp))
         }
-        Text("Project M", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        Text("Wasm Chat", fontSize = 34.sp, fontWeight = FontWeight.Bold)
         Text(L.s(R.string.s0708), color = PM.secondary, textAlign = TextAlign.Center)
 
         // segmented: إنشاء حساب | تسجيل الدخول

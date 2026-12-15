@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">Wasm Chat</string>
     <string name="a0060">handle</string>
     <string name="s0000">\nDahilan: %1$s</string>
     <string name="s0001">\n%1$s na lang ang natitira (hanggang %2$s).</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@username</string>
     <string name="s0027">AndroidX Core, Activity at Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI, Foundation, Material 3 at Material Icons)</string>
-    <string name="s0031">Ang Project M ay end-to-end encrypted na messaging app na gumagana sa pamamagitan ng Project M server. Ibinibigay ang app “as is” nang walang anumang garantiya, tahasan man o ipinahiwatig, kasama ang garantiya ng palagiang availability o kawalan ng error.</string>
-    <string name="s0032">Naka-lock ang Project M</string>
+    <string name="s0031">Ang Wasm Chat ay end-to-end encrypted na messaging app na gumagana sa pamamagitan ng Wasm Chat server. Ibinibigay ang app “as is” nang walang anumang garantiya, tahasan man o ipinahiwatig, kasama ang garantiya ng palagiang availability o kawalan ng error.</string>
+    <string name="s0032">Naka-lock ang Wasm Chat</string>
     <string name="s0033">Wi‑Fi lang</string>
     <string name="s0034">Wi‑Fi at data</string>
     <string name="s0035">d MMM yyyy, h:mm a</string>
@@ -153,7 +154,7 @@
     <string name="s0182">Mag-save ng GIF mula sa chat (pindutin nang matagal), o gumawa mula sa video o sa mga file mo gamit ang “+”</string>
     <string name="s0184">Pumili…</string>
     <string name="s0187">Pumili ng bagong handle</string>
-    <string name="s0188">Ang paggamit ng Project M ay nangangahulugang pagsang-ayon sa patakarang ito. Kung hindi ka sang-ayon, dapat mong ihinto ang paggamit ng app.</string>
+    <string name="s0188">Ang paggamit ng Wasm Chat ay nangangahulugang pagsang-ayon sa patakarang ito. Kung hindi ka sang-ayon, dapat mong ihinto ang paggamit ng app.</string>
     <string name="s0189">Gamitin ang mga kulay ng app</string>
     <string name="s0190">Gamitin ang account sa higit sa isang device</string>
     <string name="s0191">Gamitin ang default na wallpaper</string>
@@ -172,7 +173,7 @@
     <string name="s0209">Pribadong pangalan para sa pag-login lang, ikaw lang ang nakakakita. 3 hanggang 32 character.</string>
     <string name="s0212">Payagan ang access sa camera mula sa “Settings”, o pumili mula sa Photos.</string>
     <string name="s0213">Payagan ang access sa lokasyon mula sa “Settings”</string>
-    <string name="s0214">Payagan ang Project M na mag-install ng app mula sa “Settings”, pagkatapos ay bumalik at pindutin ang “I-update”.</string>
+    <string name="s0214">Payagan ang Wasm Chat na mag-install ng app mula sa “Settings”, pagkatapos ay bumalik at pindutin ang “I-update”.</string>
     <string name="s0215">Payagan ang app na gamitin ang camera para sa video call.</string>
     <string name="s0218">Payagan ang app na gamitin ang mikropono para tumawag.</string>
     <string name="s0220">Ilarawan ang problema: ano ang ginawa mo, ano ang nangyari, at ano ang inaasahan mo</string>
@@ -321,7 +322,7 @@
     <string name="s0414">Profile</string>
     <string name="s0415">Napiling file</string>
     <string name="s0416">Hindi GIF ang napiling file.</string>
-    <string name="s0417">Hindi Project M backup ang file.</string>
+    <string name="s0417">Hindi Wasm Chat backup ang file.</string>
     <string name="s0419">Naka-encrypt ang file gamit ang parehong key, at nire-restore ito mula sa login screen.</string>
     <string name="s0420">Mga file</string>
     <string name="s0421">Pagmamay-ari</string>
@@ -448,7 +449,7 @@
     <string name="s0580">Mga crash report</string>
     <string name="s0583">Awtomatiko</string>
     <string name="s0584">Tapos</string>
-    <string name="s0585">Naipadala ang report. Matatanggap mo ang sagot sa \"Mga Mensahe ng Project M\".</string>
+    <string name="s0585">Naipadala ang report. Matatanggap mo ang sagot sa \"Mga Mensahe ng Wasm Chat\".</string>
     <string name="s0586">Naipadala ang sagot.</string>
     <string name="s0587">Naipadala ang request kay @%1$s</string>
     <string name="s0588">Naipadala</string>
@@ -553,7 +554,7 @@
     <string name="s0704">Sagot sa iyong report</string>
     <string name="s0705">Sagot sa isang update</string>
     <string name="s0706">Sumagot…</string>
-    <string name="s0707">Mga Mensahe ng Project M</string>
+    <string name="s0707">Mga Mensahe ng Wasm Chat</string>
     <string name="s0708">End-to-end encrypted na mga mensahe sa isang private server. Walang mensaheng mababasa ng server.</string>
     <string name="s0709">Broadcast</string>
     <string name="s0710">Broadcast · %1$s recipient</string>
@@ -588,7 +589,7 @@
     <string name="s0743">Larawan ng grupo</string>
     <string name="s0745">Larawan mula sa album</string>
     <string name="s0746">Botika</string>
-    <string name="s0747">Dinisenyo ang Project M para malaman ang pinakakaunting posible. Ine-encrypt sa device ang laman ng mga mensahe bago ipadala, at sa device lang ng recipient ito made-decrypt.</string>
+    <string name="s0747">Dinisenyo ang Wasm Chat para malaman ang pinakakaunting posible. Ine-encrypt sa device ang laman ng mga mensahe bago ipadala, at sa device lang ng recipient ito made-decrypt.</string>
     <string name="s0748">Rook</string>
     <string name="s0749">Katangian ng serbisyo</string>
     <string name="s0750">Request na mag-add</string>
@@ -612,7 +613,7 @@
     <string name="s0775">Missed</string>
     <string name="s0776">Maliwanag</string>
     <string name="s0777">Buksan</string>
-    <string name="s0778">Buksan ang Project M</string>
+    <string name="s0778">Buksan ang Wasm Chat</string>
     <string name="s0779">Buksan ang Settings</string>
     <string name="s0780">Buksan gamit ang</string>
     <string name="s0781">Buksan sa Maps</string>
@@ -677,7 +678,7 @@
     <string name="s0847">Wala</string>
     <string name="s0848">Walang resulta</string>
     <string name="s0849">Walang pananagutan ang developer ng app sa anumang direkta o hindi direktang pinsalang dulot ng paggamit o hindi magamit ang app, o sa pagkawala ng data.</string>
-    <string name="s0850">Hindi gumagamit ang app ng external na notification service. Para makatanggap ng mensahe habang sarado ang app, may background service na nagpapanatili ng direktang encrypted na koneksyon sa server ng Project M, at may permanenteng notification ito na puwedeng itago sa system settings. Ginagawa ang mga notification ng mensahe sa device mismo pagkatapos ma-decrypt.</string>
+    <string name="s0850">Hindi gumagamit ang app ng external na notification service. Para makatanggap ng mensahe habang sarado ang app, may background service na nagpapanatili ng direktang encrypted na koneksyon sa server ng Wasm Chat, at may permanenteng notification ito na puwedeng itago sa system settings. Ginagawa ang mga notification ng mensahe sa device mismo pagkatapos ma-decrypt.</string>
     <string name="s0851">Hindi kayang i-process ng device na ito ang video na may mga edit. Puwede itong ipadala nang walang pagbabago kasama ang caption.</string>
     <string name="s0852">Hindi mo puwedeng i-add ang sarili mong account.</string>
     <string name="s0853">Hindi makakagawa ng bagong account sa device na ito dahil naka-ban ang dating account dito.</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ Tugma ang safety number.</string>
     <string name="s1098">✗ Payagan ang camera para ma-scan ang QR code.</string>
     <string name="s1099">✗ Hindi tugma ang safety number. Huwag umasa sa chat hangga\'t hindi mo ito nave-verify.</string>
-    <string name="s1100">✗ Hindi ito security code ng Project M.</string>
+    <string name="s1100">✗ Hindi ito security code ng Wasm Chat.</string>
     <string name="s1101">🎙️ Voice message</string>
     <string name="s1102">🎥 Video</string>
     <string name="s1103">🎮 Laro</string>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">Wasm Chat</string>
     <string name="a0060">صارف نام</string>
     <string name="s0000">\nوجہ: %1$s</string>
     <string name="s0001">\n%1$s باقی ہے (%2$s تک)۔</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@یوزرنیم</string>
     <string name="s0027">AndroidX Core، Activity اور Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI، Foundation، Material 3 اور Material Icons)</string>
-    <string name="s0031">Project M ایک اینڈ ٹو اینڈ انکرپٹڈ میسجنگ ایپ ہے جو Project M سرور کے ذریعے کام کرتی ہے۔ ایپ «جیسی ہے» کی بنیاد پر فراہم کی جاتی ہے، کسی بھی صریح یا ضمنی ضمانت کے بغیر، بشمول مسلسل دستیابی یا غلطیوں سے پاک ہونے کی ضمانت۔</string>
-    <string name="s0032">Project M مقفل ہے</string>
+    <string name="s0031">Wasm Chat ایک اینڈ ٹو اینڈ انکرپٹڈ میسجنگ ایپ ہے جو Wasm Chat سرور کے ذریعے کام کرتی ہے۔ ایپ «جیسی ہے» کی بنیاد پر فراہم کی جاتی ہے، کسی بھی صریح یا ضمنی ضمانت کے بغیر، بشمول مسلسل دستیابی یا غلطیوں سے پاک ہونے کی ضمانت۔</string>
+    <string name="s0032">Wasm Chat مقفل ہے</string>
     <string name="s0033">صرف Wi‑Fi</string>
     <string name="s0034">Wi‑Fi اور موبائل ڈیٹا</string>
     <string name="s0035">d MMM yyyy، h:mm a</string>
@@ -153,7 +154,7 @@
     <string name="s0182">چیٹ سے GIF محفوظ کریں (دیر تک دبائیں)، یا «+» بٹن سے ویڈیو یا اپنی فائلوں سے بنائیں</string>
     <string name="s0184">منتخب کریں…</string>
     <string name="s0187">نیا یوزرنیم منتخب کریں</string>
-    <string name="s0188">Project M استعمال کرنے کا مطلب اس پالیسی سے اتفاق ہے۔ اتفاق نہ ہونے کی صورت میں ایپ کا استعمال بند کرنا ضروری ہے۔</string>
+    <string name="s0188">Wasm Chat استعمال کرنے کا مطلب اس پالیسی سے اتفاق ہے۔ اتفاق نہ ہونے کی صورت میں ایپ کا استعمال بند کرنا ضروری ہے۔</string>
     <string name="s0189">ایپ کے رنگ استعمال کریں</string>
     <string name="s0190">اکاؤنٹ ایک سے زیادہ ڈیوائسز پر استعمال کریں</string>
     <string name="s0191">ڈیفالٹ وال پیپر استعمال کریں</string>
@@ -172,7 +173,7 @@
     <string name="s0209">صرف لاگ ان کے لیے ایک نجی نام، جو آپ کے علاوہ کوئی نہیں دیکھتا۔ 3 سے 32 حروف۔</string>
     <string name="s0212">«Settings» سے کیمرے تک رسائی کی اجازت دیں، یا تصاویر سے منتخب کریں۔</string>
     <string name="s0213">«Settings» سے مقام تک رسائی کی اجازت دیں</string>
-    <string name="s0214">«Settings» سے Project M کو ایپس انسٹال کرنے کی اجازت دیں، پھر واپس آ کر «اپڈیٹ» دبائیں۔</string>
+    <string name="s0214">«Settings» سے Wasm Chat کو ایپس انسٹال کرنے کی اجازت دیں، پھر واپس آ کر «اپڈیٹ» دبائیں۔</string>
     <string name="s0215">ویڈیو کالز کے لیے ایپ کو کیمرا استعمال کرنے کی اجازت دیں۔</string>
     <string name="s0218">کالز کے لیے ایپ کو مائیکروفون استعمال کرنے کی اجازت دیں۔</string>
     <string name="s0220">مسئلہ بیان کریں: آپ نے کیا کیا، کیا ہوا، اور آپ کو کیا توقع تھی</string>
@@ -321,7 +322,7 @@
     <string name="s0414">پروفائل</string>
     <string name="s0415">منتخب فائل</string>
     <string name="s0416">منتخب فائل GIF نہیں ہے۔</string>
-    <string name="s0417">یہ فائل Project M کا بیک اپ نہیں ہے۔</string>
+    <string name="s0417">یہ فائل Wasm Chat کا بیک اپ نہیں ہے۔</string>
     <string name="s0419">فائل اسی کلید سے انکرپٹڈ ہے، اور لاگ ان اسکرین سے بحال ہوتی ہے۔</string>
     <string name="s0420">فائلیں</string>
     <string name="s0421">ملکیت</string>
@@ -448,7 +449,7 @@
     <string name="s0580">کریش رپورٹس</string>
     <string name="s0583">خودکار</string>
     <string name="s0584">ہو گیا</string>
-    <string name="s0585">رپورٹ بھیج دی گئی۔ جواب «Project M پیغامات» میں ملے گا۔</string>
+    <string name="s0585">رپورٹ بھیج دی گئی۔ جواب «Wasm Chat پیغامات» میں ملے گا۔</string>
     <string name="s0586">جواب بھیج دیا گیا۔</string>
     <string name="s0587">\@%1$s کو درخواست بھیج دی گئی</string>
     <string name="s0588">بھیج دیا گیا</string>
@@ -553,7 +554,7 @@
     <string name="s0704">آپ کی رپورٹ کا جواب</string>
     <string name="s0705">اسٹیٹس کا جواب</string>
     <string name="s0706">جواب…</string>
-    <string name="s0707">Project M پیغامات</string>
+    <string name="s0707">Wasm Chat پیغامات</string>
     <string name="s0708">نجی سرور پر اینڈ ٹو اینڈ انکرپٹڈ پیغامات۔ سرور کوئی پیغام نہیں پڑھ سکتا۔</string>
     <string name="s0709">براڈکاسٹ پیغام</string>
     <string name="s0710">براڈکاسٹ پیغام · %1$s وصول کنندگان</string>
@@ -588,7 +589,7 @@
     <string name="s0743">گروپ کی تصویر</string>
     <string name="s0745">البم سے تصویر</string>
     <string name="s0746">فارمیسی</string>
-    <string name="s0747">Project M کو اس طرح بنایا گیا ہے کہ وہ کم سے کم جانے۔ پیغامات کا مواد بھیجنے سے پہلے آلے پر انکرپٹ ہوتا ہے، اور صرف وصول کنندہ کے آلے پر ہی ڈیکرپٹ ہو سکتا ہے۔</string>
+    <string name="s0747">Wasm Chat کو اس طرح بنایا گیا ہے کہ وہ کم سے کم جانے۔ پیغامات کا مواد بھیجنے سے پہلے آلے پر انکرپٹ ہوتا ہے، اور صرف وصول کنندہ کے آلے پر ہی ڈیکرپٹ ہو سکتا ہے۔</string>
     <string name="s0748">رخ</string>
     <string name="s0749">سروس کی نوعیت</string>
     <string name="s0750">رابطے کی درخواست</string>
@@ -612,7 +613,7 @@
     <string name="s0775">چھوٹی ہوئی</string>
     <string name="s0776">ہلکا</string>
     <string name="s0777">کھولیں</string>
-    <string name="s0778">Project M کھولیں</string>
+    <string name="s0778">Wasm Chat کھولیں</string>
     <string name="s0779">سیٹنگز کھولیں</string>
     <string name="s0780">اس کے ساتھ کھولیں</string>
     <string name="s0781">نقشے میں کھولیں</string>
@@ -677,7 +678,7 @@
     <string name="s0847">کچھ نہیں</string>
     <string name="s0848">کوئی نتیجہ نہیں</string>
     <string name="s0849">ایپ کا ڈیولپر ایپ کے استعمال یا استعمال نہ کر پانے سے ہونے والے کسی بھی براہ راست یا بالواسطہ نقصان، یا ڈیٹا کے ضائع ہونے کی کوئی ذمہ داری نہیں لیتا۔</string>
-    <string name="s0850">ایپ کوئی بیرونی نوٹیفکیشن سروس استعمال نہیں کرتی۔ ایپ بند ہونے پر پیغامات وصول کرنے کے لیے ایک بیک گراؤنڈ سروس چلتی ہے جو Project M سرور سے براہ راست انکرپٹڈ کنکشن برقرار رکھتی ہے، اور اس کا ایک مستقل نوٹیفکیشن دکھائی دیتا ہے جسے سسٹم سیٹنگز سے چھپایا جا سکتا ہے۔ پیغامات کے نوٹیفکیشن ڈیکرپشن کے بعد آلے پر ہی بنتے ہیں۔</string>
+    <string name="s0850">ایپ کوئی بیرونی نوٹیفکیشن سروس استعمال نہیں کرتی۔ ایپ بند ہونے پر پیغامات وصول کرنے کے لیے ایک بیک گراؤنڈ سروس چلتی ہے جو Wasm Chat سرور سے براہ راست انکرپٹڈ کنکشن برقرار رکھتی ہے، اور اس کا ایک مستقل نوٹیفکیشن دکھائی دیتا ہے جسے سسٹم سیٹنگز سے چھپایا جا سکتا ہے۔ پیغامات کے نوٹیفکیشن ڈیکرپشن کے بعد آلے پر ہی بنتے ہیں۔</string>
     <string name="s0851">یہ آلہ ترامیم کے ساتھ ویڈیو پراسیس نہیں کر سکتا۔ اسے کیپشن کے ساتھ جوں کا توں بھیجا جا سکتا ہے۔</string>
     <string name="s0852">اپنا ہی اکاؤنٹ شامل نہیں کیا جا سکتا۔</string>
     <string name="s0853">اس آلے سے نیا اکاؤنٹ نہیں بنایا جا سکتا کیونکہ اس پر پچھلا اکاؤنٹ بلاک ہے۔</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ سیفٹی نمبر میل کھا گیا۔</string>
     <string name="s1098">✗ QR کوڈ اسکین کرنے کے لیے کیمرے کی اجازت دیں۔</string>
     <string name="s1099">✗ سیفٹی نمبر میل نہیں کھاتا۔ تصدیق تک چیٹ پر بھروسہ نہ کریں۔</string>
-    <string name="s1100">✗ یہ Project M کا سیکیورٹی کوڈ نہیں ہے۔</string>
+    <string name="s1100">✗ یہ Wasm Chat کا سیکیورٹی کوڈ نہیں ہے۔</string>
     <string name="s1101">🎙️ وائس میسج</string>
     <string name="s1102">🎥 ویڈیو</string>
     <string name="s1103">🎮 گیم</string>

@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 
 object AppLock {
     fun authenticate(ctx: Context, title: String, done: (Boolean) -> Unit) {
-        val b = BiometricPrompt.Builder(ctx).setTitle(title).setSubtitle("Project M")
+        val b = BiometricPrompt.Builder(ctx).setTitle(title).setSubtitle("Wasm Chat")
         if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
         runCatching {

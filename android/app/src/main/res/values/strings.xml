@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 1.9: generated from the Arabic source strings; Arabic is the base language. -->
 <resources>
+    <string name="app_name">وسم شات</string>
     <string name="a0060">المعرّف</string>
     <string name="s0000">\nالسبب: %1$s</string>
     <string name="s0001">\nيتبقّى %1$s (حتى %2$s).</string>
@@ -26,8 +27,8 @@
     <string name="s0025">\@اسم_المستخدم</string>
     <string name="s0027">AndroidX Core و Activity و Lifecycle</string>
     <string name="s0029">Jetpack Compose (UI و Foundation و Material 3 و Material Icons)</string>
-    <string name="s0031">Project M تطبيق مراسلة مشفّرة من طرف لطرف يعمل عبر خادم Project M. يُقدَّم التطبيق «كما هو» دون أي ضمانات، صريحة أو ضمنية، بما في ذلك ضمان التوفر الدائم أو خلوه من الأخطاء.</string>
-    <string name="s0032">Project M مقفل</string>
+    <string name="s0031">وسم شات تطبيق مراسلة مشفّرة من طرف لطرف يعمل عبر خادم وسم شات. يُقدَّم التطبيق «كما هو» دون أي ضمانات، صريحة أو ضمنية، بما في ذلك ضمان التوفر الدائم أو خلوه من الأخطاء.</string>
+    <string name="s0032">وسم شات مقفل</string>
     <string name="s0033">Wi‑Fi فقط</string>
     <string name="s0034">Wi‑Fi والبيانات</string>
     <string name="s0035">d MMM yyyy، h:mm a</string>
@@ -153,7 +154,7 @@
     <string name="s0182">احفظ GIF من محادثة (ضغط مطوّل)، أو أنشئه من فيديو أو من ملفاتك بزر «+»</string>
     <string name="s0184">اختر…</string>
     <string name="s0187">اختيار معرّف جديد</string>
-    <string name="s0188">استخدام Project M يعني الموافقة على هذه السياسة. في حال عدم الموافقة، يجب التوقف عن استخدام التطبيق.</string>
+    <string name="s0188">استخدام وسم شات يعني الموافقة على هذه السياسة. في حال عدم الموافقة، يجب التوقف عن استخدام التطبيق.</string>
     <string name="s0189">استخدام ألوان التطبيق</string>
     <string name="s0190">استخدام الحساب على أكثر من جهاز</string>
     <string name="s0191">استخدام الخلفية الافتراضية</string>
@@ -172,7 +173,7 @@
     <string name="s0209">اسم خاص للدخول فقط، لا يراه أحد غيرك. من 3 إلى 32 حرفًا.</string>
     <string name="s0212">اسمح بالوصول إلى الكاميرا من «الإعدادات»، أو اختر من الصور.</string>
     <string name="s0213">اسمح بالوصول إلى الموقع من «الإعدادات»</string>
-    <string name="s0214">اسمح لـ Project M بتثبيت التطبيقات من «الإعدادات»، ثم ارجع واضغط «تحديث».</string>
+    <string name="s0214">اسمح لـ وسم شات بتثبيت التطبيقات من «الإعدادات»، ثم ارجع واضغط «تحديث».</string>
     <string name="s0215">اسمح للتطبيق باستخدام الكاميرا لمكالمات الفيديو.</string>
     <string name="s0218">اسمح للتطبيق باستخدام الميكروفون لإجراء المكالمات.</string>
     <string name="s0220">اشرح المشكلة: ماذا فعلت، وماذا حدث، وماذا توقعت</string>
@@ -321,7 +322,7 @@
     <string name="s0414">الملف الشخصي</string>
     <string name="s0415">الملف المختار</string>
     <string name="s0416">الملف المختار ليس GIF.</string>
-    <string name="s0417">الملف ليس نسخة احتياطية من Project M.</string>
+    <string name="s0417">الملف ليس نسخة احتياطية من وسم شات.</string>
     <string name="s0419">الملف مشفّر بنفس المفتاح، ويُستعاد من شاشة تسجيل الدخول.</string>
     <string name="s0420">الملفات</string>
     <string name="s0421">الملكية</string>
@@ -448,7 +449,7 @@
     <string name="s0580">تقارير الأعطال</string>
     <string name="s0583">تلقائي</string>
     <string name="s0584">تم</string>
-    <string name="s0585">تم إرسال البلاغ. يصلك الرد في «رسائل Project M».</string>
+    <string name="s0585">تم إرسال البلاغ. يصلك الرد في «رسائل وسم شات».</string>
     <string name="s0586">تم إرسال الرد.</string>
     <string name="s0587">تم إرسال الطلب إلى @%1$s</string>
     <string name="s0588">تم الإرسال</string>
@@ -553,7 +554,7 @@
     <string name="s0704">رد على بلاغك</string>
     <string name="s0705">رد على تحديث</string>
     <string name="s0706">رد…</string>
-    <string name="s0707">رسائل Project M</string>
+    <string name="s0707">رسائل وسم شات</string>
     <string name="s0708">رسائل مشفّرة من طرف لطرف على خادم خاص. لا يستطيع الخادم قراءة أي رسالة.</string>
     <string name="s0709">رسالة جماعية</string>
     <string name="s0710">رسالة جماعية · %1$s مستلمين</string>
@@ -588,7 +589,7 @@
     <string name="s0743">صورة المجموعة</string>
     <string name="s0745">صورة من الألبوم</string>
     <string name="s0746">صيدلية</string>
-    <string name="s0747">صُمّم Project M ليعرف أقل قدر ممكن. محتوى الرسائل مشفّر على الجهاز قبل إرساله، ولا يمكن فكّه إلا على جهاز المستلم.</string>
+    <string name="s0747">صُمّم وسم شات ليعرف أقل قدر ممكن. محتوى الرسائل مشفّر على الجهاز قبل إرساله، ولا يمكن فكّه إلا على جهاز المستلم.</string>
     <string name="s0748">طابية</string>
     <string name="s0749">طبيعة الخدمة</string>
     <string name="s0750">طلب إضافة</string>
@@ -612,7 +613,7 @@
     <string name="s0775">فائتة</string>
     <string name="s0776">فاتح</string>
     <string name="s0777">فتح</string>
-    <string name="s0778">فتح Project M</string>
+    <string name="s0778">فتح وسم شات</string>
     <string name="s0779">فتح الإعدادات</string>
     <string name="s0780">فتح باستخدام</string>
     <string name="s0781">فتح في الخرائط</string>
@@ -677,7 +678,7 @@
     <string name="s0847">لا شيء</string>
     <string name="s0848">لا نتائج</string>
     <string name="s0849">لا يتحمل مطوّر التطبيق أي مسؤولية عن أي ضرر مباشر أو غير مباشر ينتج عن استخدام التطبيق أو تعذّر استخدامه، أو عن فقدان البيانات.</string>
-    <string name="s0850">لا يستخدم التطبيق خدمة إشعارات خارجية. لاستلام الرسائل والتطبيق مغلق، تعمل خدمة في الخلفية تُبقي اتصالًا مشفّرًا مباشرًا بخادم Project M، ويظهر لها إشعار ثابت يمكن إخفاؤه من إعدادات النظام. تُنشأ إشعارات الرسائل على الجهاز نفسه بعد فك التشفير.</string>
+    <string name="s0850">لا يستخدم التطبيق خدمة إشعارات خارجية. لاستلام الرسائل والتطبيق مغلق، تعمل خدمة في الخلفية تُبقي اتصالًا مشفّرًا مباشرًا بخادم وسم شات، ويظهر لها إشعار ثابت يمكن إخفاؤه من إعدادات النظام. تُنشأ إشعارات الرسائل على الجهاز نفسه بعد فك التشفير.</string>
     <string name="s0851">لا يستطيع هذا الجهاز معالجة الفيديو بالتعديلات. يمكن إرساله كما هو مع التعليق.</string>
     <string name="s0852">لا يمكن إضافة الحساب نفسه.</string>
     <string name="s0853">لا يمكن إنشاء حساب جديد من هذا الجهاز لأن حسابًا سابقًا عليه محظور.</string>
@@ -874,7 +875,7 @@
     <string name="s1097">✓ تطابق رقم الأمان.</string>
     <string name="s1098">✗ اسمح بالكاميرا لمسح رمز QR.</string>
     <string name="s1099">✗ رقم الأمان لا يطابق. لا تعتمد على المحادثة حتى تتحقق.</string>
-    <string name="s1100">✗ هذا ليس رمز أمان من Project M.</string>
+    <string name="s1100">✗ هذا ليس رمز أمان من وسم شات.</string>
     <string name="s1101">🎙️ رسالة صوتية</string>
     <string name="s1102">🎥 فيديو</string>
     <string name="s1103">🎮 لعبة</string>

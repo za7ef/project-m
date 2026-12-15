@@ -35,6 +35,14 @@ android {
         }
     }
 
+    // 1.9.18: "github" = GitHub releases with the in-app updater; "store" = AppGallery build without it
+    // (stores forbid apps that download/install APKs). Same package and signing key.
+    flavorDimensions += "dist"
+    productFlavors {
+        create("github") { dimension = "dist"; buildConfigField("boolean", "STORE", "false") }
+        create("store") { dimension = "dist"; buildConfigField("boolean", "STORE", "true") }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
