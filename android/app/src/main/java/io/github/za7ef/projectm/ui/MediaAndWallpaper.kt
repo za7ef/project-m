@@ -208,7 +208,7 @@ private val ANIMATED = listOf(
 
 /** Draws a wallpaper; «none» = the app's normal chat background. */
 @Composable
-fun WallpaperView(w: JsonObject?, modifier: Modifier = Modifier) {
+fun WallpaperView(w: JsonObject?, modifier: Modifier = Modifier, preview: Boolean = false) {
     val ctx = LocalContext.current
     val k = kind(w); val cs = colors(w)
     val photo = (w?.get("photoFile") as? JsonPrimitive)?.contentOrNull
@@ -219,7 +219,7 @@ fun WallpaperView(w: JsonObject?, modifier: Modifier = Modifier) {
         when (k) {
             "solid" -> Box(Modifier.fillMaxSize().background(cs.firstOrNull() ?: Color.LightGray))
             "gradient" -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(cs.ifEmpty { listOf(PM.chatTop, PM.chatBottom) }.let { if (it.size == 1) it + it else it })))
-            "aurora", "mesh" -> AnimatedWallpaper(k, cs)
+            "aurora", "mesh" -> AnimatedWallpaper(k, cs, preview = preview)   // 1.9.9: picker = continuous drift
             "photo" -> img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 ?: Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))))
             else -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PM.chatTop, PM.chatBottom))))
@@ -260,7 +260,7 @@ fun WallpaperPage(core: Core, chat: String?, back: () -> Unit) {
     fun same(w: JsonObject) = kind(w) == kind(current) && colors(w) == colors(current)
     ListPage(if (chat == null) L.s(R.string.s0688) else L.s(R.string.s0691), back) {
         item {
-            WallpaperView(current, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp)))
+            WallpaperView(current, preview = true, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(180.dp).clip(RoundedCornerShape(18.dp)))
         }
         item {
             IOSHeader(L.s(R.string.s0095))
@@ -273,7 +273,8 @@ fun WallpaperPage(core: Core, chat: String?, back: () -> Unit) {
         item {
             IOSHeader("متحركة")
             Swatch(ANIMATED.map { (k, c) -> wp(k, c) }, ::same) { core.setWallpaper(chat, it) }
-            IOSFooter("تتحرك عند فتح المحادثة وعند ظهور لوحة المفاتيح أو اختفائها، ثم تهدأ وتتوقف. الحركة في أندرويد 13 فأحدث.")
+            IOSFooter("تتحرك عند فتح المحادثة وعند ظهور لوحة المفاتيح أو اختفائها، ثم تهدأ وتتوقف.")
+            BgMotion.lastError.value?.let { Text("تشخيص: $it", color = PM.danger, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 36.dp)) }
         }
         item {
             IOSCard {
@@ -300,7 +301,7 @@ fun WallpaperPage(core: Core, chat: String?, back: () -> Unit) {
 private fun Swatch(list: List<JsonObject>, selected: (JsonObject) -> Boolean, pick: (JsonObject) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         list.forEach { w ->
-            WallpaperView(w, Modifier.size(54.dp, 80.dp).clip(RoundedCornerShape(10.dp))
+            WallpaperView(w, preview = true, modifier = Modifier.size(54.dp, 80.dp).clip(RoundedCornerShape(10.dp))
                 .border(3.dp, if (selected(w)) PM.accent else Color.Transparent, RoundedCornerShape(10.dp)).clickable { pick(w) })
         }
     }

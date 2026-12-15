@@ -100,11 +100,18 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     }
     val listState = rememberLazyListState()
     // 1.9.5: animated backgrounds: a soft kick on open, a push when the keyboard shows (up) or hides
-    val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    var imeSeen by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(imeOpen) {
-        if (imeSeen == null) BgMotion.kick(0.6) else if (imeOpen) BgMotion.kick(1.0, 0.10) else BgMotion.kick(0.8, -0.07)
-        imeSeen = imeOpen
+    // 1.9.9: the IME inset is read inside snapshotFlow, not in composition: reading it here recomposed the whole
+    // ChatScreen on every frame of the keyboard animation
+    val imeInsets = WindowInsets.ime
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(imeInsets, density) {
+        var seen: Boolean? = null
+        snapshotFlow { imeInsets.getBottom(density) > 0 }.collect { open ->
+            if (open != seen) {
+                if (seen == null) BgMotion.kick(0.6) else if (open) BgMotion.kick(1.0, 0.10) else BgMotion.kick(0.8, -0.07)
+                seen = open
+            }
+        }
     }
     // 1.9.5: iMessage «jelly» rows: each scroll delta nudges a spring that pulls back to 0; rows far from the
     // middle of the list lag more. Read only inside graphicsLayer, so scrolling never recomposes the rows.

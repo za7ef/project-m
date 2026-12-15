@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
@@ -35,10 +38,17 @@ object BgMotion {
 
     fun kick(strength: Double, push: Double = 0.0) {
         val now = System.nanoTime()
-        phase0 = phase(now); speed = 0.5 + 2.2 * strength; this.push = push; kickAt = now
+        phase0 = phase(now); speed = 0.8 + 3.2 * strength;   // 1.9.9: clearly visible surge (as iOS 2.10.7)
+        this.push = push; kickAt = now
         resting.value = false; generation.intValue++
     }
     fun restDue(now: Long) = dt(now) > 4.2 * TAU
+    /** 1.9.9: the last shader failure (shown under «متحركة» in the background picker) */
+    val lastError = mutableStateOf<String?>(null)
+    fun fail(where: String, e: Throwable) {
+        android.util.Log.e("PMWallpaper", "animated background: $where", e)
+        lastError.value = "$where: ${e.javaClass.simpleName}: ${e.message ?: ""}".take(300)
+    }
 }
 
 private const val SKSL = """
@@ -75,44 +85,69 @@ half4 main(float2 pos) {
 """
 
 @Composable
-fun AnimatedWallpaper(kind: String, colors: List<Color>, modifier: Modifier = Modifier) {
+fun AnimatedWallpaper(kind: String, colors: List<Color>, modifier: Modifier = Modifier, preview: Boolean = false) {
     val cs = (colors + List(max(0, 3 - colors.size)) { Color.Black }).take(3)
-    val fallback = Brush.linearGradient(if (kind == "aurora") listOf(cs[0], cs[1].copy(alpha = 0.6f).compositeOver(cs[0]), cs[0]) else cs)
-    // 1.9.8: a shader that can't compile or bind on this device falls back to the still gradient, never a crash
-    val shader = remember { if (Build.VERSION.SDK_INT < 33) null else runCatching { RuntimeShader(SKSL) }.getOrNull() }
-    var broken by remember { mutableStateOf(false) }
-    if (shader == null || broken) {
-        Box(modifier.fillMaxSize().background(fallback))
-        return
+    // 1.9.9: a shader that can't compile on this device is logged and replaced by the moving gradient below
+    val shader = remember {
+        if (Build.VERSION.SDK_INT < 33) null
+        else runCatching { RuntimeShader(SKSL) }.onFailure { BgMotion.fail("compile", it) }.getOrNull()
     }
-    val brush = remember(shader) { ShaderBrush(shader) }
-    var now by remember { mutableLongStateOf(System.nanoTime()) }
+    var broken by remember { mutableStateOf(false) }
+    val brush = remember(shader) { shader?.let { ShaderBrush(it) } }
+    // the clock: a State read only in the draw phase, so each frame redraws without recomposing
+    val clock = remember { mutableLongStateOf(System.nanoTime()) }
+    val start = remember { System.nanoTime() }
     val resting by BgMotion.resting
     val gen by BgMotion.generation
-    LaunchedEffect(gen, resting) {
+    // 1.9.9: the chat background starts moving by itself when it appears or changes (not only on keyboard kicks)
+    LaunchedEffect(kind, cs) { if (!preview) BgMotion.kick(0.7) }
+    LaunchedEffect(gen, resting, preview) {
+        // swatches/preview drift while they are on screen (the effect is cancelled when the picker closes); 30 fps
+        if (preview) { while (true) withFrameNanos { if (it - clock.longValue >= 33_000_000L) clock.longValue = it } }
         if (resting) return@LaunchedEffect
         while (true) {
-            withFrameNanos { now = System.nanoTime() }
-            if (BgMotion.restDue(now)) { BgMotion.resting.value = true; break }
+            withFrameNanos { val t = System.nanoTime(); if (t - clock.longValue >= 33_000_000L) clock.longValue = t }   // 30 fps cap
+            if (BgMotion.restDue(clock.longValue)) { BgMotion.resting.value = true; break }
         }
     }
-    Box(modifier.fillMaxSize().drawBehind {
-        val n = now   // read here only: per-frame redraw without recomposition
-        try {
-            shader.setFloatUniform("size", maxOf(1f, size.width), maxOf(1f, size.height))
-            shader.setFloatUniform("t", BgMotion.phase(n).toFloat())
-            shader.setFloatUniform("lift", BgMotion.lift(n).toFloat())
-            shader.setFloatUniform("mode", if (kind == "aurora") 0f else 1f)
-            // 1.9.8: plain float4 uniforms. setColorUniform only accepts `layout(color)` uniforms and threw
-            // IllegalArgumentException on these, which crashed the background picker (and any animated chat)
-            shader.setFloatUniform("c0", cs[0].red, cs[0].green, cs[0].blue, 1f)
-            shader.setFloatUniform("c1", cs[1].red, cs[1].green, cs[1].blue, 1f)
-            shader.setFloatUniform("c2", cs[2].red, cs[2].green, cs[2].blue, 1f)
-            drawRect(brush)
-        } catch (e: Exception) {
-            drawRect(fallback); broken = true
+    // 1.9.9 smoothness: the wallpaper is its own cached offscreen layer, rendered at 1/3 resolution and scaled up
+    // (it is soft anyway): the per-pixel shader costs ~1/9, and while the chat scrolls over a resting background
+    // the cached layer is reused instead of running the shader again every frame (the old cause of dropped frames).
+    val fallbackStops = remember(kind, cs) {
+        if (kind == "aurora") listOf(cs[0], cs[1].copy(alpha = 0.55f).compositeOver(cs[0]), cs[2].copy(alpha = 0.35f).compositeOver(cs[0]), cs[0]) else cs
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
+    val k = 3f
+    Box(Modifier.requiredSize(maxWidth / k, maxHeight / k).align(androidx.compose.ui.Alignment.Center)
+        .graphicsLayer {
+            scaleX = k; scaleY = k
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         }
+        .drawBehind {
+        val n = clock.longValue
+        val t = if (preview) ((n - start) / 1e9 * 0.6).toFloat() else BgMotion.phase(n).toFloat()
+        val lift = if (preview) 0f else BgMotion.lift(n).toFloat()
+        if (shader != null && brush != null && !broken) {
+            try {
+                shader.setFloatUniform("size", maxOf(1f, size.width), maxOf(1f, size.height))
+                shader.setFloatUniform("t", t)
+                shader.setFloatUniform("lift", lift)
+                shader.setFloatUniform("mode", if (kind == "aurora") 0f else 1f)
+                shader.setFloatUniform("c0", cs[0].red, cs[0].green, cs[0].blue, 1f)
+                shader.setFloatUniform("c1", cs[1].red, cs[1].green, cs[1].blue, 1f)
+                shader.setFloatUniform("c2", cs[2].red, cs[2].green, cs[2].blue, 1f)
+                drawRect(brush)
+                return@drawBehind
+            } catch (e: Exception) { BgMotion.fail("draw", e); broken = true }
+        }
+        // 1.9.9: Android 12 and older (or a failed shader): a gradient whose direction and stops drift with the same clock
+        val w = size.width; val h = size.height
+        val a = t * 0.5f
+        val sx = w * (0.5f + 0.5f * kotlin.math.sin(a)); val sy = h * (0.0f - 0.25f * lift)
+        val ex = w * (0.5f - 0.5f * kotlin.math.sin(a * 0.8f)); val ey = h * (1f + 0.1f * kotlin.math.cos(a))
+        drawRect(Brush.linearGradient(fallbackStops, androidx.compose.ui.geometry.Offset(sx, sy), androidx.compose.ui.geometry.Offset(ex, ey)))
     })
+    }
 }
 
 private fun Color.compositeOver(bg: Color): Color = Color(
