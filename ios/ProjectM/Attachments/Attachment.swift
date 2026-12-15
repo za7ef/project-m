@@ -120,11 +120,21 @@ enum MediaStore {
         return d
     }
 
-    static func url(_ name: String) -> URL { dir.appendingPathComponent(name) }
+    /// 2.10.21: plain file names inside media/ only.
+    static func url(_ name: String) -> URL {
+        let safe = name.isEmpty || name.contains("/") || name.contains("\\") || name == "." || name == ".." ? "invalid" : name
+        return dir.appendingPathComponent(safe, isDirectory: false)
+    }
+
+    private static func plain(_ s: String, max: Int, extra: Set<Character> = []) -> Bool {
+        !s.isEmpty && s.count <= max && s.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || extra.contains($0) }
+    }
 
     /// Saves plaintext; the name keeps the extension so Quick Look and players recognise the type.
     static func save(_ data: Data, id: String, ext: String) throws -> String {
-        let name = id + (ext.isEmpty ? "" : "." + ext)
+        let safeId = plain(id, max: 96, extra: ["-", "_"]) ? id : UUID().uuidString
+        let safeExt = ext.isEmpty ? "" : (plain(ext, max: 10) ? ext.lowercased() : "bin")
+        let name = safeId + (safeExt.isEmpty ? "" : "." + safeExt)
         try data.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         return name
     }

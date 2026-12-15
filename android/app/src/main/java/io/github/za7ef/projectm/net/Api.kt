@@ -49,7 +49,10 @@ class ApiException(val code: String, val status: Int, val info: JsonObject? = nu
 }
 
 class Api(val base: String, @Volatile var token: String?) {
-    companion object { @Volatile var deviceHash: String? = null }
+    companion object {
+        /** 1.9.19: largest body read into memory (server blob limit plus slack) */
+        const val MAX_READ: Long = 110L * 1024 * 1024
+        @Volatile var deviceHash: String? = null }
 
     private fun open(path: String, method: String, timeoutMs: Int = 20_000): HttpURLConnection {
         val c = URL(base.trimEnd('/') + "/" + path.trimStart('/')).openConnection() as HttpURLConnection
@@ -63,16 +66,19 @@ class Api(val base: String, @Volatile var token: String?) {
         return c
     }
 
-    private fun readAll(c: HttpURLConnection, progress: ((Double) -> Unit)? = null, alive: () -> Boolean = { true }): Pair<Int, ByteArray> {
+    private fun readAll(c: HttpURLConnection, progress: ((Double) -> Unit)? = null, maxBytes: Long = MAX_READ, alive: () -> Boolean = { true }): Pair<Int, ByteArray> {
         val status = c.responseCode
         val stream = if (status >= 400) c.errorStream else c.inputStream
-        val out = ByteArrayOutputStream()
         // 1.7.2: chunked read so a download reports real progress and can be stopped
         val total = c.contentLengthLong
+        // 1.9.19: a body larger than expected is refused before and while reading; the buffer is sized once
+        if (total > maxBytes) throw java.io.IOException("too large")
+        val out = ByteArrayOutputStream(if (total in 1..maxBytes) total.toInt() else 64 * 1024)
         stream?.use { s ->
             val buf = ByteArray(64 * 1024); var n: Int; var got = 0L
             while (s.read(buf).also { n = it } >= 0) {
                 if (!alive()) throw java.io.InterruptedIOException("cancelled")
+                if (got + n > maxBytes) throw java.io.IOException("too large")
                 out.write(buf, 0, n); got += n
                 if (progress != null && total > 0 && status < 400) progress(got.toDouble() / total)
             }
@@ -128,11 +134,11 @@ class Api(val base: String, @Volatile var token: String?) {
         } finally { c.disconnect() }
     }
 
-    suspend fun getRaw(path: String, timeoutMs: Int = 600_000, progress: ((Double) -> Unit)? = null): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun getRaw(path: String, timeoutMs: Int = 600_000, progress: ((Double) -> Unit)? = null, maxBytes: Long = MAX_READ): ByteArray = withContext(Dispatchers.IO) {
         val ctx = coroutineContext
         val c = open(path, "GET", timeoutMs)
         try {
-            val (status, d) = readAll(c, progress) { ctx.isActive }
+            val (status, d) = readAll(c, progress, maxBytes) { ctx.isActive }
             if (status >= 400) throw ApiException(if (status == 404) "blob_gone" else "http_$status", status)
             d
         } catch (e: java.io.IOException) {
@@ -153,7 +159,9 @@ class Api(val base: String, @Volatile var token: String?) {
         return putRaw(q, data, progress = progress)["id"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
     }
 
-    suspend fun downloadBlob(id: String, progress: ((Double) -> Unit)? = null): ByteArray = getRaw("v1/blobs/$id", progress = progress)
+    /** `expected`: plaintext size from the message; the sealed blob is that plus nonce and tag (small slack allowed). */
+    suspend fun downloadBlob(id: String, expected: Long = 0, progress: ((Double) -> Unit)? = null): ByteArray =
+        getRaw("v1/blobs/$id", progress = progress, maxBytes = if (expected > 0) minOf(MAX_READ, expected + 4096) else MAX_READ)
 
     fun webSocketUrl(): URL = URL(base.trimEnd('/') + "/v1/ws")
 }

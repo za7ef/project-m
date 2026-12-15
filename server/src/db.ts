@@ -82,8 +82,15 @@ export class Store {
     for (const [c, t] of [["auth_hash", "TEXT"], ["kdf_salt", "TEXT"], ["kdf_iter", "INTEGER"], ["key_blob", "TEXT"], ["last_seen", "INTEGER"], ["presence_hidden", "INTEGER"]])
       if (!cols.includes(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`);
     // جلسات الإصدار 1.0/1.1 (رمز واحد لكل حساب) تُنقل إلى جدول الجلسات
-    this.db.exec(`INSERT OR IGNORE INTO sessions (token_hash, username, created_at)
-                  SELECT token_hash, username, created_at FROM users WHERE token_hash != ''`);
+    // once only
+    if (!this.db.query("SELECT 1 FROM meta WHERE k = 'legacy_sessions_moved'").get()) {
+      this.db.transaction(() => {
+        this.db.exec(`INSERT OR IGNORE INTO sessions (token_hash, username, created_at)
+                      SELECT token_hash, username, created_at FROM users WHERE token_hash != ''`);
+        this.db.exec("UPDATE users SET token_hash = '' WHERE token_hash != ''");
+        this.db.query("INSERT OR REPLACE INTO meta (k, v) VALUES ('legacy_sessions_moved', '1')").run();
+      })();
+    }
   }
 
   // 2.8 presence: last time the last socket closed, and the reciprocal «لا أحد» switch

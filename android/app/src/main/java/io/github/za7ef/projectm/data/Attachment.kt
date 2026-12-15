@@ -151,11 +151,22 @@ data class Attachment(
 /** Decrypted media on this phone: app-private files/media (not in Android backups: allowBackup=false). */
 object MediaFiles {
     fun dir(ctx: Context): File = File(ctx.filesDir, "media").also { if (!it.exists()) it.mkdirs() }
-    fun file(ctx: Context, name: String): File = File(dir(ctx), name)
-    fun existing(ctx: Context, name: String?): File? = name?.let { file(ctx, it) }?.takeIf { it.exists() && it.length() > 0 }
+    private val SAFE_ID = Regex("^[A-Za-z0-9_-]{1,96}$")
+    private val SAFE_EXT = Regex("^[A-Za-z0-9]{1,10}$")
+
+    /** 1.9.19: plain file names inside media/ only. */
+    fun file(ctx: Context, name: String): File {
+        val d = dir(ctx)
+        val f = File(d, name)
+        require(!name.contains('/') && !name.contains('\\') && f.canonicalFile.parentFile == d.canonicalFile) { "bad media name" }
+        return f
+    }
+    fun existing(ctx: Context, name: String?): File? = name?.let { runCatching { file(ctx, it) }.getOrNull() }?.takeIf { it.exists() && it.length() > 0 }
 
     fun save(ctx: Context, data: ByteArray, id: String, ext: String): String {
-        val name = id + if (ext.isEmpty()) "" else ".$ext"
+        val safeId = if (SAFE_ID.matches(id)) id else java.util.UUID.randomUUID().toString().uppercase()
+        val safeExt = when { ext.isEmpty() -> ""; SAFE_EXT.matches(ext) -> ext.lowercase(); else -> "bin" }
+        val name = safeId + if (safeExt.isEmpty()) "" else ".$safeExt"
         val f = file(ctx, name)
         val tmp = File(f.path + ".tmp")
         tmp.writeBytes(data)
@@ -163,7 +174,7 @@ object MediaFiles {
         return name
     }
 
-    fun delete(ctx: Context, name: String?) { name?.let { file(ctx, it).delete() } }
+    fun delete(ctx: Context, name: String?) { name?.let { runCatching { file(ctx, it).delete() } } }
     fun wipe(ctx: Context) { dir(ctx).deleteRecursively() }
     fun totalBytes(ctx: Context): Long = dir(ctx).listFiles()?.sumOf { it.length() } ?: 0L
 }

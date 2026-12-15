@@ -150,7 +150,7 @@ extension AppModel {
         do {
             // 2.8.6: real download progress; the ring's stop button cancels it
             let job = Task { @MainActor [weak self] () throws -> Data in
-                try await api.downloadBlob(id) { f in Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.95 * f } } }
+                try await api.downloadBlob(id, expected: a.size) { f in Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.95 * f } } }
             }
             transferCancel[cid] = { job.cancel() }
             // 2.10.6: a small download (stickers, voice, photos under 2 MB) that hangs gives up after 60 s → retry state
@@ -177,7 +177,7 @@ extension AppModel {
     func downloadLive(cid: String, peer: String) async {
         guard let api, let lp = chats[peer]?.messages.first(where: { $0.id == cid })?.attachment?.live,
               lp.localFile == nil, let id = lp.blobId, let key = lp.key, let sha = lp.sha256 else { return }
-        guard let blob = try? await api.downloadBlob(id, progress: nil),
+        guard let blob = try? await api.downloadBlob(id, expected: lp.size, progress: nil),
               let plain = try? AttachmentCrypto.open(blob, key: key, sha256: sha),
               let name = try? MediaStore.save(plain, id: cid + "-live", ext: "mov") else { return }
         updateMessage(cid, peer) { $0.attachment?.live?.localFile = name }

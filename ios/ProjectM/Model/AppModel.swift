@@ -17,6 +17,8 @@ final class AppModel {
     var lastError: String?
     /// 2.8.4: set when another device logged into this account; the app stops reconnecting.
     var signedInElsewhere = false
+    /// 2.10.21: true when the token was revoked (401) rather than replaced by a newer login (4002)
+    var sessionRevoked = false
     var update: UpdateInfo?
     var contacts = LocalStore.loadContacts() ?? ContactsState()
     /// true once a contacts list exists (cached or fetched); before that the composer is never hidden
@@ -41,6 +43,7 @@ final class AppModel {
     private var lastResync: [String: Date] = [:]
     // 2.10.20 automatic repair: server ids we could not decrypt, per peer -> requests sent so far
     private var pendingRetry: [String: [String: Int]] = [:]
+    private var decryptFailures: [String: Int] = [:]
     private var lastRetryAsk: [String: Date] = [:]
     private var retryTask: [String: Task<Void, Never>] = [:]
 
@@ -254,7 +257,8 @@ final class AppModel {
         let loginName = login.lowercased()
         do {
             let pj = try JSONSerialization.jsonObject(with: await client.request("POST", "v1/login/params", body: ["login": loginName], auth: false)) as? [String: Any]
-            guard let saltB64 = pj?["salt"] as? String, let salt = Data(base64Encoded: saltB64), let iter = pj?["iterations"] as? Int
+            guard let saltB64 = pj?["salt"] as? String, let salt = Data(base64Encoded: saltB64), let iter = pj?["iterations"] as? Int,
+                  iter >= PM1Vault.iterations, iter <= 10_000_000
             else { throw APIError(code: "bad_response", status: 0) }
             let keys = try await Self.deriveKeys(password, salt: salt, iterations: iter)
             let lj = try JSONSerialization.jsonObject(with: await client.request("POST", "v1/login", body: [
@@ -270,7 +274,15 @@ final class AppModel {
             s.uid = lj?["uid"] as? String
             var restoredChats: [String: Conversation] = [:]
             var backup: BackupPayload?
-            if let file = restoreFile {
+            // 2.10.21: the copy kept when the session was revoked wins over the older server backup (same account only)
+            var usedRescue = false
+            if restoreFile == nil, let raw = try? Data(contentsOf: Self.rescueURL), let parsed = BackupFile.unwrap(raw) {
+                backup = (try? Self.openBackup(parsed.1, key: keys.vault, username: user)) ?? (try? Self.openBackup(parsed.1, key: keys.vault, username: parsed.0))
+                usedRescue = backup != nil   // kept on failure (e.g. a different account signed in)
+            }
+            if backup != nil {
+                DiagLog.add("restore: device copy after revoked session")
+            } else if let file = restoreFile {
                 // a chosen local file wins over the server copy
                 guard let parsed = BackupFile.unwrap(file) else { lastError = String(localized: "الملف ليس نسخة احتياطية من Project M."); return }
                 let (fileUser, sealed) = parsed
@@ -315,6 +327,7 @@ final class AppModel {
             chats = restoredChats
             api = client
             persist()
+            if usedRescue { try? FileManager.default.removeItem(at: Self.rescueURL) }
             connect()
             await refreshContacts()
             sendPresenceConfig()   // 2.8: also re-watches the open chat
@@ -336,7 +349,21 @@ final class AppModel {
         resetLocal()
     }
 
-    func resetLocal() {
+    /// 2.10.21: encrypted copy (vault key, same as the server backup) kept when a session is revoked, restored at the next sign-in
+    static var rescueURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("rescue.pmbackup")
+    }
+
+    func resetLocal(rescue: Bool = false) {
+        if rescue {
+            // the local store is only cleared once a verified copy exists
+            guard let data = localBackupData(),
+                  (try? data.write(to: Self.rescueURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil,
+                  (try? Data(contentsOf: Self.rescueURL)) == data else { stopped = true; disconnect(); return }
+            var u = Self.rescueURL; var rv = URLResourceValues(); rv.isExcludedFromBackup = true; try? u.setResourceValues(rv)
+        } else {
+            try? FileManager.default.removeItem(at: Self.rescueURL)
+        }
         backupTask?.cancel()
         disconnect()
         LocalStore.wipe()
@@ -373,7 +400,7 @@ final class AppModel {
             var oldAuth: String?
             if let old, s.vaultKey != nil {
                 let pj = try JSONSerialization.jsonObject(with: await api.request("POST", "v1/login/params", body: ["login": s.loginName ?? s.username], auth: false)) as? [String: Any]
-                guard let salt = (pj?["salt"] as? String).flatMap({ Data(base64Encoded: $0) }), let iter = pj?["iterations"] as? Int
+                guard let salt = (pj?["salt"] as? String).flatMap({ Data(base64Encoded: $0) }), let iter = pj?["iterations"] as? Int, iter >= PM1Vault.iterations, iter <= 10_000_000
                 else { return String(localized: "تعذّر الاتصال بالخادم.") }
                 oldAuth = try await Self.deriveKeys(old, salt: salt, iterations: iter).auth.base64EncodedString()
             }
@@ -631,8 +658,9 @@ final class AppModel {
                     self.socket = nil
                     self.connected = false
                     // 2.8.4: one device per account. 4002 = a newer login replaced this device; 401 = its token was revoked.
-                    if ws.closeCode.rawValue == 4002 || (ws.response as? HTTPURLResponse)?.statusCode == 401 {
+                    if ws.closeCode.rawValue == 4002 || ws.closeCode.rawValue == 4005 || (ws.response as? HTTPURLResponse)?.statusCode == 401 {
                         self.stopped = true
+                        self.sessionRevoked = ws.closeCode.rawValue != 4002
                         self.signedInElsewhere = true
                         return
                     }
@@ -680,8 +708,8 @@ final class AppModel {
             secrets = s
             persist()
         } catch let e as APIError where e.code == "unauthorized" {
-            // session ended elsewhere (password changed on another device): back to the login screen
-            resetLocal()
+            // session ended elsewhere (password changed on another device): back to the login screen, history kept for re-login
+            resetLocal(rescue: true)
             lastError = String(localized: "انتهت الجلسة. سجّل الدخول من جديد.")
         } catch {}
     }
@@ -740,6 +768,7 @@ final class AppModel {
         do {
             var wire = body
             var session = s.sessions[sender]
+            var newInfo: PM1Session.PreKeyInfo?
             if type == 3 {
                 let (info, rest) = try PM1Session.parsePreKey(body)
                 wire = rest
@@ -748,26 +777,30 @@ final class AppModel {
                     throw SessionRace()
                 }
                 if session?.initEK != info.ek {
-                    // new session from the peer (first contact or a reinstall)
-                    if let known = s.trusted[sender], known != info.identity {
-                        // 2.8.4: WhatsApp-style. A changed key (reinstall / new login) is accepted automatically,
-                        // with an info line in the chat instead of blocking the conversation.
-                        s.trusted[sender] = info.identity
-                        noteKeyChanged(sender)
-                    }
+                    // new session from the peer (first contact or a reinstall); recorded after a successful decrypt (2.10.21)
                     guard let spk = s.signedPreKeys[info.spkId] else { throw PM1Error.badKey }
                     let opk = info.opkId.flatMap { s.oneTimePreKeys[$0] }
                     if info.opkId != nil && opk == nil { throw PM1Error.badKey }
                     session = try PM1Session.respond(identity: s.identity, spkPriv: spk, opkPriv: opk, info: info)
-                    if let o = info.opkId { s.oneTimePreKeys.removeValue(forKey: o) }
-                    if s.trusted[sender] == nil { s.trusted[sender] = info.identity }
-                    let pinned = info.identity, who = sender
-                    Task { @MainActor in self.checkQRPin(who, identity: pinned) }   // 2.10.20
+                    newInfo = info
                 }
             }
             guard var sess = session else { throw PM1Error.badMessage }
             let plain = try sess.decrypt(wire)
             s.sessions[sender] = sess
+            decryptFailures[sender] = nil
+            if let info = newInfo {
+                if let o = info.opkId { s.oneTimePreKeys.removeValue(forKey: o) }
+                if let known = s.trusted[sender], known != info.identity {
+                    // 2.8.4: WhatsApp-style. A changed key (reinstall / new login) is accepted automatically,
+                    // with an info line in the chat instead of blocking the conversation.
+                    s.trusted[sender] = info.identity
+                    noteKeyChanged(sender)
+                }
+                if s.trusted[sender] == nil { s.trusted[sender] = info.identity }
+                let pinned = info.identity, who = sender
+                Task { @MainActor in self.checkQRPin(who, identity: pinned) }   // 2.10.20
+            }
             markSeen(&s, id)
             secrets = s
             applyRepaired(plain, from: sender, date: ts)
@@ -788,9 +821,16 @@ final class AppModel {
                 // both sides started a session; ours wins. The ask goes over it right away, so the peer adopts it.
                 requestRetry(sender, fresh: false)
             } else {
-                // type 2: our session is out of date; type 3: the PreKey refers to a key that is gone
-                secrets?.sessions.removeValue(forKey: sender)
-                requestRetry(sender, fresh: true)
+                // 2.10.21: one bad message no longer throws away a working session; a second failure in a row does
+                let n = (decryptFailures[sender] ?? 0) + 1
+                decryptFailures[sender] = n
+                if n >= 2 || secrets?.sessions[sender] == nil {
+                    secrets?.sessions.removeValue(forKey: sender)
+                    decryptFailures[sender] = nil
+                    requestRetry(sender, fresh: true)
+                } else {
+                    requestRetry(sender, fresh: false)
+                }
             }
         }
         persist()

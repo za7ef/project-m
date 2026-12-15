@@ -135,6 +135,7 @@ class UpdateError(msg: String) : Exception(msg)
 /** Download → SHA-256 → signing certificate → PackageInstaller. */
 object Updater {
     const val ACTION = "io.github.za7ef.projectm.UPDATE_STATUS"
+    @Volatile var sessionId = -2
 
     suspend fun download(ctx: Context, u: UpdateInfo, progress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         if (u.apkUrl.isEmpty()) throw UpdateError(L.s(R.string.s0860))
@@ -218,6 +219,7 @@ object Updater {
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = pi.createSession(params)
+        sessionId = id
         pi.openSession(id).use { s ->
             s.openWrite("base.apk", 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
             val intent = Intent(ACTION).setPackage(ctx.packageName)
@@ -255,11 +257,17 @@ fun UpdateSheet(u: UpdateInfo, onDismiss: () -> Unit) {
     DisposableEffect(Unit) {
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
+                if (i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != Updater.sessionId) return
                 when (val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        // 1.9.19: confirm screen of this app's own install session
                         @Suppress("DEPRECATION")
                         val confirm: Intent? = i.getParcelableExtra(Intent.EXTRA_INTENT)
-                        confirm?.let { runCatching { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        if (confirm != null) {
+                            confirm.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                            runCatching { ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
                     }
                     PackageInstaller.STATUS_SUCCESS -> step = Step.Idle   // the app restarts as the new version
                     else -> step = Step.Failed(Updater.statusMessage(st, i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)))
@@ -267,8 +275,8 @@ fun UpdateSheet(u: UpdateInfo, onDismiss: () -> Unit) {
             }
         }
         val filter = IntentFilter(Updater.ACTION)
-        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED)
-        else ctx.registerReceiver(r, filter)
+        // 1.9.19: same receiver flags on every API level
+        androidx.core.content.ContextCompat.registerReceiver(ctx, r, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { runCatching { ctx.unregisterReceiver(r) } }
     }
     // back from «install unknown apps»: continue if it is now allowed

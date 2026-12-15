@@ -5,6 +5,8 @@ services:
     build: ../server
     restart: unless-stopped
     volumes: [ "pmdata:/data" ]
+    # client address from Caddy's X-Forwarded-For
+    environment: [ "TRUST_PROXY=1" ]
     # Phase 2: UDP media relay for calls (encrypted packets only)
     ports: [ "3478:3478/udp" ]
   # 2.9: read-only view of the host's backup jobs for the admin app (no network, host mounted read-only)

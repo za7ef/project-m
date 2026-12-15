@@ -34,7 +34,7 @@ function reg(username: string, token: string, invite?: string, device?: string) 
 const H = (t: string) => ({ authorization: "Bearer " + t });
 
 beforeAll(async () => {
-  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000 });
+  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000, allowLegacyRegister: true });
   base = `http://127.0.0.1:${srv.server.port}`;
   keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
   signPub = Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("base64");

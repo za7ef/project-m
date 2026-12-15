@@ -112,10 +112,11 @@ struct RootView: View {
         .scrollEdgeEffectStyle(.soft, for: .all)
         .overlay(alignment: .top) { UpdateBanner() }
         // 2.8.4: one device per account
-        .alert("تم تسجيل الدخول من جهاز آخر", isPresented: Binding(get: { model.signedInElsewhere }, set: { _ in })) {
-            Button("حسنًا") { model.signedInElsewhere = false; model.resetLocal() }
+        .alert(model.sessionRevoked ? "انتهت جلسة الدخول" : "تم تسجيل الدخول من جهاز آخر", isPresented: Binding(get: { model.signedInElsewhere }, set: { _ in })) {
+            Button("حسنًا") { let keep = model.sessionRevoked; model.signedInElsewhere = false; model.sessionRevoked = false; model.resetLocal(rescue: keep) }
         } message: {
-            Text("سُجّل الدخول إلى حسابك من جهاز آخر، فخرجت من هذا الجهاز. سجّل الدخول من جديد لاستخدامه هنا، وسيخرج الجهاز الآخر.")
+            Text(model.sessionRevoked ? "سجّل دخولك من جديد، وترجع محادثاتك على هذا الجهاز."
+                 : "سُجّل الدخول إلى حسابك من جهاز آخر، فخرجت من هذا الجهاز. سجّل الدخول من جديد لاستخدامه هنا، وسيخرج الجهاز الآخر.")
         }
         // 2.9: account state set by the developer
         .alert("قيود على الحساب", isPresented: Binding(get: { model.restrictionsAlert }, set: { model.restrictionsAlert = $0 })) {

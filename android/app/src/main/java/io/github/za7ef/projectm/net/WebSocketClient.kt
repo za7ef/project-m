@@ -148,6 +148,8 @@ class WebSocketClient(
                     // 1.7: 4002 = this device was replaced by a newer login of the same account
                     val code = if (payload.size >= 2) ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF) else 0
                     if (code == 4002) throw IOException("replaced")
+                    // 1.9.19: 4005 = this session was signed out (logout or password change elsewhere)
+                    if (code == 4005) throw IOException("unauthorized")
                     // 1.8: 4003 = suspended or banned by the developer
                     if (code == 4003) throw IOException("blocked")
                     return

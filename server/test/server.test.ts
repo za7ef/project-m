@@ -44,7 +44,7 @@ function ws(token: string): Promise<{ sock: WebSocket; msgs: any[]; next: (t: st
 }
 
 beforeAll(() => {
-  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000 });
+  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000, allowLegacyRegister: true });
   base = `http://127.0.0.1:${srv.server.port}`;
 });
 afterAll(() => srv.stop());
@@ -610,3 +610,30 @@ test("2.8 presence: contacts only, online/last seen, reciprocal hiding", async (
   p.sock.close();
 });
 
+
+test("logout closes that token's live socket", async () => {
+  const sign = await fetch(base + "/v1/register", { method: "POST", body: JSON.stringify({ username: "sockclose1", login: "sockclose1", registrationId: 1,
+    identityKey: b64("id"), signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [],
+    auth: { key: b64("k".repeat(32)), salt: b64("s".repeat(16)), iterations: 600000 }, keyBlob: b64("blob") }) }).then((r) => r.json());
+  expect(sign.token).toBeTruthy();
+  const c = await ws(sign.token);
+  const closed = new Promise<number>((r) => (c.sock.onclose = (e) => r(e.code)));
+  await fetch(base + "/v1/logout", { method: "POST", headers: { authorization: "Bearer " + sign.token } });
+  expect(await closed).toBe(4005);
+});
+
+test("legacy session migration runs once", () => {
+  const { Store } = require("../src/db");
+  const s = new Store(":memory:");
+  s.db.exec("INSERT INTO users (username, token_hash, registration_id, identity_key, spk_id, spk_pub, spk_sig, created_at) VALUES ('old', 'h1', 1, 'x', 1, 'x', 'x', 1)");
+  (s as any).migrate();
+  expect(s.userByTokenHash("h1")).toBe(null);
+});
+
+test("rate limiter keeps a bounded number of keys", () => {
+  const { RateLimiter } = require("../src/server");
+  if (!RateLimiter) return;
+  const r = new RateLimiter(5, 60_000, 1000);
+  for (let i = 0; i < 5000; i++) r.allow("k" + i);
+  expect(r.hits.size).toBeLessThanOrEqual(1000);
+});

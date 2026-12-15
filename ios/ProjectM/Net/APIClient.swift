@@ -100,16 +100,20 @@ final class APIClient {
         return id
     }
 
-    func downloadBlob(_ id: String, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
+    /// `expected`: plaintext size from the message (2.10.21); a larger blob is refused before it is read into memory.
+    func downloadBlob(_ id: String, expected: Int = 0, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
         var req = URLRequest(url: base.appendingPathComponent("v1/blobs/\(id)"), timeoutInterval: 600)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         // 2.8.6: a download task so its Progress reports real bytes
         let (file, resp) = try await session.download(for: req, delegate: progress.map { TaskProgress($0) })
         defer { try? FileManager.default.removeItem(at: file) }
-        let d = try Data(contentsOf: file)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status >= 400 { throw APIError(code: status == 404 ? "blob_gone" : "http_\(status)", status: status) }
-        return d
+        let cap = 110 * 1024 * 1024
+        let limit = expected > 0 && expected < cap ? expected + 4096 : cap
+        guard let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int, bytes <= limit
+        else { throw APIError(code: "too_large", status: 0) }
+        return try Data(contentsOf: file, options: .mappedIfSafe)
     }
 
     func putRaw(_ path: String, _ data: Data) async throws -> Data {

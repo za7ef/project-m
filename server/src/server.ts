@@ -56,11 +56,23 @@ function json(data: unknown, status = 200) {
 }
 
 // محدِّد معدل بسيط لكل IP
-class RateLimiter {
+export class RateLimiter {
   hits = new Map<string, { n: number; reset: number }>();
-  constructor(public limit: number, public windowMs: number) {}
+  private lastSweep = 0;
+  constructor(public limit: number, public windowMs: number, public maxKeys = 100_000) {}
+  // expired windows are dropped at most once per window; the map never holds more than maxKeys entries
+  private sweep(now: number) {
+    if (now - this.lastSweep < Math.min(this.windowMs, 60_000) && this.hits.size < this.maxKeys) return;
+    this.lastSweep = now;
+    for (const [k, v] of this.hits) if (v.reset < now) this.hits.delete(k);
+    if (this.hits.size >= this.maxKeys) {
+      let drop = this.hits.size - Math.floor(this.maxKeys * 0.9);
+      for (const k of this.hits.keys()) { if (drop-- <= 0) break; this.hits.delete(k); }
+    }
+  }
   allow(key: string) {
     const now = Date.now();
+    this.sweep(now);
     const h = this.hits.get(key);
     if (!h || h.reset < now) {
       this.hits.set(key, { n: 1, reset: now + this.windowMs });
@@ -71,9 +83,9 @@ class RateLimiter {
   }
 }
 
-type WsData = { username: string; watching?: Set<string> };
+type WsData = { username: string; watching?: Set<string>; tokenHash?: string };
 
-export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string; dataDir?: string }) {
+export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string; dataDir?: string; trustProxy?: boolean; allowLegacyRegister?: boolean }) {
   const store = new Store(opts.dbPath);
   // 2.2 profiles: one encrypted blob per user, readable by the owner and accepted contacts only
   store.db.exec("CREATE TABLE IF NOT EXISTS profiles (username TEXT PRIMARY KEY, blob BLOB NOT NULL, updated INTEGER NOT NULL)");
@@ -108,6 +120,10 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   async function auth(req: Request): Promise<string | null> {
     const t = bearer(req);
     return t ? store.userByTokenHash(await sha256Hex(t)) : null;
+  }
+  // live sockets follow their session (logout: that token; password change: every other token)
+  function closeSockets(username: string, match: (h: string | undefined) => boolean, reason = "unauthorized") {
+    for (const ws of [...(sockets.get(username) ?? [])]) if (match(ws.data.tokenHash)) { try { ws.close(4005, reason); } catch {} }
   }
   async function startSession(username: string): Promise<string> {
     const t = newToken();
@@ -374,7 +390,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     maxRequestBodySize: Math.max(MAX_BACKUP_B64, MAX_BLOB) + 64 * 1024,
     async fetch(req, srv) {
       const url = new URL(req.url);
-      const ip = srv.requestIP(req)?.address ?? "?";
+      // behind Caddy: client address from X-Forwarded-For
+      const fwd = opts.trustProxy ? (req.headers.get("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop() : undefined;
+      const ip = fwd ?? srv.requestIP(req)?.address ?? "?";
       if (!apiLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
 
       if (url.pathname === "/v1/health") {
@@ -422,7 +440,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           useInvite();
           return json({ ok: true, username, uid: accounts.row(username)!.uid, token: await startSession(username) });
         }
-        // الإصدار 1.0/1.1: رمز يولّده الجهاز، بلا كلمة مرور
+        // الإصدار 1.0/1.1: رمز يولّده الجهاز (متاح في الاختبارات فقط)
+        if (!opts.allowLegacyRegister) return json({ error: "bad_auth" }, 400);
         if (typeof b.token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(b.token))
           return json({ error: "bad_token" }, 400);
         if (!accounts.handleAvailable(username) || accounts.loginTaken(username)) return json({ error: "username_taken" }, 409);
@@ -491,21 +510,25 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           // بعض العملاء لا ترسل ترويسات في WebSocket؛ يُقبل التوكن في البروتوكول الفرعي
           const proto = req.headers.get("sec-websocket-protocol") || "";
           const tok = proto.split(",").map((s) => s.trim()).find((s) => s.startsWith("tok."));
-          const u = tok ? store.userByTokenHash(await sha256Hex(tok.slice(4))) : null;
+          if (!tok) return json({ error: "unauthorized" }, 401);
+          const tokenHash = await sha256Hex(tok.slice(4));
+          const u = store.userByTokenHash(tokenHash);
           if (!u) return json({ error: "unauthorized" }, 401);
           const st = admin.stateOf(u);
           if (st) return json({ error: st.state, until: st.until, reason: st.reason }, 403);
-          return srv.upgrade(req, { data: { username: u }, headers: { "sec-websocket-protocol": tok! } })
+          return srv.upgrade(req, { data: { username: u, tokenHash }, headers: { "sec-websocket-protocol": tok } })
             ? undefined
             : json({ error: "upgrade_failed" }, 400);
         }
-        return srv.upgrade(req, { data: { username: me } }) ? undefined : json({ error: "upgrade_failed" }, 400);
+        return srv.upgrade(req, { data: { username: me, tokenHash: await sha256Hex(bearer(req)!) } }) ? undefined : json({ error: "upgrade_failed" }, 400);
       }
 
       if (!me) return json({ error: "unauthorized" }, 401);
 
       if (url.pathname === "/v1/logout" && req.method === "POST") {
-        store.deleteSession(await sha256Hex(bearer(req)!));
+        const th = await sha256Hex(bearer(req)!);
+        store.deleteSession(th);
+        closeSockets(me, (h) => h === th);
         return json({ ok: true });
       }
 
@@ -520,7 +543,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         }
         store.setAuth(me, await hashAuth(b.auth.key), b.auth.salt, b.auth.iterations, b.keyBlob);
         store.deleteBackup(me); // مشفّرة بالمفتاح القديم؛ الجهاز يرفع نسخة جديدة
-        store.deleteOtherSessions(me, await sha256Hex(bearer(req)!));
+        const keep = await sha256Hex(bearer(req)!);
+        store.deleteOtherSessions(me, keep);
+        closeSockets(me, (h) => h !== keep);
         return json({ ok: true });
       }
 
@@ -1050,6 +1075,6 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 8080);
   const dbPath = process.env.DB_PATH ?? "./data/projectm.db";
   await Bun.write(dbPath + ".keep", "");
-  createServer({ port, dbPath, relayPort: Number(process.env.RELAY_PORT ?? 3478), relayHost: process.env.RELAY_HOST });
+  createServer({ port, dbPath, trustProxy: process.env.TRUST_PROXY === "1", relayPort: Number(process.env.RELAY_PORT ?? 3478), relayHost: process.env.RELAY_HOST });
   console.log(`Project M server listening on :${port}`);
 }

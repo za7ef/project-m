@@ -14,6 +14,7 @@ import io.github.za7ef.projectm.net.Api
 import io.github.za7ef.projectm.net.ApiException
 import io.github.za7ef.projectm.net.WebSocketClient
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
@@ -38,6 +39,9 @@ class Core(private val context: Context) {
     }
 
     private val serial = Dispatchers.Default.limitedParallelism(1)
+    // 1.9.19: serializes ratchet / sender-key state changes across suspension points
+    private val sessionLock = kotlinx.coroutines.sync.Mutex()
+    private val decryptFailures = mutableMapOf<String, Int>()
     val scope = CoroutineScope(SupervisorJob() + serial)
     val appContext: Context get() = context   // 1.9.14 on-device tools
     val tools by lazy { MessageTools(this) }
@@ -252,6 +256,7 @@ class Core(private val context: Context) {
             val pj = client.request("POST", "v1/login/params", buildJsonObject { put("login", loginName) })
             val salt = Prim.unb64(pj["salt"]!!.jsonPrimitive.content)
             val iter = pj["iterations"]!!.jsonPrimitive.int
+            if (iter < PM1Vault.ITERATIONS || iter > 10_000_000) throw PM1Exception("bad kdf")
             val keys = derive(password, salt, iter)
             val lj = client.request("POST", "v1/login", buildJsonObject { put("login", loginName); put("authKey", Prim.b64(keys.auth)) })
             val token = lj["token"]!!.jsonPrimitive.content
@@ -263,7 +268,15 @@ class Core(private val context: Context) {
             s.vaultKey = keys.vault; s.loginName = loginName; s.uid = lj["uid"]?.jsonPrimitive?.contentOrNull
 
             var backup: BackupPayload? = null
-            if (restoreFile != null) {
+            // 1.9.19: a copy kept when the session was revoked wins over the (older) server backup, same account only
+            var usedRescue = false
+            if (restoreFile == null) rescueFile().takeIf { it.exists() }?.let { f ->
+                backup = runCatching { BackupCodec.unwrapFile(f.readBytes())?.let { (fileUser, sealed) ->
+                    runCatching { BackupCodec.open(sealed, keys.vault, user) }.getOrNull() ?: BackupCodec.open(sealed, keys.vault, fileUser) } }.getOrNull()
+                usedRescue = backup != null   // kept on failure (e.g. a different account signed in)
+            }
+            if (backup != null) Log.i("PMRepair", "restore: device copy after revoked session")
+            else if (restoreFile != null) {
                 val (fileUser, sealed) = BackupCodec.unwrapFile(restoreFile) ?: run { lastError.value = L.s(R.string.s0417); return@launch }
                 backup = runCatching { BackupCodec.open(sealed, keys.vault, user) }.getOrNull()
                     ?: runCatching { BackupCodec.open(sealed, keys.vault, fileUser) }.getOrNull()
@@ -308,6 +321,7 @@ class Core(private val context: Context) {
             contactsLoaded = false
             me.value = user
             persist(); saveProfiles()
+            if (usedRescue) runCatching { rescueFile().delete() }
             signedIn.value = true
             connectNow()
             refreshContacts()
@@ -330,11 +344,22 @@ class Core(private val context: Context) {
         resetLocal(); onMain(onDone)
     }
 
-    private fun resetLocal() {
+    private fun rescueFile() = java.io.File(context.noBackupFilesDir, "rescue.pmbackup")
+
+    /** Writes the device copy atomically and reads it back; false = nothing safe on disk, so local data must stay. */
+    private suspend fun writeRescue(): Boolean = runCatching {
+        val data = localBackupFile() ?: return false
+        val tmp = java.io.File(context.noBackupFilesDir, "rescue.pmbackup.tmp")
+        tmp.writeBytes(data)
+        if (!tmp.readBytes().contentEquals(data) || !tmp.renameTo(rescueFile())) { tmp.delete(); return false }
+        true
+    }.getOrDefault(false)
+
+    private fun resetLocal(keepMedia: Boolean = false) {
         backupJob?.cancel()
         disconnect()
         store.wipe()
-        MediaFiles.wipe(context)
+        if (!keepMedia) { MediaFiles.wipe(context); runCatching { rescueFile().delete() } }
         secrets = null; api = null
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
         groups.value = emptyMap(); lists.value = emptyMap(); statuses.value = emptyList(); calls.reset()
@@ -588,10 +613,22 @@ class Core(private val context: Context) {
         ws = null; connected.value = false
         if (stopped) return
         // 1.7: one device per account. 4002 = a newer login replaced this device; 401 = its token was revoked.
-        if (err?.message == "replaced" || err?.message == "unauthorized") {
+        if (err?.message == "replaced") {
             stopped = true
             resetLocal(); signedInElsewhere.value = true
             lastError.value = L.s(R.string.s0597); return
+        }
+        // 1.9.19: a revoked token (401) no longer destroys local history. An encrypted copy (same vault key as the
+        // server backup) is kept on this device and restored automatically at the next sign-in; media stay too.
+        if (err?.message == "unauthorized") {
+            stopped = true
+            scope.launch {
+                // the local store is only cleared once a verified copy exists
+                if (writeRescue()) resetLocal(keepMedia = true)   // otherwise everything stays as it is
+                signedInElsewhere.value = true
+                lastError.value = "انتهت جلسة الدخول. سجّل دخولك من جديد وترجع محادثاتك."
+            }
+            return
         }
         // 1.8: suspended or banned: stop retrying (the session is kept) and ask the server why
         if (err?.message == "blocked") { stopped = true; support.checkAccount(); return }
@@ -634,7 +671,7 @@ class Core(private val context: Context) {
             }
             persist()
         } catch (e: ApiException) {
-            if (e.code == "unauthorized") { resetLocal(); lastError.value = L.s(R.string.s0445) }
+            if (e.code == "unauthorized") { if (writeRescue()) resetLocal(keepMedia = true) else { stopped = true; disconnect() }; lastError.value = L.s(R.string.s0445) }
         }
     }
 
@@ -700,29 +737,38 @@ class Core(private val context: Context) {
             return
         }
         try {
-            var wire = body
-            var session = s.sessions[sender]
-            if (type == 3) {
-                val (info, rest) = PM1Session.parsePreKey(body)
-                wire = rest
-                val mine = session
-                if (mine != null && mine.pendingPreKey != null && !(mine.initEK contentEqualsNullable info.ek) && s.username < sender) throw SessionRace()
-                if (!(session?.initEK contentEqualsNullable info.ek)) {
+            // 1.9.19: ratchet state changes run one at a time; a new identity is recorded after a successful decrypt
+            val plain = sessionLock.withLock {
+                var wire = body
+                var session = s.sessions[sender]
+                var newIdentity: ByteArray? = null
+                if (type == 3) {
+                    val (info, rest) = PM1Session.parsePreKey(body)
+                    wire = rest
+                    val mine = session
+                    if (mine != null && mine.pendingPreKey != null && !(mine.initEK contentEqualsNullable info.ek) && s.username < sender) throw SessionRace()
+                    if (!(session?.initEK contentEqualsNullable info.ek)) {
+                        val spk = s.signedPreKeys[info.spkId] ?: throw PM1Exception("bad key")
+                        val opk = info.opkId?.let { s.oneTimePreKeys[it] }
+                        if (info.opkId != null && opk == null) throw PM1Exception("bad key")
+                        session = withContext(Dispatchers.Default) { PM1Session.respond(s.identity, spk, opk, info) }
+                        newIdentity = info.identity
+                    }
+                }
+                val sess = session ?: throw PM1Exception("bad message")
+                val out = withContext(Dispatchers.Default) { sess.decrypt(wire) }
+                s.sessions[sender] = sess
+                decryptFailures.remove(sender)
+                newIdentity?.let { ni ->
+                    PM1Session.parsePreKey(body).first.opkId?.let { s.oneTimePreKeys.remove(it) }
                     val known = s.trusted[sender]
                     // 1.7: WhatsApp-style, a changed key is accepted automatically with an info line in the chat
-                    if (known != null && !known.contentEquals(info.identity)) { s.trusted[sender] = info.identity; noteKeyChanged(sender) }
-                    val spk = s.signedPreKeys[info.spkId] ?: throw PM1Exception("bad key")
-                    val opk = info.opkId?.let { s.oneTimePreKeys[it] }
-                    if (info.opkId != null && opk == null) throw PM1Exception("bad key")
-                    session = withContext(Dispatchers.Default) { PM1Session.respond(s.identity, spk, opk, info) }
-                    info.opkId?.let { s.oneTimePreKeys.remove(it) }
-                    if (s.trusted[sender] == null) s.trusted[sender] = info.identity
-                    checkQRPin(sender, info.identity)   // 1.9.17
+                    if (known != null && !known.contentEquals(ni)) { s.trusted[sender] = ni; noteKeyChanged(sender) }
+                    if (s.trusted[sender] == null) s.trusted[sender] = ni
+                    checkQRPin(sender, ni)   // 1.9.17
                 }
+                out
             }
-            val sess = session ?: throw PM1Exception("bad message")
-            val plain = withContext(Dispatchers.Default) { sess.decrypt(wire) }
-            s.sessions[sender] = sess
             markSeen(id)
             applyRepaired(plain, sender, ts)
             if (pendingRetry[sender]?.isNotEmpty() == true && System.currentTimeMillis() - (lastRetryAsk[sender] ?: 0L) > 20_000)
@@ -734,7 +780,13 @@ class Core(private val context: Context) {
             addWaitingPlaceholder(sender, id, ts)
             pendingRetry.getOrPut(sender) { mutableMapOf() }.putIfAbsent(id, 0)
             if (e is SessionRace) requestRetry(sender, fresh = false)   // ours wins: the ask goes over it, peer adopts it
-            else { s.sessions.remove(sender); requestRetry(sender, fresh = true) }
+            else {
+                // 1.9.19: one bad message no longer throws away a working session; a second failure in a row does
+                val n = (decryptFailures[sender] ?: 0) + 1
+                decryptFailures[sender] = n
+                if (n >= 2 || s.sessions[sender] == null) { sessionLock.withLock { s.sessions.remove(sender) }; decryptFailures.remove(sender); requestRetry(sender, fresh = true) }
+                else requestRetry(sender, fresh = false)
+            }
         }
         persist()
         runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
@@ -860,9 +912,13 @@ class Core(private val context: Context) {
 
     private suspend fun encryptAndSend(peer: String, payload: JsonObject, track: Pair<String, String>? = null) {
         val a = api ?: return
+        val s0 = secrets ?: return
+        // 1.9.19: the network fetch happens before the lock; the session is re-checked inside it
+        val fetched = if (s0.sessions[peer] == null) a.bundle(peer) else null
+        val e = sessionLock.withLock {
         var s = secrets ?: return
         val sess: PM1Session = s.sessions[peer] ?: run {
-            val b = a.bundle(peer)
+            val b = fetched ?: a.bundle(peer)
             s = secrets ?: return
             val ib = Prim.unb64(b["identityKey"]!!.jsonPrimitive.content)
             val spk = b["signedPreKey"]!!.jsonObject
@@ -878,8 +934,11 @@ class Core(private val context: Context) {
             checkQRPin(peer, ib)   // 1.9.17
             n
         }
-        val e = withContext(Dispatchers.Default) { sess.encrypt(payload.toString().toByteArray()) }
+        val enc = withContext(Dispatchers.Default) { sess.encrypt(payload.toString().toByteArray()) }
         s.sessions[peer] = sess
+        enc
+        }
+        val s = secrets ?: s0
         // 1.9.17: a short nonce after the cid so a resend gets its own entry; payload kept on this device only
         val ref = track?.let { "m|${it.first}|${it.second}|${UUID.randomUUID().toString().take(8)}" } ?: UUID.randomUUID().toString()
         resend.put(ref, peer, payload)
@@ -967,7 +1026,7 @@ class Core(private val context: Context) {
         val t = lastResync[peer]
         if (t != null && System.currentTimeMillis() - t < 60_000) return
         lastResync[peer] = System.currentTimeMillis()
-        secrets?.sessions?.remove(peer)
+        sessionLock.withLock { secrets?.sessions?.remove(peer) }
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
     }
 
@@ -1244,7 +1303,7 @@ class Core(private val context: Context) {
         setProgress(cid, 0.0)
         try {
             // 1.7.2: real download progress; stop cancels
-            val job = scope.async(Dispatchers.IO) { ap.downloadBlob(id) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.95 * f) } }
+            val job = scope.async(Dispatchers.IO) { ap.downloadBlob(id, a.size.toLong()) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.95 * f) } }
             transferJobs[cid] = job
             // 1.9.5: a small download that hangs gives up after 60 s → retry state
             val blob = if (a.kind == AttachmentKind.sticker || a.size < 2_000_000)
@@ -1275,7 +1334,7 @@ class Core(private val context: Context) {
         if (a.liveLocal != null) return
         val id = a.liveId ?: return; val key = a.liveKey ?: return; val sha = a.liveSha ?: return
         runCatching {
-            val blob = withContext(Dispatchers.IO) { ap.downloadBlob(id) }
+            val blob = withContext(Dispatchers.IO) { ap.downloadBlob(id, a.liveSize.toLong()) }
             val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
             val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, "$cid-live", "mov") }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(liveLocal = name)) } ?: m }
@@ -1307,7 +1366,7 @@ class Core(private val context: Context) {
 
     /** 1.7: «إعادة ضبط التشفير»: drops the pinned key and the session, then starts a fresh one from the server's bundle. */
     fun resetEncryption(peer: String) = scope.launch {
-        secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer)
+        sessionLock.withLock { secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer) }
         updateChat(peer) { it.copy(keyChanged = false) }
         persist()
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
@@ -1327,7 +1386,7 @@ class Core(private val context: Context) {
     val signedInElsewhere = MutableStateFlow(false)
 
     fun acceptNewKey(peer: String) = scope.launch {
-        secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer)
+        sessionLock.withLock { secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer) }
         updateChat(peer) { it.copy(keyChanged = false) }
         persist()
     }
@@ -1521,8 +1580,7 @@ class Core(private val context: Context) {
     private suspend fun rotateAfterRemoval(gid: String, removed: List<String>) {
         val gs = secrets?.groupKeys?.get(gid) ?: return
         val g = groups.value[gid] ?: return
-        removed.forEach { gs.peers.remove(it) }
-        gs.mine = SenderKey.generate(); gs.sentTo.clear()
+        sessionLock.withLock { removed.forEach { gs.peers.remove(it) }; gs.mine = SenderKey.generate(); gs.sentTo.clear() }
         val firstAdmin = g.members.firstOrNull { it.admin }?.username
         if (firstAdmin == me.value) gs.groupKey = Prim.random(32)
         persist(false)
@@ -1537,15 +1595,18 @@ class Core(private val context: Context) {
     /** Sends our sender key (and the group key, if we hold it) to members over 1:1 PM1. */
     private suspend fun distributeKeys(gid: String, users: List<String>) {
         val gs = secrets?.groupKeys?.get(gid) ?: return
-        if (gs.mine == null) { gs.mine = SenderKey.generate(); gs.sentTo.clear() }
-        val mine = gs.mine ?: return
-        val p = buildJsonObject {
-            put("kind", "gkeys"); put("gid", gid)
-            put("sender", buildJsonObject {
-                put("keyId", mine.keyId); put("chain", Prim.b64(mine.chainKey)); put("iter", mine.iteration); put("sigPub", Prim.b64(mine.sigPub))
-            })
-            gs.groupKey?.let { put("groupKey", Prim.b64(it)) }
-            put("v", 1)
+        // 1.9.19: a consistent snapshot of our sender key (chain and iteration taken together)
+        val p = sessionLock.withLock {
+            if (gs.mine == null) { gs.mine = SenderKey.generate(); gs.sentTo.clear() }
+            val mine = gs.mine ?: return
+            buildJsonObject {
+                put("kind", "gkeys"); put("gid", gid)
+                put("sender", buildJsonObject {
+                    put("keyId", mine.keyId); put("chain", Prim.b64(mine.chainKey)); put("iter", mine.iteration); put("sigPub", Prim.b64(mine.sigPub))
+                })
+                gs.groupKey?.let { put("groupKey", Prim.b64(it)) }
+                put("v", 1)
+            }
         }
         for (u in users) if (u != me.value) {
             if (runCatching { encryptAndSend(u, p) }.isSuccess && u !in gs.sentTo) gs.sentTo.add(u)
@@ -1586,9 +1647,11 @@ class Core(private val context: Context) {
         // members who don't hold our current key get it first
         val missing = g.members.map { it.username }.filter { it != me.value && it !in gs.sentTo }
         if (missing.isNotEmpty()) distributeKeys(gid, missing)
-        val mine = gs.mine ?: throw PM1Exception("bad key")
         val gidBytes = GroupCrypto.hexBytes(gid) ?: throw PM1Exception("bad key")
-        val wire = withContext(Dispatchers.Default) { GroupCrypto.seal(payload.toString().toByteArray(), gidBytes, mine) }
+        val wire = sessionLock.withLock {
+            val mine = gs.mine ?: throw PM1Exception("bad key")
+            withContext(Dispatchers.Default) { GroupCrypto.seal(payload.toString().toByteArray(), gidBytes, mine) }
+        }
         persist(false)
         val ref = cid?.let { "m|${ChatID.group(gid)}|$it" } ?: UUID.randomUUID().toString()
         sendFrame(buildJsonObject { put("t", "gsend"); put("ref", ref); put("gid", gid); put("body", Prim.b64(wire)) })
@@ -1607,7 +1670,7 @@ class Core(private val context: Context) {
             return
         }
         try {
-            val plain = withContext(Dispatchers.Default) { GroupCrypto.open(wire, key) }
+            val plain = sessionLock.withLock { withContext(Dispatchers.Default) { GroupCrypto.open(wire, key) } }
             apply(plain, sender, date, gid)
         } catch (e: Exception) {
             appendEvent(ChatID.group(gid), L.s(R.string.s1094, displayName(sender)))
@@ -1994,7 +2057,7 @@ class Core(private val context: Context) {
             if (old != null && s.vaultKey != null) {
                 val pj = a.request("POST", "v1/login/params", buildJsonObject { put("login", s.loginName ?: s.username) })
                 val salt = pj["salt"]?.jsonPrimitive?.contentOrNull?.let(Prim::unb64) ?: return L.s(R.string.s0518)
-                val iter = pj["iterations"]?.jsonPrimitive?.intOrNull ?: return L.s(R.string.s0518)
+                val iter = pj["iterations"]?.jsonPrimitive?.intOrNull?.takeIf { it in PM1Vault.ITERATIONS..10_000_000 } ?: return L.s(R.string.s0518)
                 oldAuth = Prim.b64(derive(old, salt, iter).auth)
             }
             val salt = Prim.random(16)
