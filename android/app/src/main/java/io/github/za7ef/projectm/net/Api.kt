@@ -164,9 +164,45 @@ class Api(val base: String, @Volatile var token: String?) {
         return putRaw(q, data, progress = progress)["id"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
     }
 
-    /** `expected`: plaintext size from the message; the sealed blob is that plus nonce and tag (small slack allowed). */
+    private fun blobLimit(expected: Long) =
+        if (expected > 0) minOf(MAX_READ, io.github.za7ef.projectm.crypto.AttachmentSeal.sealedSize(expected) + 4096) else MAX_READ
+
+    /** `expected`: plaintext size from the message; the sealed blob is at most that plus the per-piece overhead. */
     suspend fun downloadBlob(id: String, expected: Long = 0, progress: ((Double) -> Unit)? = null): ByteArray =
-        getRaw("v1/blobs/$id", progress = progress, maxBytes = if (expected > 0) minOf(MAX_READ, expected + 4096) else MAX_READ)
+        getRaw("v1/blobs/$id", progress = progress, maxBytes = blobLimit(expected))
+
+    /** 1.9.22: streams the sealed blob straight to [dest] (never held in memory); the size limit is enforced while reading. */
+    suspend fun downloadBlobTo(id: String, expected: Long, dest: java.io.File, progress: ((Double) -> Unit)? = null) = withContext(Dispatchers.IO) {
+        val ctx = coroutineContext
+        val maxBytes = blobLimit(expected)
+        val c = open("v1/blobs/$id", "GET", 600_000)
+        try {
+            val status = c.responseCode
+            if (status >= 400) throw ApiException(if (status == 404) "blob_gone" else "http_$status", status)
+            val total = c.contentLengthLong
+            if (total > maxBytes) throw ApiException("too_large", 0)
+            var ok = false
+            try {
+                c.inputStream.use { s -> dest.outputStream().use { o ->
+                    val buf = ByteArray(64 * 1024); var got = 0L; var lastTick = 0L
+                    while (true) {
+                        val n = s.read(buf); if (n < 0) break
+                        if (!ctx.isActive) throw java.io.InterruptedIOException("cancelled")
+                        if (got + n > maxBytes) throw ApiException("too_large", 0)
+                        o.write(buf, 0, n); got += n
+                        if (progress != null && total > 0) {
+                            val now = System.nanoTime()
+                            if (got >= total || now - lastTick >= 200_000_000L) { lastTick = now; progress(got.toDouble() / total) }
+                        }
+                    }
+                } }
+                ok = true
+            } finally { if (!ok) dest.delete() }
+        } catch (e: java.io.IOException) {
+            throw ApiException("offline", 0)
+        } finally { c.disconnect() }
+        Unit
+    }
 
     fun webSocketUrl(): URL = URL(base.trimEnd('/') + "/v1/ws")
 }

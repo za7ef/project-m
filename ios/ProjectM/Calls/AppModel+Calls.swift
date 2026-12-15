@@ -10,16 +10,19 @@ extension AppModel {
     static let ringTimeout: Double = 45
     static let connectTimeout: Double = 20
 
-    private static func random(_ n: Int) -> Data {
+    static func random(_ n: Int) -> Data {
         var b = [UInt8](repeating: 0, count: n)
         _ = SecRandomCopyBytes(kSecRandomDefault, n, &b)
         return Data(b)
     }
 
-    private func signal(_ peer: String, _ op: String, _ c: ActiveCall, extra: [String: Any] = [:]) async {
+    func signal(_ peer: String, _ op: String, _ c: ActiveCall, extra: [String: Any] = [:]) async {
         var p: [String: Any] = ["kind": "call", "op": op, "id": c.callIdHex, "ts": Int(Date().timeIntervalSince1970 * 1000), "v": 1]
         p.merge(extra) { $1 }
-        try? await encryptAndSend(peer: peer, payload: p)
+        // 2.10.25: in a call with more people, leaving reaches everyone in it; ringing/accept/busy/invite stay one-to-one
+        let toAll = peer == c.peer && c.gid == nil && c.members.count > 1 && !["ringing", "accept", "busy", "invite"].contains(op)
+        let to = toAll ? Array(Set(c.members.values)) : [peer]
+        for u in to { try? await encryptAndSend(peer: u, payload: p) }
     }
 
     // MARK: outgoing
@@ -34,6 +37,7 @@ extension AppModel {
         c.video = video
         c.speaker = video            // video calls start on the loudspeaker, like FaceTime
         call = c
+        publishMembers(c)
         callKit.startOutgoing(c.uuid, peer: peer, video: video)
         Task {
             guard await AVAudioApplication.requestRecordPermission() else { finishCall(.failed, reason: String(localized: "الميكروفون غير مسموح")); return }
@@ -76,9 +80,10 @@ extension AppModel {
         }
     }
 
-    private func openRelay(_ c: ActiveCall, side: UInt8) async throws {
+    func openRelay(_ c: ActiveCall, side: UInt8) async throws {
         guard let api else { throw APIError(code: "unauthorized", status: 401) }
-        let d = try await api.request("POST", "v1/call/ticket", body: ["peer": c.peer, "callId": c.callIdHex, "side": Int(side)])
+        // a group voice chat: the server knows the group, the name never leaves the phone
+        let d = try await api.request("POST", "v1/call/ticket", body: ["peer": c.gid != nil ? "" : c.peer, "callId": c.callIdHex, "side": Int(side)])
         guard let j = try JSONSerialization.jsonObject(with: d) as? [String: Any], let host = j["host"] as? String,
               let port = j["port"] as? Int, let expiry = j["expiry"] as? Int,
               let tb = j["ticket"] as? String, let ticket = Data(base64Encoded: tb) else { throw PM1Error.badMessage }
@@ -87,27 +92,38 @@ extension AppModel {
         let sink = callSink
         // 2.6 screen share: both directions exist for the whole call
         let rx = ScreenReceiver()
-        rx.sendCtl = { [weak r] d in r?.send(.videoCtl, d) }
+        // 2.10.25: with more people, keyframe requests and reports go only to the side we watch
+        rx.sendCtl = { [weak r] d in
+            let (p, multi) = sink.roster()
+            if multi && p >= 0 { r?.send(.videoCtlTo, Data([UInt8(p)]) + d) } else { r?.send(.videoCtl, d) }
+        }
         rx.onActive = { [weak c] on in Task { @MainActor in c?.remoteSharing = on } }
         rx.onRotation = { [weak c] rot in Task { @MainActor in c?.remoteRotation = rot } }
         rx.onCamera = { [weak c] cam in Task { @MainActor in c?.remoteCamera = cam } }
         let tx = ScreenSender(relay: r)
         tx.onState = { [weak c] on in Task { @MainActor in c?.sharing = on } }
         tx.onCamera = { [weak c] session in Task { @MainActor in c?.cameraOn = session != nil; c?.previewSession = session } }
-        sink.screenRx = rx; sink.screenTx = tx
+        sink.screenRx = rx; sink.screenTx = tx; sink.relay = r
         screenReceiver = rx; screenSender = tx
-        r.onPacket = { kind, _, data in
+        r.onPacket = { kind, from, _, data in
+            // 2.10.25: packets carry who sent them; the person we called keeps the main receiver
+            guard let first = sink.touch(from) else { return }       // not (yet) someone we know in this call
+            if first { Task { @MainActor [weak self] in self?.publishMembers(c) } }
+            let (primary, _) = sink.roster()
+            let main = from == primary
+            let other = main ? nil : sink.receiver(from)
             switch kind {
-            case .opus: sink.audio?.play(data)
-            case .video: sink.screenRx?.fragment(data)
-            case .videoCtl where data.first == ScreenWire.bye:
-                Task { @MainActor [weak self] in self?.remoteBye(c) }
+            case .opus: sink.audio?.play(data, side: from)
+            case .video: if main { sink.screenRx?.fragment(data) } else { other?.fragment(data) }
+            case .videoCtl where data.first == ScreenWire.bye && data.count == 1:
+                Task { @MainActor [weak self] in self?.memberGone(c, side: from) }
                 return
             case .videoCtl:
                 // PLI and reports are for our sender; start/stop are about the other side's stream
                 if let op = data.first, op == ScreenWire.pli || op == ScreenWire.report { sink.screenTx?.control(data) }
-                else { sink.screenRx?.control(data) }
-            case .hello: sink.screenRx?.tick()
+                else if main { sink.screenRx?.control(data) } else { other?.control(data) }
+            case .hello: if main { sink.screenRx?.tick() } else { other?.tick() }
+            case .videoCtlTo: break      // MediaRelay already unwrapped the ones for us
             }
             sink.lastPacket = Date()
             if !sink.connected {
@@ -132,6 +148,18 @@ extension AppModel {
         if endAliases.contains(op) { op = "end" }
         let tsMs: Double = (p["ts"] as? NSNumber)?.doubleValue ?? Double(p["ts"] as? String ?? "") ?? 0
         let ts = Date(timeIntervalSince1970: tsMs / 1000)
+        // 2.10.25: in a call with more people, anyone in it may signal: a new person, or someone leaving
+        if let m = call, m.callIdHex == idHex, m.gid == nil, let from = m.sideOf(peer), m.members.count > 1 || op == "member" || peer != m.peer {
+            switch op {
+            case "member":
+                guard let u = p["u"] as? String, let s = (p["s"] as? NSNumber)?.intValue,
+                      (0..<MediaRelay.maxSides).contains(s), s != m.side, m.members[s] == nil else { return }
+                m.members[s] = u; m.addedAt[s] = Date(); publishMembers(m)
+            case "end", "cancel", "decline", "busy": memberGone(m, side: from)
+            default: break
+            }
+            if op != "accept" && op != "ringing" { return }
+        }
         var current = call.flatMap { $0.peer == peer && $0.callIdHex == idHex ? $0 : nil }
         // a hang-up from the peer we are in a call with ends it even if its id doesn't match ours (one call at a time)
         let stopOps: [String] = ["end", "cancel", "decline", "busy"]
@@ -150,10 +178,23 @@ extension AppModel {
                 Task { await signal(peer, "busy", busy) }
                 logCall(CallRecord(id: idHex, peer: peer, outgoing: false, date: ts, outcome: .missed)); return
             }
-            let c = ActiveCall(callId: cid, peer: peer, outgoing: false, secret: secret)
+            // 2.10.25: added to a call already going: our side and who else is in it come with the invite
+            let mySide = (p["side"] as? NSNumber)?.intValue ?? 1
+            guard (1..<MediaRelay.maxSides).contains(mySide) else { return }
+            let c = ActiveCall(callId: cid, peer: peer, outgoing: false, secret: secret, side: mySide)
+            if let arr = p["members"] as? [[String: Any]] {
+                c.members = [:]
+                for o in arr {
+                    guard let s = (o["s"] as? NSNumber)?.intValue, (0..<MediaRelay.maxSides).contains(s), s != mySide else { continue }
+                    let u = (o["u"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? peer
+                    c.members[s] = u
+                }
+                if c.sideOf(peer) == nil { c.members[(p["from"] as? NSNumber)?.intValue ?? 0] = peer }
+            }
             c.video = (p["media"] as? String) == "video"
             c.speaker = c.video
             call = c
+            publishMembers(c)
             callKit.reportIncoming(c.uuid, peer: peer, video: c.video)
             Task { await signal(peer, "ringing", c) }
             armTimer(Self.ringTimeout) { [weak self] in
@@ -224,7 +265,7 @@ extension AppModel {
                 finishCall(.failed, reason: String(localized: "الميكروفون غير مسموح")); return
             }
             do {
-                try await openRelay(c, side: 1)
+                try await openRelay(c, side: UInt8(c.side))
                 // 2.8.7: answered a video call: the camera and encoder warm up while the media connects (preview only),
                 // so the first keyframe goes out as soon as it does; it used to start cold only after media arrived
                 if c.video, call === c { startCamera(live: true) }   // 2.10.13: live right away (the caller's relay is already open)
@@ -266,6 +307,10 @@ extension AppModel {
     func hangUp(fromSystem: Bool) {
         guard let c = call else { return }
         if case .ended = c.phase { CallTones.shared.finishBusyNow(); return }   // 2.10.3: end tapped during the busy tone
+        if let gid = c.gid {      // 2.10.25 leaving a group voice chat
+            Task { _ = try? await api?.request("POST", "v1/groups/\(gid)/voice/leave", body: [:]) }
+            finishCall(.completed, reason: String(localized: "غادرت الغرفة الصوتية")); return
+        }
         switch c.phase {
         case .calling:
             Task { await signal(c.peer, "cancel", c) }; finishCall(.cancelled, reason: String(localized: "أُلغيت المكالمة"))
@@ -343,12 +388,14 @@ extension AppModel {
     }
 
     /// Audio starts once the call is accepted, the relay is open, and CallKit activated the audio session.
-    private func startMediaIfReady() {
+    func startMediaIfReady() {
         guard let c = call, c.phase == .connecting || c.phase == .active, callAudioActive,
               let relay = callRelay, callAudio == nil else { return }
         CallTones.shared.stop()      // the call's own engine takes over the session
         pmCallLog.info("call media starting")
         let audio = CallAudio()
+        // 2.10.26 a space listener plays only; the microphone opens when they become a speaker
+        if let gid = c.gid { audio.listenOnly = !(voiceChats[gid]?.speakers.contains(me) ?? false) }
         audio.onEncoded = { [weak relay] pkt in relay?.send(.opus, pkt) }
         audio.muted = c.muted
         do {
@@ -385,13 +432,24 @@ extension AppModel {
 
     /// 2.8.2: no packet at all (audio, video or the 1 s relay hello) for 10 s → the other side is gone.
     /// Sends «end» (in case signaling still reaches them) and closes with «انقطع الاتصال».
-    private func startMediaWatchdog(_ c: ActiveCall) {
+    func startMediaWatchdog(_ c: ActiveCall) {
         let sink = callSink
         sink.lastPacket = Date()
         Task { @MainActor [weak self] in
             while true {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, self.call === c, c.isActive else { return }
+                // 2.10.25: with more people each one is watched: silent 10 s (or ringing 50 s unanswered) = gone
+                if c.gid != nil { continue }      // a space: the server says who is in it (listeners are never heard)
+                if c.members.count > 1 {
+                    let now = Date()
+                    let gone = c.members.keys.filter { s in
+                        if let seen = sink.seenAt(s) { return now.timeIntervalSince(seen) > 10 }
+                        return now.timeIntervalSince(c.addedAt[s] ?? now) > Self.ringTimeout + 5
+                    }
+                    for s in gone { self.memberGone(c, side: s) }
+                    continue
+                }
                 if Date().timeIntervalSince(sink.lastPacket) > 10 {
                     Task { await self.signal(c.peer, "end", c, extra: ["reason": "timeout"]) }
                     self.callKit.reportEnded(c.uuid, .failed)
@@ -425,6 +483,8 @@ extension AppModel {
         callSink.audio = nil; callSink.connected = false
         screenSender?.close(); screenSender = nil
         callSink.screenTx = nil; callSink.screenRx = nil; screenReceiver = nil
+        for r in callSink.resetMembers() { r.close() }
+        tileReceivers = [:]
         // 2.8.2: every local end (button, CallKit, failure, timeout) tells the peer over the relay too
         if c.phase == .active || c.phase == .connecting { callRelay?.byeAndStop() } else { callRelay?.stop() }
         callRelay = nil
@@ -446,7 +506,7 @@ extension AppModel {
         }
         c.outcome = outcome
         let dur = c.connectedAt.map { Date().timeIntervalSince($0) } ?? 0
-        logCall(CallRecord(id: c.callIdHex, peer: c.peer, outgoing: c.outgoing, video: c.video || c.cameraOn, date: Date().addingTimeInterval(-dur), duration: dur, outcome: outcome))
+        if c.gid == nil { logCall(CallRecord(id: c.callIdHex, peer: c.peer, outgoing: c.outgoing, video: c.video || c.cameraOn, date: Date().addingTimeInterval(-dur), duration: dur, outcome: outcome)) }   // voice chats aren't calls in the log
         c.cameraOn = false; c.previewSession = nil; c.remoteCamera = false
         c.phase = .ended(reason)
         Task { @MainActor in
@@ -529,8 +589,39 @@ final class CallSink: @unchecked Sendable {
     var audio: CallAudio?
     var screenTx: ScreenSender?
     var screenRx: ScreenReceiver?
+    weak var relay: MediaRelay?
     var connected = false
     var lastPacket = Date()     // 2.8.2 no-media watchdog (written on the relay queue)
+
+    // 2.10.25 calls with more people (read on the relay queue, written on the main actor)
+    private let lock = NSLock()
+    private var known: Set<Int> = []
+    private var primary = -1
+    private var multi = false
+    private var seen: [Int: Date] = [:]
+    private var rxs: [Int: ScreenReceiver] = [:]
+
+    func setRoster(_ sides: Set<Int>, primary p: Int, multi m: Bool, receivers: [Int: ScreenReceiver]) {
+        lock.lock(); known = sides; primary = p; multi = m; rxs = receivers; lock.unlock()
+    }
+    func roster() -> (Int, Bool) { lock.lock(); defer { lock.unlock() }; return (primary, multi) }
+    /// nil: a side we don't know; true: their first packet
+    func touch(_ side: Int) -> Bool? {
+        lock.lock(); defer { lock.unlock() }
+        guard known.contains(side) else { return nil }
+        let first = seen[side] == nil
+        seen[side] = Date()
+        return first
+    }
+    func seenAt(_ side: Int) -> Date? { lock.lock(); defer { lock.unlock() }; return seen[side] }
+    func receiver(_ side: Int) -> ScreenReceiver? { lock.lock(); defer { lock.unlock() }; return rxs[side] }
+    func forget(_ side: Int) { lock.lock(); seen[side] = nil; known.remove(side); lock.unlock() }
+    func resetMembers() -> [ScreenReceiver] {
+        lock.lock(); defer { lock.unlock() }
+        let all = Array(rxs.values)
+        known = []; primary = -1; multi = false; seen = [:]; rxs = [:]
+        return all
+    }
 }
 
 extension Data {

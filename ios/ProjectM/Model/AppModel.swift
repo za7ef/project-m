@@ -58,6 +58,9 @@ final class AppModel {
     let callSink = CallSink()
     var screenSender: ScreenSender?        // 2.6
     var screenReceiver: ScreenReceiver?
+    var tileReceivers: [Int: ScreenReceiver] = [:]     // 2.10.25 video of the others in a bigger call
+    var voiceChats: [String: VoiceChatState] = [:]     // 2.10.25 gid → its voice chat
+    var voiceKeys: [String: Data] = [:]                // callId → room secret (memory only)
     var screenViewerHidden = false
     var openGame: GameRef?                 // 2.7: the game shown full screen
     var downloading: Set<String> = []
@@ -148,7 +151,20 @@ final class AppModel {
 
     // MARK: persistence
 
+    /// 2.10.23: saves are batched (one write ~0.4 s after the last change). persistNow() runs before anything
+    /// leaves the phone (send, ack, key upload, blob done) and when the app goes to the background.
+    @ObservationIgnored private var persistTask: Task<Void, Never>?
     func persist() {
+        guard persistTask == nil else { return }
+        persistTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let self, !Task.isCancelled else { return }
+            self.persistNow()
+        }
+    }
+
+    func persistNow() {
+        persistTask?.cancel(); persistTask = nil
         // 2.10.20: chats first, then the ratchet state: a crash in between replays the message (deduped by cid)
         // instead of marking it seen with no chat row
         LocalStore.saveChats(chats)
@@ -326,7 +342,7 @@ final class AppModel {
             secrets = s
             chats = restoredChats
             api = client
-            persist()
+            persistNow()
             if usedRescue { try? FileManager.default.removeItem(at: Self.rescueURL) }
             connect()
             await refreshContacts()
@@ -355,6 +371,7 @@ final class AppModel {
     }
 
     func resetLocal(rescue: Bool = false) {
+        if persistTask != nil { persistNow() }   // pending changes first (they go into the device copy)
         if rescue {
             // the local store is only cleared once a verified copy exists
             guard let data = localBackupData(),
@@ -414,7 +431,7 @@ final class AppModel {
             _ = try await api.request("PUT", "v1/account/password", body: body)
             s.vaultKey = keys.vault
             secrets = s
-            persist()
+            persistNow()
             await uploadBackupNow()
             return nil
         } catch let e as APIError where e.code == "bad_credentials" {
@@ -694,6 +711,7 @@ final class AppModel {
         do {
             if try await api.preKeyCount() < Self.preKeyLowWater {
                 let pks = try makePreKeys(&s, count: Self.preKeyBatch)
+                secrets = s; persistNow()   // private halves on disk before the public ones are published
                 _ = try await api.request("PUT", "v1/keys", body: ["preKeys": pks])
             }
             // rotate the signed prekey weekly; keep the previous one for late PreKey messages
@@ -703,6 +721,7 @@ final class AppModel {
                 s.currentSPK = newId
                 s.spkCreated = Date()
                 s.signedPreKeys = s.signedPreKeys.filter { $0.key >= newId &- 1 }
+                secrets = s; persistNow()
                 _ = try await api.request("PUT", "v1/keys", body: ["signedPreKey": try spkJSON(s)])
             }
             secrets = s
@@ -737,6 +756,7 @@ final class AppModel {
         case "group": await handleGroupPush(obj)
         case "relay": handleRelay(obj)
         case "presence": handlePresence(obj)
+        case "vchat": applyVoiceState(obj)     // 2.10.25
         case "contact":
             if obj["event"] as? String == "renamed", let old = obj["old"] as? String, let new = obj["username"] as? String {
                 migratePeer(from: old, to: new)
@@ -756,7 +776,7 @@ final class AppModel {
         if type == 4 {
             // 2.4 group message (Sender Key)
             handleGroupWire(body, from: sender, date: ts)
-            persist()
+            persistNow()
             Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
             return
         }
@@ -833,7 +853,7 @@ final class AppModel {
                 }
             }
         }
-        persist()
+        persistNow()
         Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
     }
 
@@ -910,6 +930,9 @@ final class AppModel {
         case "call":
             handleCallSignal(p, from: peer)
             return
+        case "vchat":
+            if let gid { handleVoicePayload(p, from: peer, gid: gid) }
+            return
         case "game":
             chats[chat] = c
             handleGamePayload(p, from: peer, chat: chat, gid: gid, date: date)
@@ -981,7 +1004,7 @@ final class AppModel {
         secrets = s
         let ref = track.map { "m|\($0.0)|\($0.1)|\(UUID().uuidString.prefix(8))" } ?? UUID().uuidString
         ResendCache.put(ref: ref, peer: peer, payload: payload)   // 2.10.20: on-device only, for automatic retry
-        persist()
+        persistNow()
         try await sendFrame(["t": "send", "ref": ref, "to": peer, "type": type, "body": wire.base64EncodedString()])
     }
 

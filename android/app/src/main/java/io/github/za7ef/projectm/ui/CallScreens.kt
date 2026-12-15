@@ -95,6 +95,8 @@ private fun dur(s: Long) = "%d:%02d".format(s / 60, s % 60)
 fun CallOverlay(core: Core) {
     val st by core.calls.state.collectAsStateWithLifecycle()
     val s = st ?: return
+    // 1.9.24: a space has its own screen, and shrinks to a bar while browsing the app
+    if (s.group != null) { SpaceOverlay(core, s); return }
     val ctx = LocalContext.current
     val act = ctx.activity()
     val level by core.calls.level.collectAsStateWithLifecycle()
@@ -135,9 +137,16 @@ fun CallOverlay(core: Core) {
         CallPhase.active -> s.connectedAt?.let { dur((now - it) / 1000) } ?: ""
         CallPhase.ended -> s.endedReason ?: L.s(R.string.s0446)
     }
+    // 1.9.23: more people, or a group voice chat → the grid (an invite still rings like a normal call)
+    if (s.multi && s.phase != CallPhase.incoming) {
+        GroupCallStage(core, s, status, toggleCamera)
+        return
+    }
+    var addOpen by remember { mutableStateOf(false) }
+    if (addOpen) AddPeopleSheet(core, s) { addOpen = false }
     // 2.8: either side's camera → the full-screen video layout (iOS VideoCallStage)
     if (s.video || s.cameraOn || (s.remoteCamera && s.remoteSharing)) {
-        VideoCallStage(core, s, status, answer, toggleCamera)
+        VideoCallStage(core, s, status, answer, toggleCamera) { addOpen = true }
         return
     }
 
@@ -155,6 +164,11 @@ fun CallOverlay(core: Core) {
                 .aspectRatio(s.remoteSize?.let { (w, h) -> if (h > 0) w.toFloat() / h else 0.56f } ?: 0.56f)
                 .graphicsLayer { rotationZ = rot })
         }
+        // 1.9.23: add a person, top leading corner (once the call is going)
+        if (s.phase == CallPhase.active || s.phase == CallPhase.calling)
+            Box(Modifier.systemBarsPadding().padding(16.dp).align(Alignment.TopStart)) {
+                GlassCircleButton(PMIcon.personPlus, L.s(R.string.ac_add), tint = Color.White, size = 42.dp) { addOpen = true }
+            }
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(if (s.remoteSharing) 8.dp else 40.dp))
             if (!s.remoteSharing) {
@@ -205,7 +219,7 @@ fun CallOverlay(core: Core) {
 
 /** Full-screen video: the other side big, our camera in a draggable corner preview (tap to swap), tap to hide controls. */
 @Composable
-private fun VideoCallStage(core: Core, s: io.github.za7ef.projectm.core.CallState, status: String, answer: () -> Unit, toggleCamera: () -> Unit) {
+private fun VideoCallStage(core: Core, s: io.github.za7ef.projectm.core.CallState, status: String, answer: () -> Unit, toggleCamera: () -> Unit, onAdd: () -> Unit) {
     val inPip by CallPip.active
     var chrome by remember { mutableStateOf(true) }
     var swapped by remember { mutableStateOf(false) }
@@ -261,11 +275,17 @@ private fun VideoCallStage(core: Core, s: io.github.za7ef.projectm.core.CallStat
         }
         androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter),
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-            Column(Modifier.statusBarsPadding().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth()) {
+            if (s.phase == CallPhase.active || s.phase == CallPhase.calling)
+                Box(Modifier.statusBarsPadding().padding(start = 16.dp, top = 8.dp).align(Alignment.TopStart)) {
+                    GlassCircleButton(PMIcon.personPlus, L.s(R.string.ac_add), tint = Color.White, size = 42.dp) { onAdd() }
+                }
+            Column(Modifier.statusBarsPadding().padding(top = 8.dp).align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(core.displayName(s.peer), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                     style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 12f)))
                 Text(status, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp),
                     style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 12f)))
+            }
             }
         }
         androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.BottomCenter),
@@ -338,7 +358,7 @@ private fun RemoteVideo(core: Core, s: io.github.za7ef.projectm.core.CallState, 
 
 /** Our camera, mirrored for the front camera (drawn by the camera pipeline, center-cropped to this view). */
 @Composable
-private fun LocalPreview(core: Core, modifier: Modifier) {
+internal fun LocalPreview(core: Core, modifier: Modifier) {
     AndroidView({ c -> TextureView(c).apply {
         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             var surf: android.view.Surface? = null
@@ -520,7 +540,7 @@ private fun routeIcon(k: io.github.za7ef.projectm.core.RouteKind) = when (k) {
 }
 
 @Composable
-private fun AudioButton(core: Core, s: io.github.za7ef.projectm.core.CallState, large: Boolean, enabled: Boolean = true) {
+internal fun AudioButton(core: Core, s: io.github.za7ef.projectm.core.CallState, large: Boolean, enabled: Boolean = true) {
     val list by core.calls.routes.routes.collectAsStateWithLifecycle()
     val curId by core.calls.routes.currentId.collectAsStateWithLifecycle()
     val ext = list.any { it.external }

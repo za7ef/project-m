@@ -148,6 +148,17 @@ class Secrets(
     /** backup fields this client does not use yet (groups, lists, calls, settings…), written back unchanged */
     var backupExtra: JsonObject = JsonObject(emptyMap()),
 ) {
+    init { makeConcurrent() }
+
+    /** 1.9.21: the key/session maps are thread-safe (crypto for different chats can now run at the same time). */
+    fun makeConcurrent() {
+        if (sessions !is java.util.concurrent.ConcurrentHashMap) sessions = java.util.concurrent.ConcurrentHashMap(sessions)
+        if (trusted !is java.util.concurrent.ConcurrentHashMap) trusted = java.util.concurrent.ConcurrentHashMap(trusted)
+        if (signedPreKeys !is java.util.concurrent.ConcurrentHashMap) signedPreKeys = java.util.concurrent.ConcurrentHashMap(signedPreKeys)
+        if (oneTimePreKeys !is java.util.concurrent.ConcurrentHashMap) oneTimePreKeys = java.util.concurrent.ConcurrentHashMap(oneTimePreKeys)
+        if (groupKeys !is java.util.concurrent.ConcurrentHashMap) groupKeys = java.util.concurrent.ConcurrentHashMap(groupKeys)
+    }
+
     fun toJson(): JsonObject = buildJsonObject {
         put("serverURL", serverURL); put("username", username); put("token", token)
         put("identity", buildJsonObject { put("dhPriv", SwiftJson.data(identity.dhPriv)); put("sigPriv", SwiftJson.data(identity.sigPriv)) })

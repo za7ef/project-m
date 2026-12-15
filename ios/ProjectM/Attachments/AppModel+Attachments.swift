@@ -149,8 +149,8 @@ extension AppModel {
         let stall = StallFlag()
         do {
             // 2.8.6: real download progress; the ring's stop button cancels it
-            let job = Task { @MainActor [weak self] () throws -> Data in
-                try await api.downloadBlob(id, expected: a.size) { f in Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.95 * f } } }
+            let job = Task { @MainActor [weak self] () throws -> URL in
+                try await api.downloadBlobFile(id, expected: a.size) { f in Task { @MainActor in if self?.transfer[cid] != nil { self?.transfer[cid] = 0.95 * f } } }
             }
             transferCancel[cid] = { job.cancel() }
             // 2.10.6: a small download (stickers, voice, photos under 2 MB) that hangs gives up after 60 s → retry state
@@ -160,11 +160,19 @@ extension AppModel {
                 try await Task.sleep(for: .seconds(60)); stall.hit = true; job.cancel()
             }
             defer { timeout.cancel() }
-            let blob = try await job.value
-            let plain = try AttachmentCrypto.open(blob, key: key, sha256: sha)
-            let name = try MediaStore.save(plain, id: cid, ext: MediaPrep.ext(for: a.mime, name: a.name))
+            // 2.10.24: the sealed file is opened piece by piece off the main thread, straight into the media file
+            let sealed = try await job.value
+            defer { try? FileManager.default.removeItem(at: sealed) }
+            let ext = MediaPrep.ext(for: a.mime, name: a.name)
+            let name = try await Task.detached(priority: .userInitiated) { () throws -> String in
+                let out = FileManager.default.temporaryDirectory.appendingPathComponent("op-" + UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: out) }
+                try AttachmentCrypto.openFile(sealed, key: key, sha256: sha, to: out)
+                return try MediaStore.saveFile(out, id: cid, ext: ext)
+            }.value
             updateMessage(cid, peer) { $0.attachment?.localFile = name; $0.attachment?.failed = nil }
             autoSaveIfNeeded(cid: cid, chat: peer)   // 2.8 «حفظ في الصور»
+            persistNow()
             _ = try? await api.request("POST", "v1/blobs/\(id)/done")   // lets the server delete it
             if a.live != nil { await downloadLive(cid: cid, peer: peer) }
         } catch {
@@ -177,10 +185,16 @@ extension AppModel {
     func downloadLive(cid: String, peer: String) async {
         guard let api, let lp = chats[peer]?.messages.first(where: { $0.id == cid })?.attachment?.live,
               lp.localFile == nil, let id = lp.blobId, let key = lp.key, let sha = lp.sha256 else { return }
-        guard let blob = try? await api.downloadBlob(id, expected: lp.size, progress: nil),
-              let plain = try? AttachmentCrypto.open(blob, key: key, sha256: sha),
-              let name = try? MediaStore.save(plain, id: cid + "-live", ext: "mov") else { return }
+        guard let sealed = try? await api.downloadBlobFile(id, expected: lp.size, progress: nil) else { return }
+        defer { try? FileManager.default.removeItem(at: sealed) }
+        guard let name = try? await Task.detached(operation: { () throws -> String in
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("op-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: out) }
+            try AttachmentCrypto.openFile(sealed, key: key, sha256: sha, to: out)
+            return try MediaStore.saveFile(out, id: cid + "-live", ext: "mov")
+        }).value else { return }
         updateMessage(cid, peer) { $0.attachment?.live?.localFile = name }
+        persistNow()
         _ = try? await api.request("POST", "v1/blobs/\(id)/done")
     }
 

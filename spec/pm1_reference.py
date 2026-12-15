@@ -246,6 +246,46 @@ def att_open(key: bytes, blob: bytes, sha256_hex: str) -> bytes:
     return AESGCM(key).decrypt(blob[:12], blob[12:], ATT_AAD)
 
 
+ATT2_AAD = b"ProjectM_Attachment_v2"
+
+
+def att2_seal(key: bytes, base: bytes, plain: bytes, chunk: int = 65536) -> bytes:
+    """الصيغة المقطّعة: PMA2 | حجم المقطع u32 | nonce أساسي 8 | مقاطع AES-GCM، aad = label|header|index|last"""
+    head = b"PMA2" + struct.pack(">I", chunk) + base
+    n = 1 if not plain else (len(plain) + chunk - 1) // chunk
+    out = head
+    for i in range(n):
+        last = b"\x01" if i == n - 1 else b"\x00"
+        out += AESGCM(key).encrypt(base + struct.pack(">I", i), plain[i * chunk:(i + 1) * chunk], ATT2_AAD + head + struct.pack(">I", i) + last)
+    return out
+
+
+def att2_open(key: bytes, blob: bytes, sha256_hex: str) -> bytes:
+    if hashlib.sha256(blob).hexdigest() != sha256_hex or blob[:4] != b"PMA2":
+        raise ValueError("digest")
+    head, chunk = blob[:16], struct.unpack(">I", blob[4:8])[0]
+    body, out, i, pos = blob[16:], b"", 0, 0
+    while True:
+        piece = body[pos:pos + chunk + 16]
+        pos += len(piece)
+        last = pos >= len(body)
+        out += AESGCM(key).decrypt(head[8:16] + struct.pack(">I", i), piece, ATT2_AAD + head + struct.pack(">I", i) + (b"\x01" if last else b"\x00"))
+        if last:
+            return out
+        i += 1
+
+
+def att2_vectors():
+    key, base = bytes([0x57]) * 32, bytes([0x68]) * 8
+    out = []
+    for plain in (bytes(range(256)) * 9 + b"tail", bytes(range(256)) * 8, b""):   # 3 pieces, exact 2 pieces, empty
+        blob = att2_seal(key, base, plain, 1024)
+        sha = hashlib.sha256(blob).hexdigest()
+        assert att2_open(key, blob, sha) == plain
+        out.append({"plain": b64(plain), "blob": b64(blob), "sha256": sha})
+    return {"key": b64(key), "base": b64(base), "chunk": 1024, "cases": out}
+
+
 def att_vectors():
     key, nonce, plain = bytes([0x55]) * 32, bytes([0x66]) * 12, b"\xff\xd8 tiny jpeg"
     blob = att_seal(key, nonce, plain)
@@ -355,6 +395,7 @@ def make_vectors():
         "vault": vault_vectors(),
         "call": call_vectors(),
         "attachment": att_vectors(),
+        "attachment2": att2_vectors(),
         "profile": profile_vectors(),
         "group": group_vectors(),
         "hkdf_check": b64(hkdf(b"\x0b" * 22, bytes(range(13)), bytes(range(0xf0, 0xfa)), 42)),

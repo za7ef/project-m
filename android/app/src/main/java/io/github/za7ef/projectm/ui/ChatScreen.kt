@@ -569,6 +569,8 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("
             Spacer(Modifier.width(8.dp))
             if (ChatID.isDirect(peer) && core.isContact(peer)) {
                 GlassCapsule(Triple<PMIcon, String, () -> Unit>(PMIcon.video, L.s(R.string.s0979)) { onCall(true) }, Triple<PMIcon, String, () -> Unit>(PMIcon.phone, L.s(R.string.s0178)) { onCall(false) })
+            } else if (ChatID.gid(peer)?.let { core.groups.value[it] }?.let { !it.left && !it.voiceOff } == true) {
+                VoiceChatButton(core, ChatID.gid(peer)!!)   // 1.9.23 group voice chat
             } else Spacer(Modifier.width(44.dp))   // keeps the name centred
         }
     }

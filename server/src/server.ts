@@ -1,7 +1,7 @@
 // خادم Project M: تسجيل المفاتيح العامة، توزيع حزم المفاتيح، وتخزين الرسائل المشفّرة وتمريرها.
 // مصمَّم ليستوعب المراحل القادمة: نوع "relay" يمرّر إشارات WebRTC (المرحلة 2) ورسائل الألعاب (المرحلة 4) لحظياً دون تخزين.
 import { Store, type PreKey, type SignedPreKey } from "./db";
-import { makeTicket, startRelay, TICKET_TTL_S } from "./relay";
+import { makeTicket, startRelay, TICKET_TTL_S, MAX_SIDES, ROOM_SIDES } from "./relay";
 import { Accounts, HANDLE_COOLDOWN_MS, LOGIN_RE } from "./accounts";
 import { Groups, GID_RE, MAX_MEMBERS } from "./groups";
 import { Statuses, MAX_STATUS, MAX_ACTIVE, MAX_AUDIENCE, STATUS_ID_RE } from "./statuses";
@@ -111,7 +111,66 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   const relaySecret = pepper + ":relay";
   const relayPort = opts.relayPort ?? 3478;
   // pending calls: callId -> caller/callee, so only the invited contact can join as side 1
-  const callInvites = new Map<string, { caller: string; callee: string; at: number }>();
+  // 1.9.23: a call is a room of up to MAX_SIDES people; side 0 started it. `gid` = a group voice chat (no ringing).
+  // 1.9.24: a group voice chat is a space: a host, up to MAX_SIDES speakers, listeners up to ROOM_SIDES
+  type Space = { host: string; speakers: Set<string>; hands: Set<string>; invited: Set<string>; muted: Set<string>; banned: Set<string> };
+  type Room = { sides: Map<string, number>; at: number; gid?: string; touched: Map<string, number>; sp?: Space };
+  const callInvites = new Map<string, Room>();
+  const voiceRooms = new Map<string, string>();   // gid -> callIdHex of its live voice chat
+  const freeSide = (r: Room) => { const used = new Set(r.sides.values()); for (let i = 1; i < MAX_SIDES; i++) if (!used.has(i)) return i; return -1; };
+  /** who is in a group voice chat now: heard on the relay lately, or got a ticket in the last 30 s */
+  async function roomPresent(callIdHex: string, r: Room): Promise<string[]> {
+    const live = new Set((await relay).live(callIdHex));
+    const out: string[] = [];
+    for (const [u, s] of r.sides) if (live.has(s) || Date.now() - (r.touched.get(u) ?? 0) < 30_000) out.push(u);
+    return out;
+  }
+  async function voiceState(gid: string) {
+    const id = voiceRooms.get(gid), r = id ? callInvites.get(id) : undefined;
+    if (!id || !r) return { gid, live: false, members: [] as string[] };
+    const members = await roomPresent(id, r);
+    if (members.length === 0) { endSpace(gid); return { gid, live: false, members }; }
+    const sides: Record<string, number> = {};
+    for (const u of members) sides[u] = r.sides.get(u)!;
+    const sp = r.sp!, present = new Set(members);
+    const only = (s: Set<string>) => [...s].filter((u) => present.has(u));
+    return { gid, live: true, callId: id, members, sides, host: sp.host, speakers: only(sp.speakers), hands: only(sp.hands), invited: only(sp.invited), muted: only(sp.muted) };
+  }
+  /** the relay forwards only speakers who aren't muted by a host */
+  async function applySpace(id: string, r: Room) {
+    const sp = r.sp; if (!sp) return;
+    const s: number[] = [];
+    for (const u of sp.speakers) if (!sp.muted.has(u) && r.sides.has(u)) s.push(r.sides.get(u)!);
+    (await relay).allow(id, s);
+  }
+  function endSpace(gid: string) {
+    const id = voiceRooms.get(gid); if (!id) return;
+    voiceRooms.delete(gid); callInvites.delete(id);
+    relay.then((x) => x.allow(id, null));
+  }
+  /** someone left the space; a host leaving hands it to an admin still in it, or ends it */
+  function dropFromSpace(gid: string, r: Room, u: string) {
+    r.sides.delete(u); r.touched.delete(u);
+    const sp = r.sp; if (!sp) return;
+    sp.speakers.delete(u); sp.hands.delete(u); sp.invited.delete(u); sp.muted.delete(u);
+    if (sp.host === u) {
+      const next = [...r.sides.keys()].find((x) => groups.member(gid, x)?.admin);
+      if (next) { sp.host = next; sp.speakers.add(next); } else endSpace(gid);
+    }
+  }
+  async function pushVoice(gid: string) {
+    const st = await voiceState(gid);
+    for (const m of groups.members(gid)) pushTo(m.username, { t: "vchat", ...st });
+  }
+  setInterval(async () => {
+    for (const gid of [...voiceRooms.keys()]) {
+      const id = voiceRooms.get(gid)!, r = callInvites.get(id);
+      const before = r?.sides.size ?? 0;
+      if (r) for (const u of [...r.sides.keys()]) if (!(await roomPresent(id, r)).includes(u)) dropFromSpace(gid, r, u);
+      if (r) await applySpace(id, r);
+      if (!r || r.sides.size !== before) await pushVoice(gid);
+    }
+  }, 10_000).unref?.();
 
   function bearer(req: Request): string | null {
     const m = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(req.headers.get("authorization") || "");
@@ -591,7 +650,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (set) { sockets.delete(me); sockets.set(handle, set); for (const ws of set) ws.data.username = handle; }
         const ww = watchers.get(me);
         if (ww) { watchers.delete(me); watchers.set(handle, ww); for (const w of ww) { w.data.watching?.delete(me); w.data.watching?.add(handle); } }
-        for (const [k, v] of callInvites) if (v.caller === me || v.callee === me) callInvites.delete(k);
+        for (const [k, v] of callInvites) if (v.sides.has(me)) callInvites.delete(k);
         const c = store.contactsOf(handle);
         for (const x of [...c.contacts, ...c.incoming])
           pushTo(x.username, { t: "contact", event: "renamed", username: handle, old: me, uid: r.uid });
@@ -713,19 +772,131 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         const b: any = await req.json().catch(() => null);
         const peer = typeof b?.peer === "string" ? b.peer.toLowerCase() : "";
         const callIdHex = typeof b?.callId === "string" ? b.callId : "";
-        if (!/^[0-9a-f]{32}$/.test(callIdHex) || !(b.side === 0 || b.side === 1)) return json({ error: "bad_call" }, 400);
-        if (!USERNAME_RE.test(peer) || !store.areContacts(me, peer)) return json({ error: "not_contact" }, 403);
         const inv = callInvites.get(callIdHex);
-        if (b.side === 0) {
-          if (inv && inv.caller !== me) return json({ error: "bad_call" }, 409);
-          callInvites.set(callIdHex, { caller: me, callee: peer, at: Date.now() });
-        } else if (!inv || inv.caller !== peer || inv.callee !== me) {
-          return json({ error: "bad_call" }, 409);
+        if (!/^[0-9a-f]{32}$/.test(callIdHex) || !Number.isInteger(b.side) || b.side < 0 || b.side >= (inv?.gid ? ROOM_SIDES : MAX_SIDES)) return json({ error: "bad_call" }, 400);
+        if (inv?.gid) {
+          // group voice chat: members of the group only, at the side they were given
+          if (!groups.member(inv.gid, me) || inv.sides.get(me) !== b.side) return json({ error: "bad_call" }, 409);
+        } else {
+          if (!USERNAME_RE.test(peer) || !store.areContacts(me, peer)) return json({ error: "not_contact" }, 403);
+          if (b.side === 0) {
+            if (inv && inv.sides.get(me) !== 0) return json({ error: "bad_call" }, 409);
+            if (!inv) callInvites.set(callIdHex, { sides: new Map([[me, 0], [peer, 1]]), at: Date.now(), touched: new Map() });
+          } else if (!inv || inv.sides.get(me) !== b.side || !inv.sides.has(peer)) {
+            // `peer` = whoever invited us (already in the call)
+            return json({ error: "bad_call" }, 409);
+          }
         }
-        for (const [k, v] of callInvites) if (v.at < Date.now() - TICKET_TTL_S * 1000) callInvites.delete(k);
+        callInvites.get(callIdHex)!.touched.set(me, Date.now());
+        for (const [k, v] of callInvites) if (v.at < Date.now() - TICKET_TTL_S * 1000 && !v.gid) callInvites.delete(k);
         const expiry = Math.floor(Date.now() / 1000) + TICKET_TTL_S;
         const ticket = makeTicket(relaySecret, Buffer.from(callIdHex, "hex"), b.side, expiry);
+        if (inv?.gid) queueMicrotask(async () => { await applySpace(callIdHex, inv); await pushVoice(inv.gid!); });
         return json({ host: opts.relayHost ?? url.hostname, port: relayPort, expiry, ticket: ticket.toString("base64") });
+      }
+
+      // 1.9.23: add a person to a call you are in (a contact of yours); returns the side they will use
+      if (url.pathname === "/v1/call/add" && req.method === "POST") {
+        { const x = restrictedTo("calls"); if (x) return x; }
+        const b: any = await req.json().catch(() => null);
+        const peer = typeof b?.peer === "string" ? b.peer.toLowerCase() : "";
+        const callIdHex = typeof b?.callId === "string" ? b.callId : "";
+        const inv = callInvites.get(callIdHex);
+        if (!inv || inv.gid || !inv.sides.has(me)) return json({ error: "bad_call" }, 409);
+        if (!USERNAME_RE.test(peer) || !store.areContacts(me, peer)) return json({ error: "not_contact" }, 403);
+        let side = inv.sides.get(peer);
+        if (side === undefined) {
+          side = freeSide(inv);
+          if (side < 0) return json({ error: "call_full", max: MAX_SIDES }, 409);
+          inv.sides.set(peer, side);
+        }
+        inv.at = Date.now();
+        return json({ side, max: MAX_SIDES });
+      }
+
+      // 1.9.23: group voice chat: start or join (the secret travels end-to-end in the group, never here)
+      const vm = /^\/v1\/groups\/([0-9a-f]{32})\/voice(?:\/(join|leave|hand|speak|role|mute|unmute|remove|end))?$/.exec(url.pathname);
+      if (vm) {
+        const gid = vm[1];
+        if (!groups.member(gid, me)) return json({ error: "not_found" }, 404);
+        if (req.method === "GET" && !vm[2]) return json({ ...(await voiceState(gid)), off: groups.voiceOff(gid) });
+        if (req.method !== "POST" || !vm[2]) return json({ error: "not_found" }, 404);
+        const b: any = await req.json().catch(() => ({}));
+        if (vm[2] === "join") {
+          { const x = restrictedTo("calls"); if (x) return x; }
+          if (groups.voiceOff(gid)) return json({ error: "voice_off" }, 403);
+          let st = await voiceState(gid);
+          let id = st.live ? st.callId! : (typeof b?.callId === "string" && /^[0-9a-f]{32}$/.test(b.callId) ? b.callId : "");
+          if (!id) return json({ error: "bad_call" }, 400);
+          if (!st.live) {
+            if (callInvites.has(id)) return json({ error: "bad_call" }, 409);
+            // 1.9.24: whoever starts it hosts it and speaks
+            callInvites.set(id, { sides: new Map(), at: Date.now(), gid, touched: new Map(),
+              sp: { host: me, speakers: new Set([me]), hands: new Set(), invited: new Set(), muted: new Set(), banned: new Set() } });
+            voiceRooms.set(gid, id);
+          }
+          const r = callInvites.get(id)!;
+          if (r.sp!.banned.has(me)) return json({ error: "removed" }, 403);
+          let side = r.sides.get(me);
+          if (side === undefined) {
+            const present = new Set(await roomPresent(id, r));
+            for (const u of [...r.sides.keys()]) if (!present.has(u)) dropFromSpace(gid, r, u);   // reuse sides of people who left
+            const used = new Set(r.sides.values());
+            side = -1;
+            for (let i = 0; i < ROOM_SIDES; i++) if (!used.has(i)) { side = i; break; }
+            if (side < 0) return json({ error: "call_full", max: ROOM_SIDES }, 409);
+            r.sides.set(me, side);
+          }
+          r.touched.set(me, Date.now());
+          await applySpace(id, r);
+          await pushVoice(gid);
+          return json({ callId: id, side, started: !st.live, sides: Object.fromEntries(r.sides), max: ROOM_SIDES, ...(await voiceState(gid)) });
+        }
+        const id = voiceRooms.get(gid), r = id ? callInvites.get(id) : undefined;
+        if (!id || !r?.sp) return vm[2] === "leave" ? json({ ok: true }) : json({ error: "not_live" }, 409);
+        const sp = r.sp;
+        const host = sp.host === me || !!groups.member(gid, me)?.admin;   // the group's admins co-host
+        const target = typeof b?.username === "string" ? b.username.toLowerCase() : "";
+        const inRoom = (u: string) => r.sides.has(u);
+        switch (vm[2]) {
+          case "leave": dropFromSpace(gid, r, me); break;
+          case "hand":   // raise / lower our hand (listeners)
+            if (!inRoom(me)) return json({ error: "bad_call" }, 409);
+            if (b?.up === false) sp.hands.delete(me); else if (!sp.speakers.has(me)) sp.hands.add(me);
+            break;
+          case "speak":  // take an invite to speak, or step back to listening
+            if (!inRoom(me)) return json({ error: "bad_call" }, 409);
+            if (b?.on === false) { if (sp.host !== me) { sp.speakers.delete(me); sp.muted.delete(me); } }
+            else {
+              if (!sp.invited.has(me) && !host) return json({ error: "not_invited" }, 403);
+              if (sp.speakers.size >= MAX_SIDES) return json({ error: "speakers_full", max: MAX_SIDES }, 409);
+              sp.speakers.add(me); sp.invited.delete(me); sp.hands.delete(me);
+            }
+            break;
+          case "unmute":   // a speaker turns their own mic back on after a host muted it
+            sp.muted.delete(me); break;
+          case "role": case "mute": case "remove": {
+            if (!host) return json({ error: "not_host" }, 403);
+            if (!inRoom(target) || target === sp.host && sp.host !== me) return json({ error: "bad_request" }, 400);
+            if (vm[2] === "mute") { if (sp.speakers.has(target)) sp.muted.add(target); break; }
+            if (vm[2] === "remove") { dropFromSpace(gid, r, target); sp.banned.add(target); pushTo(target, { t: "vchat", gid, removed: true, live: false }); break; }
+            if (b?.role === "speaker") {
+              // approving a raised hand makes them a speaker; otherwise it's an invite they accept
+              if (sp.speakers.size >= MAX_SIDES) return json({ error: "speakers_full", max: MAX_SIDES }, 409);
+              if (sp.hands.has(target)) { sp.hands.delete(target); sp.speakers.add(target); } else sp.invited.add(target);
+            } else if (b?.role === "listener") { sp.speakers.delete(target); sp.muted.delete(target); sp.invited.delete(target); }
+            else return json({ error: "bad_request" }, 400);
+            break;
+          }
+          case "end":
+            if (!host) return json({ error: "not_host" }, 403);
+            endSpace(gid);
+            for (const m of groups.members(gid)) pushTo(m.username, { t: "vchat", gid, live: false, ended: true, members: [] });
+            return json({ ok: true });
+        }
+        if (voiceRooms.get(gid) === id) await applySpace(id, r);
+        await pushVoice(gid);
+        return json({ ok: true });
       }
 
       const bm = /^\/v1\/keys\/([a-z0-9_]{3,24})$/.exec(url.pathname);
@@ -787,7 +958,11 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         const to = new Set([...groups.members(gid).map((m) => m.username), ...also]);
         for (const u of to) pushTo(u, { t: "group", gid, ...extra });
       };
-      if (url.pathname === "/v1/groups" && req.method === "GET") return json({ groups: groups.groupsOf(me) });
+      if (url.pathname === "/v1/groups" && req.method === "GET") return json({ groups: groups.groupsOf(me).map((g) => {
+        // 1.9.24: a live space shows on the chats list without opening the group
+        const id = voiceRooms.get(g.gid), r = id ? callInvites.get(id) : undefined;
+        return r ? { ...g, voiceLive: true, voiceCount: r.sides.size } : g;
+      }) });
       if (url.pathname === "/v1/groups" && req.method === "POST") {
         { const x = restrictedTo("create_groups"); if (x) return x; }
         const b: any = await req.json().catch(() => null);
@@ -806,7 +981,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         const b: any = req.method === "GET" ? null : await req.json().catch(() => null);
         switch (gm[2] ?? "") {
           case "":
-            if (req.method === "GET") return json({ gid, adminsOnly: groups.adminsOnly(gid), stateUpdated: groups.state(gid)?.state_updated ?? 0, members: groups.members(gid) });
+            if (req.method === "GET") return json({ gid, adminsOnly: groups.adminsOnly(gid), voiceOff: groups.voiceOff(gid), stateUpdated: groups.state(gid)?.state_updated ?? 0, members: groups.members(gid) });
             break;
           case "state":
             if (req.method === "GET") {
@@ -866,9 +1041,17 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           case "settings":
             if (req.method === "POST") {
               if (!self.admin) return json({ error: "not_admin" }, 403);
+              if (typeof b?.voiceOff === "boolean") {
+                // 1.9.23: an admin can turn the group voice chat off; a live one ends
+                groups.setVoiceOff(gid, b.voiceOff);
+                if (b.voiceOff) endSpace(gid);
+                pushGroup(gid, { event: "settings", what: "voice", by: me, adminsOnly: groups.adminsOnly(gid), voiceOff: b.voiceOff });
+                if (b.voiceOff) await pushVoice(gid);
+                return json({ ok: true });
+              }
               if (typeof b?.adminsOnly !== "boolean") return json({ error: "bad_request" }, 400);
               groups.setAdminsOnly(gid, b.adminsOnly);
-              pushGroup(gid, { event: "settings", by: me, adminsOnly: b.adminsOnly });
+              pushGroup(gid, { event: "settings", by: me, adminsOnly: b.adminsOnly, voiceOff: groups.voiceOff(gid) });
               return json({ ok: true });
             }
             break;

@@ -35,12 +35,13 @@ data class GroupInfo(
     val adminsOnly: Boolean = false,
     val stateUpdated: Long = 0,
     val left: Boolean = false,          // we left or were removed: the chat stays, read-only
+    val voiceOff: Boolean = false,      // 1.9.23: an admin turned the group voice chat off
 ) {
     fun isAdmin(u: String) = members.any { it.username == u && it.admin }
     fun isMember(u: String) = members.any { it.username == u }
 
     override fun equals(other: Any?) = other is GroupInfo && gid == other.gid && name == other.name && about == other.about &&
-        members == other.members && adminsOnly == other.adminsOnly && stateUpdated == other.stateUpdated && left == other.left &&
+        members == other.members && adminsOnly == other.adminsOnly && stateUpdated == other.stateUpdated && left == other.left && voiceOff == other.voiceOff &&
         (photo?.contentEquals(other.photo) ?: (other.photo == null))
     override fun hashCode() = gid.hashCode() * 31 + name.hashCode() + members.hashCode() + (photo?.contentHashCode() ?: 0)
 
@@ -49,7 +50,7 @@ data class GroupInfo(
         photo?.let { put("photo", SwiftJson.data(it)) }
         about?.let { put("about", it) }
         put("members", JsonArray(members.map { it.toJson() }))
-        put("adminsOnly", adminsOnly); put("stateUpdated", stateUpdated); put("left", left)
+        put("adminsOnly", adminsOnly); put("stateUpdated", stateUpdated); put("left", left); put("voiceOff", voiceOff)
     }
 
     companion object {
@@ -59,7 +60,7 @@ data class GroupInfo(
             val gid = o.str("gid") ?: return null
             return GroupInfo(gid, o.str("name") ?: L.s(R.string.s0911), SwiftJson.data(o["photo"]), o.str("about"),
                 (o["members"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(GroupMember::from) } ?: emptyList(),
-                o.bool("adminsOnly") ?: false, (o["stateUpdated"] as? JsonPrimitive)?.longOrNull ?: 0, o.bool("left") ?: false)
+                o.bool("adminsOnly") ?: false, (o["stateUpdated"] as? JsonPrimitive)?.longOrNull ?: 0, o.bool("left") ?: false, o.bool("voiceOff") ?: false)
         }
         fun mapFrom(e: JsonElement?): Map<String, GroupInfo> =
             (e as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonObject)?.let(::from)?.let { k to it } }?.toMap() ?: emptyMap()

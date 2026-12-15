@@ -106,9 +106,31 @@ class VectorsTest {
 
     @Test fun attachmentProfileGroup() {
         val at = v.o("attachment")
-        val blob = AttachmentSeal.seal(at.b("key"), at.b("plain"), at.b("nonce"))
-        assertArrayEquals(at.b("blob"), blob)
-        assertArrayEquals(at.b("plain"), AttachmentSeal.open(at.b("key"), blob, at.s("sha256")))
+        // older single-piece blobs still open
+        assertArrayEquals(at.b("plain"), AttachmentSeal.open(at.b("key"), at.b("blob"), at.s("sha256")))
+        // chunked format: byte-exact with the reference, opens in memory and streamed, and rejects a cut-off blob
+        val a2 = v.o("attachment2")
+        for (c in a2["cases"]!!.jsonArray) {
+            val co = c.jsonObject
+            val plain = java.util.Base64.getDecoder().decode(co["plain"]!!.jsonPrimitive.content)
+            val want = java.util.Base64.getDecoder().decode(co["blob"]!!.jsonPrimitive.content)
+            val sha = co["sha256"]!!.jsonPrimitive.content
+            val blob2 = AttachmentSeal.seal(a2.b("key"), plain, a2.b("base"), a2["chunk"]!!.jsonPrimitive.int)
+            assertArrayEquals(want, blob2)
+            assertArrayEquals(plain, AttachmentSeal.open(a2.b("key"), blob2, sha))
+            val src = java.io.File.createTempFile("a2", ".bin").apply { writeBytes(blob2) }
+            val dst = java.io.File.createTempFile("a2", ".out")
+            AttachmentSeal.openFile(a2.b("key"), src, sha, dst)
+            assertArrayEquals(plain, dst.readBytes())
+            if (blob2.size > 16 + 1040) {
+                val cut = blob2.copyOf(16 + 1040)
+                assertThrows(Exception::class.java) { AttachmentSeal.open(a2.b("key"), cut, Prim.sha256(cut).toHex()) }
+            }
+            src.delete(); dst.delete()
+        }
+        val big = Prim.random(200_000); val k = Prim.random(32)
+        val sb = AttachmentSeal.seal(k, big)
+        assertArrayEquals(big, AttachmentSeal.open(k, sb, Prim.sha256(sb).toHex()))
 
         val p = v.o("profile")
         assertArrayEquals(p.b("blob"), ProfileSeal.seal(p.b("key"), p.s("username"), p.b("plain"), p.b("nonce")))

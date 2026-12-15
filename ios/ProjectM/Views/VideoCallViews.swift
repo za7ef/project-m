@@ -121,6 +121,7 @@ struct CallStatusText: View {
 struct VideoCallControls: View {
     @Environment(AppModel.self) private var model
     let call: ActiveCall
+    @State private var showAdd = false
 
     var body: some View {
         if call.phase == .incoming {
@@ -137,6 +138,7 @@ struct VideoCallControls: View {
                     small("arrow.triangle.2.circlepath.camera", String(localized: "تبديل الكاميرا"), disabled: !call.cameraOn) { model.flipCamera() }
                     small(call.muted ? "mic.slash.fill" : "mic.fill", String(localized: "كتم"), on: call.muted) { model.setMuted(!call.muted, fromSystem: false) }
                     AudioRouteButton(call: call, large: false)
+                    small("person.badge.plus", String(localized: "إضافة شخص"), disabled: call.phase != .active) { showAdd = true }   // 2.10.25
                     Button { model.endFromUI() } label: {
                         Image(systemName: "phone.down.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 58, height: 58)
@@ -149,6 +151,7 @@ struct VideoCallControls: View {
                 .environment(\.layoutDirection, .leftToRight)
             }
             .disabled({ if case .ended = call.phase { return true } else { return false } }())
+            .sheet(isPresented: $showAdd) { AddPeopleSheet(call: call) }
         }
     }
 

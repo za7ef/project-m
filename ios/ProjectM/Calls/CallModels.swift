@@ -36,6 +36,39 @@ enum CallPhase: Equatable {
     case ended(String)    // reason shown briefly before the screen closes
 }
 
+/// 2.10.25 calls with more people: everyone else in the call, by relay side (0…7).
+struct CallParticipant: Equatable, Identifiable {
+    var id: Int { side }
+    let user: String
+    let side: Int
+    var joined: Bool
+    var camera = false
+}
+
+/// 2.10.25 what the server says about a group's voice chat.
+struct VoiceChatState: Equatable {
+    var live = false
+    var callId: String?
+    var members: [String] = []
+    var sides: [String: Int] = [:]
+    var count = 0                   // from the groups list, before we fetch the details
+    // a space: a host, speakers, raised hands, invites, people a host muted
+    var host = ""
+    var speakers: [String] = []
+    var hands: [String] = []
+    var invited: [String] = []
+    var muted: [String] = []
+    var listeners: [String] { members.filter { !speakers.contains($0) } }
+    var people: Int { max(members.count, count) }
+}
+
+struct SpaceReaction: Equatable, Identifiable {
+    let id = UUID()
+    let user: String
+    let emoji: String
+    let at: Date
+}
+
 @Observable
 @MainActor
 final class ActiveCall {
@@ -63,10 +96,28 @@ final class ActiveCall {
     var remoteCamera = false      // the other side's stream is their camera
     var previewSession: AnyObject?   // AVCaptureSession for the local preview (AnyObject keeps this file AVFoundation-free)
 
-    init(callId: Data, peer: String, outgoing: Bool, secret: Data) {
+    // 2.10.25 calls with more people and group voice chats
+    var side: Int
+    let gid: String?
+    var members: [Int: String] = [:]      // side → user of everyone else (calling or in)
+    var addedAt: [Int: Date] = [:]
+    var participants: [CallParticipant] = []
+    var grouped = false                   // ever more than two people: the grid stays
+    var title: String?                    // the group's name in a voice chat (only on this phone)
+    var minimized = false                 // a space shrunk to a bar while using the app
+    var speaking: Set<String> = []
+    var reactions: [SpaceReaction] = []
+    var multi: Bool { gid != nil || grouped || participants.count > 1 }
+
+    init(callId: Data, peer: String, outgoing: Bool, secret: Data, side: Int? = nil, gid: String? = nil) {
         self.callId = callId; self.peer = peer; self.outgoing = outgoing; self.secret = secret
-        phase = outgoing ? .calling : .incoming
+        self.side = side ?? (outgoing ? 0 : 1); self.gid = gid
+        phase = gid != nil ? .connecting : outgoing ? .calling : .incoming
+        if gid == nil { members[1 - min(self.side, 1)] = peer }
     }
+
+    func sideOf(_ u: String) -> Int? { members.first { $0.value == u }?.key }
+    var primarySide: Int { sideOf(peer) ?? -1 }
 
     var callIdHex: String { callId.map { String(format: "%02x", $0) }.joined() }
 }

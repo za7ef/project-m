@@ -5,14 +5,88 @@ package io.github.za7ef.projectm.crypto
 
 object AttachmentSeal {
     private val AAD = "ProjectM_Attachment_v1".toByteArray()
+    private val AAD2 = "ProjectM_Attachment_v2".toByteArray()
+    private val MAGIC = "PMA2".toByteArray()
+    const val CHUNK = 65536
+    private const val HEAD = 16
 
-    /** blob = nonce(12) | ct | tag(16) */
-    fun seal(key: ByteArray, plain: ByteArray, nonce: ByteArray = Prim.random(12)) = nonce + Prim.gcmSeal(key, nonce, plain, AAD)
+    /** Upper bound of the sealed size for a file of [plainSize] bytes (download size checks). */
+    fun sealedSize(plainSize: Long): Long = HEAD + plainSize + 16L * (plainSize / CHUNK + 1)
 
+    private fun chunkNonce(base: ByteArray, i: Long) = base + Prim.be32(i)
+    private fun chunkAad(head: ByteArray, i: Long, last: Boolean) = AAD2 + head + Prim.be32(i) + byteArrayOf(if (last) 1 else 0)
+
+    /**
+     * 1.9.22 chunked format: "PMA2" | chunk u32 | base nonce(8) | chunks, each AES-256-GCM(ct|tag) with
+     * nonce = base|u32 index and aad = label|header|u32 index|last flag. Opened piece by piece, so big files never sit in memory.
+     */
+    fun seal(key: ByteArray, plain: ByteArray, base: ByteArray = Prim.random(8), chunk: Int = CHUNK): ByteArray {
+        val head = MAGIC + Prim.be32(chunk.toLong()) + base
+        val n = if (plain.isEmpty()) 1 else (plain.size + chunk - 1) / chunk
+        val out = java.io.ByteArrayOutputStream(HEAD + plain.size + 16 * n)
+        out.write(head)
+        for (i in 0 until n) {
+            val from = i * chunk; val to = minOf(plain.size, from + chunk)
+            out.write(Prim.gcmSeal(key, chunkNonce(base, i.toLong()), plain.copyOfRange(from, to), chunkAad(head, i.toLong(), i == n - 1)))
+        }
+        return out.toByteArray()
+    }
+
+    /** In-memory open (small items: statuses). Old single-piece blobs still open. */
     fun open(key: ByteArray, blob: ByteArray, sha256Hex: String): ByteArray {
         if (Prim.sha256(blob).toHex() != sha256Hex.lowercase()) throw PM1Exception("digest")
+        if (blob.size >= HEAD && blob.copyOfRange(0, 4).contentEquals(MAGIC)) {
+            val out = java.io.ByteArrayOutputStream(blob.size)
+            decode(key, java.io.ByteArrayInputStream(blob), out)
+            return out.toByteArray()
+        }
         if (blob.size < 28) throw PM1Exception("bad message")
         return Prim.gcmOpen(key, blob.copyOfRange(0, 12), blob.copyOfRange(12, blob.size), AAD)
+    }
+
+    /** Streaming open: checks the digest of [src], then writes the plaintext to [dst] one piece at a time. */
+    fun openFile(key: ByteArray, src: java.io.File, sha256Hex: String, dst: java.io.File) {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        src.inputStream().buffered(CHUNK).use { i -> val b = ByteArray(CHUNK); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        if (md.digest().toHex() != sha256Hex.lowercase()) throw PM1Exception("digest")
+        val magic = ByteArray(4).also { m -> src.inputStream().use { if (it.read(m) != 4) throw PM1Exception("bad message") } }
+        if (!magic.contentEquals(MAGIC)) {
+            // a single-piece blob from an older version: small enough to open in memory
+            if (src.length() > 16L * 1024 * 1024) throw PM1Exception("bad message")
+            val b = src.readBytes()
+            if (b.size < 28) throw PM1Exception("bad message")
+            dst.writeBytes(Prim.gcmOpen(key, b.copyOfRange(0, 12), b.copyOfRange(12, b.size), AAD)); return
+        }
+        try { src.inputStream().buffered(CHUNK + 16).use { i -> dst.outputStream().buffered(CHUNK).use { o -> decode(key, i, o) } } }
+        catch (e: Exception) { dst.delete(); throw e }
+    }
+
+    private fun readFully(i: java.io.InputStream, b: ByteArray): Int {
+        var got = 0
+        while (got < b.size) { val n = i.read(b, got, b.size - got); if (n < 0) break; got += n }
+        return got
+    }
+
+    private fun decode(key: ByteArray, i: java.io.InputStream, o: java.io.OutputStream) {
+        val head = ByteArray(HEAD)
+        if (readFully(i, head) != HEAD || !head.copyOfRange(0, 4).contentEquals(MAGIC)) throw PM1Exception("bad message")
+        val cs = Prim.readBe32(head, 4)
+        if (cs < 1024 || cs > 1024 * 1024) throw PM1Exception("bad message")
+        val base = head.copyOfRange(8, 16)
+        val buf = ByteArray(cs.toInt() + 16)
+        var n = readFully(i, buf)
+        var idx = 0L
+        while (true) {
+            if (n < 16) throw PM1Exception("bad message")
+            // the last piece is the one followed by end of data
+            val next = ByteArray(buf.size)
+            val m = if (n == buf.size) readFully(i, next) else 0
+            val last = m == 0
+            o.write(Prim.gcmOpen(key, chunkNonce(base, idx), if (n == buf.size) buf else buf.copyOf(n), chunkAad(head, idx, last)))
+            if (last) return
+            if (n != buf.size) throw PM1Exception("bad message")
+            System.arraycopy(next, 0, buf, 0, m); n = m; idx++
+        }
     }
 }
 

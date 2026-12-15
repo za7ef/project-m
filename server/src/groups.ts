@@ -18,6 +18,7 @@ export class Groups {
       gid TEXT NOT NULL, username TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, joined INTEGER NOT NULL,
       PRIMARY KEY (gid, username))`);
     db.exec("CREATE INDEX IF NOT EXISTS group_members_user ON group_members(username)");
+    try { db.exec("ALTER TABLE groups ADD COLUMN voice_off INTEGER NOT NULL DEFAULT 0"); } catch {}
   }
 
   create(owner: string, members: string[]): string {
@@ -64,6 +65,8 @@ export class Groups {
   }
 
   adminsOnly(gid: string) { return (this.db.query("SELECT admins_only FROM groups WHERE gid = ?").get(gid) as { admins_only: number } | null)?.admins_only === 1; }
+  voiceOff(gid: string) { return (this.db.query("SELECT voice_off FROM groups WHERE gid = ?").get(gid) as { voice_off: number } | null)?.voice_off === 1; }
+  setVoiceOff(gid: string, on: boolean) { this.db.query("UPDATE groups SET voice_off = ? WHERE gid = ?").run(on ? 1 : 0, gid); }
   setAdminsOnly(gid: string, on: boolean) { this.db.query("UPDATE groups SET admins_only = ? WHERE gid = ?").run(on ? 1 : 0, gid); }
 
   putState(gid: string, blob: Uint8Array): boolean {
@@ -76,13 +79,13 @@ export class Groups {
   }
 
   groupsOf(u: string) {
-    const rows = this.db.query("SELECT g.gid, g.admins_only, g.state_updated FROM groups g JOIN group_members m ON m.gid = g.gid WHERE m.username = ?").all(u) as { gid: string; admins_only: number; state_updated: number | null }[];
+    const rows = this.db.query("SELECT g.gid, g.admins_only, g.voice_off, g.state_updated FROM groups g JOIN group_members m ON m.gid = g.gid WHERE m.username = ?").all(u) as { gid: string; admins_only: number; voice_off: number; state_updated: number | null }[];
     if (rows.length === 0) return [];
     // all members of all these groups in one query, same order as members()
     const all = this.db.query("SELECT gm.gid, gm.username, gm.admin FROM group_members gm WHERE gm.gid IN (SELECT gid FROM group_members WHERE username = ?) ORDER BY gm.gid, gm.joined, gm.username").all(u) as { gid: string; username: string; admin: number }[];
     const by = new Map<string, Member[]>();
     for (const r of all) { let l = by.get(r.gid); if (!l) by.set(r.gid, (l = [])); l.push({ username: r.username, admin: r.admin === 1 }); }
-    return rows.map((r) => ({ gid: r.gid, adminsOnly: r.admins_only === 1, stateUpdated: r.state_updated ?? 0, members: by.get(r.gid) ?? [] }));
+    return rows.map((r) => ({ gid: r.gid, adminsOnly: r.admins_only === 1, voiceOff: r.voice_off === 1, stateUpdated: r.state_updated ?? 0, members: by.get(r.gid) ?? [] }));
   }
 
   sharesGroup(a: string, b: string): boolean {

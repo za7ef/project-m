@@ -100,6 +100,26 @@ final class APIClient {
         return id
     }
 
+    /// 2.10.24: downloads the sealed blob to a temporary file the caller owns (never read into memory).
+    func downloadBlobFile(_ id: String, expected: Int = 0, progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
+        var req = URLRequest(url: base.appendingPathComponent("v1/blobs/\(id)"), timeoutInterval: 600)
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        let (file, resp) = try await session.download(for: req, delegate: progress.map { TaskProgress($0) })
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let cap = 110 * 1024 * 1024
+        let limit = expected > 0 && expected < cap ? AttachmentCrypto.sealedSize(expected) + 4096 : cap
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int
+        guard status < 400, let bytes, bytes <= limit else {
+            try? FileManager.default.removeItem(at: file)
+            if status >= 400 { throw APIError(code: status == 404 ? "blob_gone" : "http_\(status)", status: status) }
+            throw APIError(code: "too_large", status: 0)
+        }
+        // the system deletes its own temporary file when this call returns, so it is moved somewhere we own
+        let own = FileManager.default.temporaryDirectory.appendingPathComponent("dl-" + UUID().uuidString)
+        try FileManager.default.moveItem(at: file, to: own)
+        return own
+    }
+
     /// `expected`: plaintext size from the message (2.10.21); a larger blob is refused before it is read into memory.
     func downloadBlob(_ id: String, expected: Int = 0, progress: (@Sendable (Double) -> Void)? = nil) async throws -> Data {
         var req = URLRequest(url: base.appendingPathComponent("v1/blobs/\(id)"), timeoutInterval: 600)
@@ -110,7 +130,7 @@ final class APIClient {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status >= 400 { throw APIError(code: status == 404 ? "blob_gone" : "http_\(status)", status: status) }
         let cap = 110 * 1024 * 1024
-        let limit = expected > 0 && expected < cap ? expected + 4096 : cap
+        let limit = expected > 0 && expected < cap ? AttachmentCrypto.sealedSize(expected) + 4096 : cap
         guard let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int, bytes <= limit
         else { throw APIError(code: "too_large", status: 0) }
         return try Data(contentsOf: file, options: .mappedIfSafe)

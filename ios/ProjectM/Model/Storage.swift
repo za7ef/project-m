@@ -222,18 +222,26 @@ enum LocalStore {
         if let d = try? JSONEncoder().encode(s) { Keychain.save(d, account: "secrets") }
     }
 
+    /// 2.10.24: chats live in a database, one row per chat. The old single file is not carried over (clean switch).
     static func loadChats() -> [String: Conversation] {
-        guard let d = try? Data(contentsOf: chatsURL) else { return [:] }
-        return (try? JSONDecoder().decode([String: Conversation].self, from: d)) ?? [:]
+        if FileManager.default.fileExists(atPath: chatsURL.path) { try? FileManager.default.removeItem(at: chatsURL) }
+        let c = ChatDB.shared.loadAll()
+        savedChats = c
+        return c
     }
 
+    /// Writes only the chats that changed since the last save (and removes deleted ones), in one transaction.
+    private static var savedChats: [String: Conversation] = [:]
     static func saveChats(_ c: [String: Conversation]) {
-        guard let d = try? JSONEncoder().encode(c) else { return }
-        var url = chatsURL
-        try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        var rv = URLResourceValues()
-        rv.isExcludedFromBackup = true
-        try? url.setResourceValues(rv)
+        let changed = c.filter { savedChats[$0.key] != $0.value }
+        let removed = savedChats.keys.filter { c[$0] == nil }
+        guard !changed.isEmpty || !removed.isEmpty else { return }
+        let enc = JSONEncoder()
+        let rows = changed.compactMapValues { try? enc.encode($0) }
+        if ChatDB.shared.write(rows, removed: removed) {
+            for (k, v) in changed where rows[k] != nil { savedChats[k] = v }
+            for k in removed { savedChats[k] = nil }
+        }
     }
 
     static var callsURL: URL { chatsURL.deletingLastPathComponent().appendingPathComponent("calls.json") }
@@ -287,6 +295,7 @@ enum LocalStore {
         Keychain.delete(account: "secrets")
         ResendCache.wipe()
         try? FileManager.default.removeItem(at: chatsURL)
+        ChatDB.shared.wipe(); savedChats = [:]
         try? FileManager.default.removeItem(at: callsURL)
         MediaStore.wipe()
         wipeExtras()

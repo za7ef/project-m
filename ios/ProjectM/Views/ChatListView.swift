@@ -148,6 +148,8 @@ struct ChatRow: View {
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
                 }
+                // 2.10.26: a live space in this group
+                if let gid = ChatID.gid(conversation.peer) { SpaceLiveChip(gid: gid) }
                 HStack(alignment: .top, spacing: 8) {
                     if model.isTyping(conversation.peer) {
                         Text(model.typingNames(conversation.peer)).font(Theme.plex("Regular", 15)).foregroundStyle(Theme.accent).lineLimit(1)

@@ -272,6 +272,7 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
                 IOSHeader(L.s(R.string.s0384))
                 IOSCard(top = 0) {
                     IOSRow(L.s(R.string.s0254), toggle = g.adminsOnly, onToggle = { core.setAdminsOnly(gid, it) })
+                    IOSRow(L.s(R.string.vc_off_setting), toggle = !g.voiceOff, onToggle = { core.setVoiceOff(gid, !it) })   // 1.9.23
                     if (g.members.size < GroupInfo.MAX_MEMBERS) IOSRow(L.s(R.string.s0136), PMIcon.plus, color = PM.accent) { adding = true }
                 }
                 IOSFooter(L.s(R.string.s1072))

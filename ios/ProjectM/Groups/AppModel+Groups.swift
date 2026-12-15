@@ -22,7 +22,12 @@ extension AppModel {
                 (m["username"] as? String).map { GroupMember(username: $0, admin: m["admin"] as? Bool ?? false) }
             }
             g.adminsOnly = row["adminsOnly"] as? Bool ?? false
+            g.voiceOff = row["voiceOff"] as? Bool ?? false
             g.left = false
+            // 2.10.26: a live space shows on the chats list before any push arrives
+            if row["voiceLive"] as? Bool == true {
+                if voiceChats[gid]?.live != true { var v = VoiceChatState(); v.live = true; v.count = row["voiceCount"] as? Int ?? 0; voiceChats[gid] = v }
+            } else if voiceChats[gid]?.live == true, call?.gid != gid { voiceChats[gid] = nil }
             let updated = row["stateUpdated"] as? Int ?? 0
             let stale = updated > g.stateUpdated
             groups[gid] = g
@@ -116,6 +121,12 @@ extension AppModel {
         catch { lastError = (error as? APIError)?.errorDescription }
     }
 
+    /// 2.10.25 admin: the group's voice chat on/off (the server enforces it)
+    func setVoiceOff(_ gid: String, _ off: Bool) async {
+        do { _ = try await api?.request("POST", "v1/groups/\(gid)/settings", body: ["voiceOff": off]); groups[gid]?.voiceOff = off }
+        catch { lastError = (error as? APIError)?.errorDescription }
+    }
+
     func leaveGroup(_ gid: String) async {
         do {
             _ = try await api?.request("POST", "v1/groups/\(gid)/leave")
@@ -159,6 +170,11 @@ extension AppModel {
             }
         case "promoted": appendEvent(chat, String(localized: "\(String(describing: who(users.first ?? ""))) أصبح مشرفًا"))
         case "demoted": appendEvent(chat, String(localized: "\(String(describing: who(users.first ?? ""))) لم يعد مشرفًا"))
+        case "settings" where obj["what"] as? String == "voice":
+            let off = obj["voiceOff"] as? Bool ?? false
+            groups[gid]?.voiceOff = off
+            appendEvent(chat, off ? String(localized: "أوقف المشرف الغرف الصوتية") : String(localized: "فعّل المشرف الغرف الصوتية"))
+            if off { voiceChats[gid] = VoiceChatState() }
         case "settings":
             appendEvent(chat, (obj["adminsOnly"] as? Bool ?? false) ? String(localized: "الإرسال للمشرفين فقط") : String(localized: "يمكن لجميع الأعضاء الإرسال"))
         case "state":
@@ -244,7 +260,7 @@ extension AppModel {
         let wire = try GroupCrypto.seal(try JSONSerialization.data(withJSONObject: payload), gid: gidData, key: &mine)
         gs.mine = mine
         setGroupSecrets(gid, gs)
-        persist()
+        persistNow()
         let ref = cid.map { "m|\(ChatID.group(gid))|\($0)" } ?? UUID().uuidString
         try await sendFrame(["t": "gsend", "ref": ref, "gid": gid, "body": wire.base64EncodedString()])
     }

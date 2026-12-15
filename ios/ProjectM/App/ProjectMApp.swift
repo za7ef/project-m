@@ -28,6 +28,7 @@ struct ProjectMApp: App {
             .task { CrashCollector.shared.start(); await model.checkForUpdate() }
             .onChange(of: phase) { _, p in
                 guard model.isRegistered else { return }
+                if p != .active { model.persistNow() }   // 2.10.23: pending changes saved before leaving the screen
                 covered = p != .active && model.settings.hideInSwitcher
                 if p == .background, model.settings.appLock, model.call == nil { model.locked = true }
                 if p == .active { model.connect(); model.autoLocalBackupIfDue() }
@@ -137,7 +138,12 @@ struct RootView: View {
             .interactiveDismissDisabled()
             .onDisappear { Task { await model.checkAccountFlags() } }
         }
-        .fullScreenCover(isPresented: Binding(get: { model.call != nil }, set: { if !$0 { model.endFromUI() } })) {
+        // 2.10.26: a minimized space is a bar above the tab bar
+        .overlay(alignment: .bottom) {
+            if let c = model.call, c.gid != nil, c.minimized { SpaceMiniBar(call: c).transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .fullScreenCover(isPresented: Binding(get: { model.call.map { !($0.gid != nil && $0.minimized) } ?? false },
+                                              set: { if !$0 { if let c = model.call, c.gid != nil { c.minimized = true } else { model.endFromUI() } } })) {
             if let c = model.call { CallView(call: c) }
         }
     }

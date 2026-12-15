@@ -5,27 +5,29 @@ import Foundation
 import Network
 
 final class MediaRelay: @unchecked Sendable {
-    enum Kind: UInt8 { case hello = 0, opus = 1, video = 2, videoCtl = 3 }   // 2.6: screen share
+    // 2.10.25: videoCtlTo = target side (1) | video control, for calls with more than two people
+    enum Kind: UInt8 { case hello = 0, opus = 1, video = 2, videoCtl = 3, videoCtlTo = 4 }   // 2.6: screen share
+    static let maxSides = 8        // a call
+    static let roomSides = 64      // 2.10.26 a space: speakers + listeners
 
     private let conn: NWConnection
     private let header: Data
     private let side: UInt8
     private let sendKey: SymmetricKey
-    private let recvKey: SymmetricKey
+    private let recvKeys: [SymmetricKey?]   // 2.10.25: one per other side (0…7)
     private let queue = DispatchQueue(label: "pm.relay")
     private var seq: UInt64 = 0
-    private var lastSeq: UInt64 = 0
-    private var lastAudioSeq: UInt64 = 0
-    private var window: UInt64 = 0           // bit i = lastSeq - i already seen (64-packet replay window)
+    private struct Win { var lastSeq: UInt64 = 0; var lastAudioSeq: UInt64 = 0; var window: UInt64 = 0 }   // 64-packet replay window
+    private var wins = [Win](repeating: Win(), count: MediaRelay.roomSides)
     private var timer: DispatchSourceTimer?
-    /// Called on the relay queue for every authentic packet from the other side.
-    var onPacket: ((Kind, UInt64, Data) -> Void)?
+    /// Called on the relay queue for every authentic packet from another side: kind, side, seq, data.
+    var onPacket: ((Kind, Int, UInt64, Data) -> Void)?
 
     init(host: String, port: UInt16, callId: Data, side: UInt8, expiry: UInt32, ticket: Data, secret: Data) {
         header = CallCrypto.header(callId: callId, side: side, expiry: expiry, ticket: ticket)
         self.side = side
         sendKey = CallCrypto.key(secret: secret, callId: callId, side: side)
-        recvKey = CallCrypto.key(secret: secret, callId: callId, side: 1 - side)
+        recvKeys = (0..<MediaRelay.roomSides).map { s in s == Int(side) ? nil : CallCrypto.key(secret: secret, callId: callId, side: UInt8(s)) }
         let params = NWParameters.udp
         params.serviceClass = .interactiveVoice
         conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: params)
@@ -53,28 +55,36 @@ final class MediaRelay: @unchecked Sendable {
     private func receive() {
         conn.receiveMessage { [weak self] data, _, _, err in
             guard let self else { return }
-            if let data, data.count > CallCrypto.headerSize,
-               case let (s, seq, k, payload)? = try? CallCrypto.open(key: recvKey, packet: data), s == 1 - side,
-               let kind = Kind(rawValue: k), accept(seq) {
-                // 2.6: video fragments can arrive out of order, so a sliding window replaces "seq > last"
-                if kind == .opus { if seq <= lastAudioSeq { return receive() }; lastAudioSeq = seq }   // audio: late = dropped, as before
-                onPacket?(kind, seq, payload)
+            if let data, data.count > CallCrypto.headerSize {
+                let from = Int(data[data.startIndex + 17])
+                if from < MediaRelay.roomSides, let key = recvKeys[from],
+                   case let (s, seq, k, payload)? = try? CallCrypto.open(key: key, packet: data), Int(s) == from,
+                   let kind = Kind(rawValue: k), accept(from, seq) {
+                    // 2.6: video fragments can arrive out of order, so a sliding window replaces "seq > last"
+                    if kind == .opus { if seq <= wins[from].lastAudioSeq { return receive() }; wins[from].lastAudioSeq = seq }   // audio: late = dropped
+                    if kind == .videoCtlTo {
+                        if payload.count >= 2, payload[payload.startIndex] == side { onPacket?(.videoCtl, from, seq, Data(payload.dropFirst())) }
+                    } else {
+                        onPacket?(kind, from, seq, payload)
+                    }
+                }
             }
             if err == nil { receive() }
         }
     }
 
     /// Anti-replay with reordering: newer than anything seen, or within the last 64 and not seen before.
-    private func accept(_ seq: UInt64) -> Bool {
-        if seq > lastSeq {
-            let shift = seq - lastSeq
-            window = shift >= 64 ? 1 : (window << shift) | 1
-            lastSeq = seq
+    private func accept(_ from: Int, _ seq: UInt64) -> Bool {
+        var w = wins[from]; defer { wins[from] = w }
+        if seq > w.lastSeq {
+            let shift = seq - w.lastSeq
+            w.window = shift >= 64 ? 1 : (w.window << shift) | 1
+            w.lastSeq = seq
             return true
         }
-        let back = lastSeq - seq
-        guard back < 64, window & (UInt64(1) << back) == 0 else { return false }
-        window |= UInt64(1) << back
+        let back = w.lastSeq - seq
+        guard back < 64, w.window & (UInt64(1) << back) == 0 else { return false }
+        w.window |= UInt64(1) << back
         return true
     }
 

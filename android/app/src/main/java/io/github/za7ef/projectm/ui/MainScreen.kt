@@ -286,6 +286,8 @@ private fun ChatRow(core: Core, c: Conversation, @Suppress("UNUSED_PARAMETER") p
                         // 1.8 (iOS): bell.slash next to the name of a muted chat
                         if (core.isMuted(c.peer)) BellSlash(PM.secondary, Modifier.padding(start = 6.dp).size(13.dp))
                     }
+                    // 1.9.24: a live space in this group: a chip that joins it straight away
+                    io.github.za7ef.projectm.data.ChatID.gid(c.peer)?.let { gid -> SpaceLiveChip(core, gid) }
                     // 1.8 (iOS): «يكتب…» replaces the preview while someone is typing
                     if (typingLine.isNotEmpty()) Text(typingLine, color = PM.accent, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
                     else Text(last?.let { m -> (if (m.sender != null && !m.outgoing && m.system != true && m.deleted != true) core.displayName(m.sender) + ": " else "") + preview(m) }

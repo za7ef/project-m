@@ -28,7 +28,7 @@ enum class PMIcon { chats, contacts, calls, updates, settings, compose, chevronB
     cameraFill, pencil, eyeSlash, chevronDown, wifiOff, megaphone, phonePlus, arrowOut, arrowIn, eye, video, videoSlash, flipCamera,
     search, star, bell, palette, at, idCard, hand, key, info, drive, qr, faceId, sticker, block, personMinus, refresh, bubbles, keyFill, gif, game, clock,
     flashOn, flashOff, textFormat, scribble, cropRotate, undo, smile,
-    speaker, iphone, headphones, earbuds, car, bluetooth }
+    speaker, iphone, headphones, earbuds, car, bluetooth, personPlus, waveBubble, micSlash }
 
 private fun svg(d: String): Path = PathParser().parsePathString(d).toPath()
 
@@ -350,6 +350,15 @@ private fun DrawScope.drawGlyph(icon: PMIcon, color: Color) {
             drawPath(svg("M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M8.5 9v1.5M15.5 9v1.5M12 9v4h-1M9 16c1.7 1.3 4.3 1.3 6 0"), color, style = line) }
         PMIcon.sticker -> drawPath(svg("M12 3a9 9 0 1 0 0 18h.6L21 12.6V12a9 9 0 0 0-9-9zM21 12.6c-4.5-.4-8 3.1-8.4 8.4M8.6 10v.1M15.4 10v.1"), color, style = line)
         PMIcon.block -> { drawCircle(color, 8.8f, Offset(12f, 12f), style = line); drawLine(color, Offset(5.8f, 5.8f), Offset(18.2f, 18.2f), 2.1f, StrokeCap.Round) }
+        PMIcon.micSlash -> {
+            drawRoundRect(color, Offset(8.6f, 2.8f), Size(6.8f, 11.6f), androidx.compose.ui.geometry.CornerRadius(3.4f, 3.4f), style = line)
+            drawPath(svg("M5.5 10.8c0 4.4 2.9 6.6 6.5 6.6s6.5-2.2 6.5-6.6M12 17.4V21"), color, style = line)
+            drawLine(color, Offset(4f, 3.5f), Offset(20f, 20.5f), 2.1f, StrokeCap.Round) }
+        PMIcon.personPlus -> { drawCircle(color, 3.6f, Offset(10f, 8f), style = line); drawPath(svg("M3.5 20c.6-3.6 3.2-5.6 6.5-5.6s5.9 2 6.5 5.6"), color, style = line)
+            drawLine(color, Offset(16.5f, 9f), Offset(21.5f, 9f), 2.1f, StrokeCap.Round); drawLine(color, Offset(19f, 6.5f), Offset(19f, 11.5f), 2.1f, StrokeCap.Round) }
+        PMIcon.waveBubble -> { drawPath(Paths.bubble, color, style = line)
+            drawLine(color, Offset(8.5f, 10f), Offset(8.5f, 12f), 2.1f, StrokeCap.Round); drawLine(color, Offset(12f, 8f), Offset(12f, 14f), 2.1f, StrokeCap.Round)
+            drawLine(color, Offset(15.5f, 9.5f), Offset(15.5f, 12.5f), 2.1f, StrokeCap.Round) }
         PMIcon.personMinus -> { drawCircle(color, 3.6f, Offset(10f, 8f), style = line); drawPath(svg("M3.5 20c.6-3.6 3.2-5.6 6.5-5.6s5.9 2 6.5 5.6"), color, style = line)
             drawLine(color, Offset(16.5f, 9f), Offset(21.5f, 9f), 2.1f, StrokeCap.Round) }
         PMIcon.refresh -> { drawArc(color, 20f, 140f, false, Offset(4f, 4f), Size(16f, 16f), style = line); drawArc(color, 200f, 140f, false, Offset(4f, 4f), Size(16f, 16f), style = line)

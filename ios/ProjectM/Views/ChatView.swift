@@ -12,6 +12,7 @@ struct ChatView: View {
     let peer: String
     @State private var draft = ""
     @State private var showSafety = false
+    @State private var showSpaceStart = false      // 2.10.26
     @FocusState private var focused: Bool
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -522,6 +523,18 @@ struct ChatView: View {
                     .accessibilityLabel("اتصال صوتي")
             }
             .disabled(model.call != nil || !model.connected)
+        } else if let gid = ChatID.gid(peer), let g = model.groups[gid], !g.left, g.voiceOff != true {
+            // 2.10.26: start or join the group's space
+            let live = model.voiceChats[gid]?.live == true
+            Button {
+                if let c = model.call, c.gid == gid { c.minimized = false } else { showSpaceStart = true }
+            } label: { Image(systemName: live ? "waveform.circle.fill" : "waveform") }
+            .tint(live ? Color.green : nil)
+            .accessibilityLabel("غرفة صوتية")
+            .disabled((model.call != nil && model.call?.gid != gid) || !model.connected)
+            .confirmationDialog(live ? "غرفة صوتية مباشرة الآن" : "ابدأ غرفة صوتية في هذه المجموعة", isPresented: $showSpaceStart, titleVisibility: .visible) {
+                Button(live ? "انضمام" : "بدء غرفة صوتية") { model.joinVoiceChat(gid) }
+            } message: { Text("يدخل الأعضاء مستمعين، ويطلبون الكلام والمضيف يوافق. بدون رنين.") }
         }
     }
 

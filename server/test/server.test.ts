@@ -637,3 +637,83 @@ test("rate limiter keeps a bounded number of keys", () => {
   for (let i = 0; i < 5000; i++) r.allow("k" + i);
   expect(r.hits.size).toBeLessThanOrEqual(1000);
 });
+
+test("1.9.23 multi-party calls: add a person, 8 max; group voice chat join/leave and admin switch", async () => {
+  const tk = ["Mz", "Nz", "Oz", "Pz"].map((p) => p.repeat(22));
+  const nm = ["mara", "nour", "omar", "pete"];
+  for (let i = 0; i < 4; i++) expect((await reg(nm[i], tk[i])).status).toBe(200);
+  for (const n of ["nour", "omar"]) { await post(tk[0], "request", n); await post(tk[nm.indexOf(n)], "accept", "mara"); }
+  const H = (t: string) => ({ authorization: "Bearer " + t, "content-type": "application/json" });
+  const api = (t: string, method: string, path: string, body?: unknown) =>
+    fetch(base + path, { method, headers: H(t), body: body === undefined ? undefined : JSON.stringify(body) });
+  const callId = "cd".repeat(16);
+  expect((await api(tk[0], "POST", "/v1/call/ticket", { peer: "nour", callId, side: 0 })).status).toBe(200);
+  expect((await api(tk[1], "POST", "/v1/call/ticket", { peer: "mara", callId, side: 1 })).status).toBe(200);
+  expect((await api(tk[2], "POST", "/v1/call/ticket", { peer: "mara", callId, side: 2 })).status).toBe(409);   // not added yet
+  expect((await api(tk[3], "POST", "/v1/call/add", { peer: "omar", callId })).status).toBe(409);              // not in the call
+  const ad = await (await api(tk[0], "POST", "/v1/call/add", { peer: "omar", callId })).json();
+  expect(ad.side).toBe(2);
+  expect((await api(tk[2], "POST", "/v1/call/ticket", { peer: "mara", callId, side: 2 })).status).toBe(200);
+  // relay fans out to every other side
+  const r = await srv.relay;
+  const tick = async (t: string, peer: string, side: number) => (await api(t, "POST", "/v1/call/ticket", { peer, callId, side })).json();
+  const ts = [await tick(tk[0], "nour", 0), await tick(tk[1], "mara", 1), await tick(tk[2], "mara", 2)];
+  const pkt = (side: number, t: any, payload: string) => {
+    const h = Buffer.alloc(38); h[0] = 0x50; Buffer.from(callId, "hex").copy(h, 1); h[17] = side; h.writeUInt32BE(t.expiry, 18);
+    Buffer.from(t.ticket, "base64").copy(h, 22); return Buffer.concat([h, Buffer.from(payload)]);
+  };
+  const got: string[][] = [[], [], []];
+  const socks = await Promise.all([0, 1, 2].map((i) => Bun.udpSocket({ hostname: "127.0.0.1", socket: { data(_s, buf) { got[i].push(Buffer.from(buf).subarray(38).toString()); } } })));
+  for (let i = 0; i < 3; i++) socks[i].send(pkt(i, ts[i], ""), r.port, "127.0.0.1");
+  await Bun.sleep(50);
+  socks[1].send(pkt(1, ts[1], "x"), r.port, "127.0.0.1");
+  await Bun.sleep(100);
+  expect(got).toEqual([["x"], [], ["x"]]);
+  socks.forEach((s) => s.close());
+
+  // group voice chat
+  const g = await (await api(tk[0], "POST", "/v1/groups", { members: ["nour", "omar"] })).json();
+  const vid = "ef".repeat(16);
+  expect((await api(tk[3], "POST", `/v1/groups/${g.gid}/voice/join`, { callId: vid })).status).toBe(404);   // not a member
+  const j0 = await (await api(tk[1], "POST", `/v1/groups/${g.gid}/voice/join`, { callId: vid })).json();
+  expect(j0).toMatchObject({ callId: vid, side: 0, started: true });
+  const j1 = await (await api(tk[2], "POST", `/v1/groups/${g.gid}/voice/join`, { callId: "aa".repeat(16) })).json();
+  expect(j1).toMatchObject({ callId: vid, side: 1, started: false });   // joins the live one
+  expect((await api(tk[2], "POST", "/v1/call/ticket", { peer: "", callId: vid, side: 1 })).status).toBe(200);
+  expect((await api(tk[2], "POST", "/v1/call/ticket", { peer: "", callId: vid, side: 0 })).status).toBe(409);
+  const st = await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json();
+  expect(st.live).toBe(true); expect(st.members.sort()).toEqual(["nour", "omar"]);
+  expect((await api(tk[1], "POST", `/v1/groups/${g.gid}/settings`, { voiceOff: true })).status).toBe(403);  // not admin
+  expect((await api(tk[0], "POST", `/v1/groups/${g.gid}/settings`, { voiceOff: true })).status).toBe(200);
+  expect((await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json())).toMatchObject({ live: false, off: true });
+  expect((await api(tk[0], "POST", `/v1/groups/${g.gid}/voice/join`, { callId: vid })).status).toBe(403);
+  expect((await api(tk[0], "POST", `/v1/groups/${g.gid}/settings`, { voiceOff: false })).status).toBe(200);
+
+  // 1.9.24 spaces: host, speakers, listeners
+  const V = (t: string, act: string, body: unknown = {}) => api(t, "POST", `/v1/groups/${g.gid}/voice/${act}`, body);
+  const s0 = await (await V(tk[1], "join", { callId: "5a".repeat(16) })).json();
+  expect(s0).toMatchObject({ started: true, host: "nour", speakers: ["nour"] });
+  const s1 = await (await V(tk[2], "join")).json();
+  expect(s1.speakers).toEqual(["nour"]);                                   // joins listening
+  expect((await V(tk[2], "speak")).status).toBe(403);                      // not invited
+  expect((await V(tk[2], "role", { username: "nour", role: "listener" })).status).toBe(403);   // not a host
+  await V(tk[2], "hand");
+  let vs = await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json();
+  expect(vs.hands).toEqual(["omar"]);
+  await V(tk[1], "role", { username: "omar", role: "speaker" });             // approve the hand
+  vs = await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json();
+  expect(vs.speakers.sort()).toEqual(["nour", "omar"]); expect(vs.hands).toEqual([]);
+  await V(tk[0], "join");                                                   // admin co-host, listening
+  await V(tk[0], "mute", { username: "omar" });
+  vs = await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json();
+  expect(vs.muted).toEqual(["omar"]);
+  await V(tk[2], "unmute");
+  await V(tk[0], "remove", { username: "omar" });
+  expect((await V(tk[2], "join")).status).toBe(403);                        // removed from this space
+  expect((await (await api(tk[1], "GET", "/v1/groups")).json()).groups.find((x: any) => x.gid === g.gid).voiceLive).toBe(true);
+  expect((await V(tk[1], "leave")).status).toBe(200);                       // host leaves: the admin takes over
+  vs = await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json();
+  expect(vs.host).toBe("mara");
+  expect((await V(tk[0], "end")).status).toBe(200);
+  expect((await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json()).live).toBe(false);
+});

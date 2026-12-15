@@ -40,9 +40,13 @@ class Core(private val context: Context) {
 
     private val serial = Dispatchers.Default.limitedParallelism(1)
     // 1.9.19: serializes ratchet / sender-key state changes across suspension points
-    private val sessionLock = kotlinx.coroutines.sync.Mutex()
+    // 1.9.21: one lock per chat ("p:<user>") or group ("g:<gid>"), so unrelated chats don't wait on each other
+    private val cryptoLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private fun peerLock(peer: String) = cryptoLocks.getOrPut("p:$peer") { kotlinx.coroutines.sync.Mutex() }
+    private fun groupLock(gid: String) = cryptoLocks.getOrPut("g:$gid") { kotlinx.coroutines.sync.Mutex() }
     private val decryptFailures = mutableMapOf<String, Int>()
     @Volatile private var stateLoaded = false   // 1.9.20: declared before init (property order)
+    private val savedChats = java.util.concurrent.ConcurrentHashMap<String, Conversation>()   // 1.9.22
     val scope = CoroutineScope(SupervisorJob() + serial)
     val appContext: Context get() = context   // 1.9.14 on-device tools
     val tools by lazy { MessageTools(this) }
@@ -78,8 +82,88 @@ class Core(private val context: Context) {
             ticket = { peer, id, side -> (api ?: throw ApiException("unauthorized", 401)).request("POST", "v1/call/ticket",
                 buildJsonObject { put("peer", peer); put("callId", id); put("side", side) }) },
             isContact = { isContact(it) },
-            logChanged = { store.write("calls.json", CallRecord.listTo(calls.log.value)); scheduleBackup() })
+            logChanged = { store.write("calls.json", CallRecord.listTo(calls.log.value)); scheduleBackup() },
+            addSide = { id, peer -> (api ?: throw ApiException("unauthorized", 401)).request("POST", "v1/call/add",
+                buildJsonObject { put("peer", peer); put("callId", id) })["side"]?.jsonPrimitive?.intOrNull ?: throw ApiException("bad_response", 200) },
+            voice = voiceLink)
     }
+
+    // MARK: 1.9.23 group voice chat
+    /** gid → what the server says about its voice chat: live, callId, members, sides */
+    val voiceChats = MutableStateFlow<Map<String, JsonObject>>(emptyMap())
+    private val voiceKeys = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()   // callId → room secret (memory only)
+    private val voiceLink = object : Calls.VoiceChatLink {
+        override suspend fun join(gid: String, callId: String): JsonObject {
+            calls.myName = me.value
+            return (api ?: throw ApiException("unauthorized", 401)).request("POST", "v1/groups/$gid/voice/join", buildJsonObject { put("callId", callId) })
+        }
+        override suspend fun leave(gid: String) { api?.request("POST", "v1/groups/$gid/voice/leave", buildJsonObject {}) }
+        override suspend fun secret(gid: String, callId: String, started: Boolean, mine: ByteArray): ByteArray? {
+            if (started) {
+                voiceKeys[callId] = mine
+                groupSend(gid, buildJsonObject { put("kind", "vchat"); put("op", "key"); put("id", callId); put("secret", Prim.b64(mine)); put("start", true) }, null)
+                return mine
+            }
+            voiceKeys[callId]?.let { return it }
+            // someone in the chat answers inside the group's end-to-end session
+            groupSend(gid, buildJsonObject { put("kind", "vchat"); put("op", "ask"); put("id", callId) }, null)
+            repeat(40) { delay(200); voiceKeys[callId]?.let { return it } }
+            return null
+        }
+    }
+
+    private fun handleVoicePayload(p: JsonObject, peer: String, gid: String) {
+        val id = p["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.length == 32 } ?: return
+        if (groups.value[gid]?.isMember(peer) != true) return
+        when (p["op"]?.jsonPrimitive?.contentOrNull) {
+            "key" -> {
+                val k = p["secret"]?.jsonPrimitive?.contentOrNull?.let { runCatching { Prim.unb64(it) }.getOrNull() }?.takeIf { it.size == 32 } ?: return
+                voiceKeys.putIfAbsent(id, k)
+                if (p["start"]?.jsonPrimitive?.booleanOrNull == true) {
+                    val chat = ChatID.group(gid)
+                    appendEvent(chat, L.s(R.string.ac_started, displayName(peer)))
+                    // 1.9.24: members hear about a new space even with the app closed (the background connection), unless muted
+                    if (activePeer != chat && !isMuted(chat)) notifier?.invoke(chat, chatTitle(chat), L.s(R.string.sp_notify, displayName(peer), chatTitle(chat)))
+                }
+            }
+            "react" -> {
+                val e = p["e"]?.jsonPrimitive?.contentOrNull?.takeIf { it.length in 1..16 } ?: return
+                scope.launch(Dispatchers.Main) { calls.reaction(gid, id, peer, e) }
+            }
+            "ask" -> calls.voiceSecret(gid, id)?.let { k ->
+                scope.launch { runCatching { groupSend(gid, buildJsonObject { put("kind", "vchat"); put("op", "key"); put("id", id); put("secret", Prim.b64(k)) }, null) } }
+            }
+        }
+    }
+
+    private fun applyVoiceState(o: JsonObject) {
+        val gid = o["gid"]?.jsonPrimitive?.contentOrNull ?: return
+        voiceChats.value = voiceChats.value + (gid to o)
+        val mine = me.value ?: return
+        scope.launch(Dispatchers.Main) { calls.applySpace(gid, o, mine) }
+    }
+
+    // MARK: 1.9.24 spaces: host/speaker/listener actions (the server enforces who may do what)
+    fun spaceAction(gid: String, act: String, body: JsonObject = buildJsonObject {}) = scope.launch {
+        try { api?.request("POST", "v1/groups/$gid/voice/$act", body) }
+        catch (e: Exception) { lastError.value = (e as? ApiException)?.arabic ?: L.s(R.string.s0516) }
+    }
+    fun spaceReact(gid: String, callId: String, e: String) {
+        me.value?.let { calls.reaction(gid, callId, it, e) }
+        scope.launch { runCatching { groupSend(gid, buildJsonObject { put("kind", "vchat"); put("op", "react"); put("id", callId); put("e", e) }, null) } }
+    }
+
+    fun refreshVoice(gid: String) = scope.launch {
+        val o = runCatching { api?.request("GET", "v1/groups/$gid/voice", null) }.getOrNull() ?: return@launch
+        o["off"]?.jsonPrimitive?.booleanOrNull?.let { off -> if (groups.value[gid]?.voiceOff != off) setGroup(gid) { it.copy(voiceOff = off) } }
+        applyVoiceState(o)
+    }
+
+    fun setVoiceOff(gid: String, off: Boolean) = scope.launch {
+        if (groupPost("v1/groups/$gid/settings", buildJsonObject { put("voiceOff", off) })) { setGroup(gid) { it.copy(voiceOff = off) }; persist(false) }
+    }
+
+    fun notifyVoiceChat(gid: String) = send(L.s(R.string.vc_notify_text), ChatID.group(gid))
     /** chat currently on screen: no notification, read receipts sent at once */
     @Volatile var activePeer: String? = null
 
@@ -96,6 +180,14 @@ class Core(private val context: Context) {
     private var contactsLoaded = false
     private var backupJob: Job? = null
     private var pingJob: Job? = null
+    @Volatile var appVisible = true
+        private set
+
+    /** 1.9.21: the app came to the screen or left it (ping interval). On return, a quick check that the link is alive. */
+    fun setVisible(v: Boolean) {
+        appVisible = v
+        if (v) scope.launch { runCatching { ws?.send("{\"t\":\"ping\"}") } }
+    }
     private val lastResync = mutableMapOf<String, Long>()
     // 1.9.17 automatic session repair (Signal/WhatsApp-style retry)
     private val seenIds: ArrayDeque<String> by lazy {
@@ -108,6 +200,10 @@ class Core(private val context: Context) {
 
     init {
         DiagLog.init(context); CrashLog.init(context)
+        // 1.9.22: storage moved to a database; data from the old storage is not carried over, so its media goes too.
+        // Streamed-download leftovers from an interrupted run are removed.
+        if (store.legacyRemoved) runCatching { MediaFiles.wipe(context) }
+        runCatching { MediaFiles.dir(context).listFiles()?.filter { it.name.startsWith(".dl-") }?.forEach { it.delete() } }
         Api.deviceHash = runCatching { DeviceId.hash(context) }.getOrNull()
         val s = store.readObject("secrets.json")?.let(Secrets::from)
         if (s != null) {
@@ -126,7 +222,8 @@ class Core(private val context: Context) {
             // 1.9.20: the large files load on the worker thread, first in its queue, so the first screen draws right away;
             // nothing is saved until they are in memory
             scope.launch {
-                val loaded = migrateAttachments(Conversation.mapFrom(store.readObject("chats.json")))
+                val loaded = migrateAttachments(Conversation.mapFrom(store.readChats()))
+                savedChats.putAll(loaded)
                 chats.value = loaded + chats.value
                 statuses.value = StatusItem.listFrom(runCatching { store.read("statuses.json") }.getOrNull())
                 calls.log.value = CallRecord.listFrom(runCatching { store.read("calls.json") }.getOrNull())
@@ -163,13 +260,22 @@ class Core(private val context: Context) {
         persistBackup = false
         // 1.9.17: chats first, then the handled-ids list and the ratchet state (a crash in between replays a message,
         // deduped by cid, instead of losing it)
-        store.writeIfChanged("chats.json", Conversation.mapTo(chats.value))
+        saveChats()
         store.writeIfChanged("seen.json", JsonArray(seenIds.map(::JsonPrimitive)))
         store.writeIfChanged("secrets.json", s.toJson())
         store.writeIfChanged("groups.json", GroupInfo.mapTo(groups.value))
         store.writeIfChanged("lists.json", BroadcastList.mapTo(lists.value))
         store.writeIfChanged("statuses.json", StatusItem.listTo(statuses.value))
         if (b) scheduleBackup()
+    }
+
+    // 1.9.22: chats are one database row each; only chats whose object changed since the last save are written
+    private fun saveChats() {
+        val now = chats.value
+        val changed = now.filter { (k, v) -> savedChats[k] !== v }
+        val removed = savedChats.keys.filter { it !in now }
+        store.writeChats(changed.mapValues { it.value.toJson() }, removed)
+        savedChats.putAll(changed); removed.forEach { savedChats.remove(it) }
     }
 
     /** Saves pending changes right away (app going to the background). */
@@ -326,6 +432,7 @@ class Core(private val context: Context) {
                 s.signedPreKeys = b.signedPreKeys.toMutableMap(); s.oneTimePreKeys = b.oneTimePreKeys.toMutableMap()
                 s.profileKey = b.profileKey; s.peerProfileKeys = b.peerProfileKeys.toMutableMap()
                 s.groupKeys = GroupSecrets.mapFrom(b.extra["groupKeys"])
+                s.makeConcurrent()
                 restoredGroups = GroupInfo.mapFrom(b.extra["groups"])
                 restoredLists = BroadcastList.mapFrom(b.extra["lists"])
                 b.extra["calls"]?.let { e -> calls.log.value = CallRecord.listFrom(e); store.write("calls.json", CallRecord.listTo(calls.log.value)) }
@@ -382,10 +489,12 @@ class Core(private val context: Context) {
     }.getOrDefault(false)
 
     private fun resetLocal(keepMedia: Boolean = false) {
+        if (persistJob?.isActive == true && stateLoaded) persistNow()   // pending changes first (they go into the device copy)
         persistJob?.cancel(); persistJob = null; persistBackup = false; stateLoaded = true
         backupJob?.cancel()
         disconnect()
         store.wipe()
+        savedChats.clear()
         if (!keepMedia) { MediaFiles.wipe(context); runCatching { rescueFile().delete() } }
         secrets = null; api = null
         chats.value = emptyMap(); contacts.value = ContactsState(); profiles.value = emptyMap()
@@ -624,10 +733,12 @@ class Core(private val context: Context) {
         lastRxAt = System.currentTimeMillis()
         pingJob = scope.launch {
             while (isActive) {
-                delay(30_000)
+                // 1.9.21: 30 s while the app is on screen, 50 s in the background (server idle limit is 120 s)
+                val every = if (appVisible) 30_000L else 50_000L
+                delay(every)
                 // 1.6.2: a half-dead TCP connection (network switch, NAT timeout) never errors on read, so the app looked
-                // connected but received nothing. The server answers every ping with a pong: no frame for 75 s = dead.
-                if (ws === client && System.currentTimeMillis() - lastRxAt > 75_000) { withContext(Dispatchers.IO) { runCatching { client.close() } }; return@launch }
+                // connected but received nothing. The server answers every ping with a pong: no frame for 2.5 intervals = dead.
+                if (ws === client && System.currentTimeMillis() - lastRxAt > every * 5 / 2) { withContext(Dispatchers.IO) { runCatching { client.close() } }; return@launch }
                 runCatching { ws?.send("{\"t\":\"ping\"}") }
             }
         }
@@ -740,6 +851,7 @@ class Core(private val context: Context) {
             }
             "relay" -> handleRelay(o)          // 1.8: typing
             "presence" -> handlePresence(o)    // 1.8: last seen / online
+            "vchat" -> applyVoiceState(o)      // 1.9.23: group voice chat
             else -> {}
         }
     }
@@ -767,7 +879,7 @@ class Core(private val context: Context) {
         }
         try {
             // 1.9.19: ratchet state changes run one at a time; a new identity is recorded after a successful decrypt
-            val plain = sessionLock.withLock {
+            val plain = peerLock(sender).withLock {
                 var wire = body
                 var session = s.sessions[sender]
                 var newIdentity: ByteArray? = null
@@ -813,7 +925,7 @@ class Core(private val context: Context) {
                 // 1.9.19: one bad message no longer throws away a working session; a second failure in a row does
                 val n = (decryptFailures[sender] ?: 0) + 1
                 decryptFailures[sender] = n
-                if (n >= 2 || s.sessions[sender] == null) { sessionLock.withLock { s.sessions.remove(sender) }; decryptFailures.remove(sender); requestRetry(sender, fresh = true) }
+                if (n >= 2 || s.sessions[sender] == null) { peerLock(sender).withLock { s.sessions.remove(sender) }; decryptFailures.remove(sender); requestRetry(sender, fresh = true) }
                 else requestRetry(sender, fresh = false)
             }
         }
@@ -901,6 +1013,7 @@ class Core(private val context: Context) {
             "call" -> if (gid == null) { val pp = p; scope.launch(Dispatchers.Main) { calls.handleSignal(pp, peer) } }
             "status", "statusSeen", "statusDelete" -> if (gid == null) runCatching { handleStatusPayload(kind, p, peer, date) }
             "game" -> handleGamePayload(p, peer, chat, gid, date)
+            "vchat" -> if (gid != null) handleVoicePayload(p, peer, gid)
             "retry" -> if (gid == null) handleRetryAsk(p, peer)   // 1.9.17 automatic session repair
             "chatctl" -> if (gid == null) handleChatControl(p, peer, date)   // 1.8: disappearing / restricted (iOS 2.8)
             else -> {}   // sync: not used on Android
@@ -944,7 +1057,7 @@ class Core(private val context: Context) {
         val s0 = secrets ?: return
         // 1.9.19: the network fetch happens before the lock; the session is re-checked inside it
         val fetched = if (s0.sessions[peer] == null) a.bundle(peer) else null
-        val e = sessionLock.withLock {
+        val e = peerLock(peer).withLock {
         var s = secrets ?: return
         val sess: PM1Session = s.sessions[peer] ?: run {
             val b = fetched ?: a.bundle(peer)
@@ -1055,7 +1168,7 @@ class Core(private val context: Context) {
         val t = lastResync[peer]
         if (t != null && System.currentTimeMillis() - t < 60_000) return
         lastResync[peer] = System.currentTimeMillis()
-        sessionLock.withLock { secrets?.sessions?.remove(peer) }
+        peerLock(peer).withLock { secrets?.sessions?.remove(peer) }
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
     }
 
@@ -1332,14 +1445,20 @@ class Core(private val context: Context) {
         setProgress(cid, 0.0)
         try {
             // 1.7.2: real download progress; stop cancels
-            val job = scope.async(Dispatchers.IO) { ap.downloadBlob(id, a.size.toLong()) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.95 * f) } }
+            // 1.9.22: sealed file streamed to disk, then opened piece by piece into the media file (low memory)
+            val sealed = MediaFiles.temp(context); val opened = MediaFiles.temp(context)
+            val job = scope.async(Dispatchers.IO) { ap.downloadBlobTo(id, a.size.toLong(), sealed) { f -> if (transfer.value.containsKey(cid)) setProgress(cid, 0.95 * f) } }
             transferJobs[cid] = job
-            // 1.9.5: a small download that hangs gives up after 60 s → retry state
-            val blob = if (a.kind == AttachmentKind.sticker || a.size < 2_000_000)
-                kotlinx.coroutines.withTimeoutOrNull(60_000) { job.await() } ?: run { job.cancel(); throw java.io.IOException("timeout") }
-            else job.await()
-            val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
-            val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, cid, Attachment.ext(a.mime, a.name)) }
+            val name = try {
+                // 1.9.5: a small download that hangs gives up after 60 s → retry state
+                if (a.kind == AttachmentKind.sticker || a.size < 2_000_000)
+                    kotlinx.coroutines.withTimeoutOrNull(60_000) { job.await() } ?: run { job.cancel(); throw java.io.IOException("timeout") }
+                else job.await()
+                withContext(Dispatchers.IO) {
+                    AttachmentSeal.openFile(key, sealed, sha, opened)
+                    MediaFiles.saveFile(context, opened, cid, Attachment.ext(a.mime, a.name))
+                }
+            } finally { sealed.delete(); opened.delete() }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(localFile = name, failed = null)) } ?: m }
             persistNow()
             autoSaveIfNeeded(cid, chat)   // iOS 2.8 «حفظ في الصور»
@@ -1363,9 +1482,14 @@ class Core(private val context: Context) {
         if (a.liveLocal != null) return
         val id = a.liveId ?: return; val key = a.liveKey ?: return; val sha = a.liveSha ?: return
         runCatching {
-            val blob = withContext(Dispatchers.IO) { ap.downloadBlob(id, a.liveSize.toLong()) }
-            val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
-            val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, "$cid-live", "mov") }
+            val sealed = MediaFiles.temp(context); val opened = MediaFiles.temp(context)
+            val name = try {
+                withContext(Dispatchers.IO) {
+                    ap.downloadBlobTo(id, a.liveSize.toLong(), sealed)
+                    AttachmentSeal.openFile(key, sealed, sha, opened)
+                    MediaFiles.saveFile(context, opened, "$cid-live", "mov")
+                }
+            } finally { sealed.delete(); opened.delete() }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(liveLocal = name)) } ?: m }
             persistNow()
             runCatching { ap.request("POST", "v1/blobs/$id/done") }
@@ -1395,7 +1519,7 @@ class Core(private val context: Context) {
 
     /** 1.7: «إعادة ضبط التشفير»: drops the pinned key and the session, then starts a fresh one from the server's bundle. */
     fun resetEncryption(peer: String) = scope.launch {
-        sessionLock.withLock { secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer) }
+        peerLock(peer).withLock { secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer) }
         updateChat(peer) { it.copy(keyChanged = false) }
         persist()
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
@@ -1415,7 +1539,7 @@ class Core(private val context: Context) {
     val signedInElsewhere = MutableStateFlow(false)
 
     fun acceptNewKey(peer: String) = scope.launch {
-        sessionLock.withLock { secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer) }
+        peerLock(peer).withLock { secrets?.trusted?.remove(peer); secrets?.sessions?.remove(peer) }
         updateChat(peer) { it.copy(keyChanged = false) }
         persist()
     }
@@ -1467,7 +1591,13 @@ class Core(private val context: Context) {
             val members = (row["members"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(GroupMember::from) } ?: emptyList()
             val updated = (row["stateUpdated"] as? JsonPrimitive)?.longOrNull ?: 0
             val stale = updated > (groups.value[gid]?.stateUpdated ?: 0)
-            setGroup(gid) { it.copy(members = members, adminsOnly = row["adminsOnly"]?.jsonPrimitive?.booleanOrNull ?: false, left = false) }
+            setGroup(gid) { it.copy(members = members, adminsOnly = row["adminsOnly"]?.jsonPrimitive?.booleanOrNull ?: false,
+                voiceOff = row["voiceOff"]?.jsonPrimitive?.booleanOrNull ?: false, left = false) }
+            // 1.9.24: a live space shows on the chats list right away
+            if (row["voiceLive"]?.jsonPrimitive?.booleanOrNull == true) {
+                if (voiceChats.value[gid]?.get("live")?.jsonPrimitive?.booleanOrNull != true)
+                    voiceChats.value = voiceChats.value + (gid to buildJsonObject { put("gid", gid); put("live", true); put("count", row["voiceCount"] ?: JsonPrimitive(0)) })
+            } else if (voiceChats.value.containsKey(gid)) voiceChats.value = voiceChats.value - gid
             val chat = ChatID.group(gid)
             if (chats.value[chat] == null) updateChat(chat) { it }
             if (stale && fetchGroupState(gid)) setGroup(gid) { it.copy(stateUpdated = updated) }
@@ -1596,7 +1726,9 @@ class Core(private val context: Context) {
             }
             "promoted" -> appendEvent(chat, L.s(R.string.s0040, who(users.firstOrNull() ?: "")))
             "demoted" -> appendEvent(chat, L.s(R.string.s0056, who(users.firstOrNull() ?: "")))
-            "settings" -> appendEvent(chat, if (o["adminsOnly"]?.jsonPrimitive?.booleanOrNull == true) L.s(R.string.s0254) else L.s(R.string.s1078))
+            "settings" -> if (o["what"]?.jsonPrimitive?.contentOrNull == "voice")
+                appendEvent(chat, if (o["voiceOff"]?.jsonPrimitive?.booleanOrNull == true) L.s(R.string.vc_off_off) else L.s(R.string.vc_off_on))
+            else appendEvent(chat, if (o["adminsOnly"]?.jsonPrimitive?.booleanOrNull == true) L.s(R.string.s0254) else L.s(R.string.s1078))
             "state" -> fetchGroupState(gid)
         }
         persist()
@@ -1609,7 +1741,7 @@ class Core(private val context: Context) {
     private suspend fun rotateAfterRemoval(gid: String, removed: List<String>) {
         val gs = secrets?.groupKeys?.get(gid) ?: return
         val g = groups.value[gid] ?: return
-        sessionLock.withLock { removed.forEach { gs.peers.remove(it) }; gs.mine = SenderKey.generate(); gs.sentTo.clear() }
+        groupLock(gid).withLock { removed.forEach { gs.peers.remove(it) }; gs.mine = SenderKey.generate(); gs.sentTo.clear() }
         val firstAdmin = g.members.firstOrNull { it.admin }?.username
         if (firstAdmin == me.value) gs.groupKey = Prim.random(32)
         persist(false)
@@ -1625,7 +1757,7 @@ class Core(private val context: Context) {
     private suspend fun distributeKeys(gid: String, users: List<String>) {
         val gs = secrets?.groupKeys?.get(gid) ?: return
         // 1.9.19: a consistent snapshot of our sender key (chain and iteration taken together)
-        val p = sessionLock.withLock {
+        val p = groupLock(gid).withLock {
             if (gs.mine == null) { gs.mine = SenderKey.generate(); gs.sentTo.clear() }
             val mine = gs.mine ?: return
             buildJsonObject {
@@ -1677,7 +1809,7 @@ class Core(private val context: Context) {
         val missing = g.members.map { it.username }.filter { it != me.value && it !in gs.sentTo }
         if (missing.isNotEmpty()) distributeKeys(gid, missing)
         val gidBytes = GroupCrypto.hexBytes(gid) ?: throw PM1Exception("bad key")
-        val wire = sessionLock.withLock {
+        val wire = groupLock(gid).withLock {
             val mine = gs.mine ?: throw PM1Exception("bad key")
             withContext(Dispatchers.Default) { GroupCrypto.seal(payload.toString().toByteArray(), gidBytes, mine) }
         }
@@ -1699,7 +1831,7 @@ class Core(private val context: Context) {
             return
         }
         try {
-            val plain = sessionLock.withLock { withContext(Dispatchers.Default) { GroupCrypto.open(wire, key) } }
+            val plain = groupLock(gid).withLock { withContext(Dispatchers.Default) { GroupCrypto.open(wire, key) } }
             apply(plain, sender, date, gid)
         } catch (e: Exception) {
             appendEvent(ChatID.group(gid), L.s(R.string.s1094, displayName(sender)))

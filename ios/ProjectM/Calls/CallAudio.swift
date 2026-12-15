@@ -19,10 +19,28 @@ final class CallAudio: @unchecked Sendable {
     private var fifo: [Float] = []
     private var queued = 0
     private let lock = NSLock()
-    var muted = false { didSet { engine.inputNode.isVoiceProcessingInputMuted = muted } }
+    var muted = false { didSet { if !listenOnly { engine.inputNode.isVoiceProcessingInputMuted = muted } } }
+    /// 2.10.26 spaces: a listener only plays (the microphone is never opened)
+    var listenOnly = false
+    /// side → (peak 0…1, when) of what we last played, for the speaking rings
+    private var peaks: [Int: (Float, Date)] = [:]
+    private let peakLock = NSLock()
+    func speaking() -> Set<Int> {
+        peakLock.lock(); defer { peakLock.unlock() }
+        let now = Date()
+        return Set(peaks.filter { $0.value.0 > 0.06 && now.timeIntervalSince($0.value.1) < 0.45 }.keys)
+    }
+    private func notePeak(_ b: AVAudioPCMBuffer, _ side: Int) {
+        guard let ch = b.floatChannelData?[0] else { return }
+        var p: Float = 0
+        var i = 0
+        while i < Int(b.frameLength) { p = max(p, abs(ch[i])); i += 4 }
+        peakLock.lock(); peaks[side] = (min(p * 2, 1), Date()); peakLock.unlock()
+    }
     var onEncoded: ((Data) -> Void)?
     /// Called (on the audio thread) with the input level 0...1, for the speaking indicator.
     var onLevel: ((Float) -> Void)?
+    private(set) var inputLevel: Float = 0
 
     init() {
         var d = AudioStreamBasicDescription(mSampleRate: Self.rate, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0,
@@ -48,6 +66,17 @@ final class CallAudio: @unchecked Sendable {
         }
         enc.bitRate = 32_000
         encoder = enc; decoder = dec
+        if listenOnly {
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: pcm)
+            engine.prepare()
+            try engine.start()
+            player.play()
+            configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+                self?.restart()
+            }
+            return
+        }
 
         let input = engine.inputNode
         try input.setVoiceProcessingEnabled(true)
@@ -70,19 +99,21 @@ final class CallAudio: @unchecked Sendable {
     private var configObserver: NSObjectProtocol?
 
     private func restart() {
-        lock.lock(); queued = 0; lock.unlock()   // buffers scheduled before the stop never complete
+        lock.lock(); queued = 0; for v in voices.values { v.queued = 0 }; lock.unlock()   // buffers scheduled before the stop never complete
         guard !engine.isRunning else { return }
         engine.prepare()
         try? engine.start()
         player.play()
+        lock.lock(); for v in voices.values { v.node.play() }; lock.unlock()
     }
 
     func stop() {
         if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
-        engine.inputNode.removeTap(onBus: 0)
+        if !listenOnly { engine.inputNode.removeTap(onBus: 0) }
         player.stop()
+        lock.lock(); for v in voices.values { v.node.stop() }; voices.removeAll(); lock.unlock()
         engine.stop()
-        try? engine.inputNode.setVoiceProcessingEnabled(false)
+        if !listenOnly { try? engine.inputNode.setVoiceProcessingEnabled(false) }
     }
 
     // MARK: capture -> Opus
@@ -100,7 +131,7 @@ final class CallAudio: @unchecked Sendable {
         let samples = UnsafeBufferPointer(start: ch, count: Int(out.frameLength))
         var peak: Float = 0
         for v in samples { peak = max(peak, abs(v)) }
-        onLevel?(min(peak * 2, 1))
+        inputLevel = min(peak * 2, 1); onLevel?(inputLevel)
         fifo.append(contentsOf: samples)
         while fifo.count >= Int(Self.frame) {
             let chunk = Array(fifo.prefix(Int(Self.frame)))
@@ -126,7 +157,57 @@ final class CallAudio: @unchecked Sendable {
 
     // MARK: Opus -> speaker
 
-    func play(_ packet: Data) {
+    // 2.10.25 calls with more people: every other speaker has their own decoder and player node (the mixer mixes)
+    private final class Voice { let node = AVAudioPlayerNode(); let dec: AVAudioConverter; var queued = 0; init(_ d: AVAudioConverter) { dec = d } }
+    private var voices: [Int: Voice] = [:]
+    private var mainSide = -1
+
+    func play(_ packet: Data, side: Int = -1) {
+        guard !packet.isEmpty else { return }
+        lock.lock()
+        if mainSide == -1 { mainSide = side }
+        if side == mainSide { lock.unlock(); playMain(packet, side); return }
+        var v = voices[side]
+        if v == nil, voices.count < 7, let d = AVAudioConverter(from: opus, to: pcm) {
+            let nv = Voice(d)
+            engine.attach(nv.node)
+            engine.connect(nv.node, to: engine.mainMixerNode, format: pcm)
+            nv.node.play()
+            voices[side] = nv; v = nv
+        }
+        guard let v, v.queued < Self.maxQueuedFrames, let out = decode(packet, v.dec) else { lock.unlock(); return }
+        notePeak(out, side)
+        v.queued += 1
+        lock.unlock()
+        v.node.scheduleBuffer(out) { [weak self] in
+            guard let self else { return }
+            lock.lock(); v.queued -= 1; lock.unlock()
+        }
+    }
+
+    /// A speaker left the call.
+    func dropSide(_ side: Int) {
+        lock.lock(); let v = voices.removeValue(forKey: side); lock.unlock()
+        if let v { v.node.stop(); engine.detach(v.node) }
+    }
+
+    private func decode(_ packet: Data, _ dec: AVAudioConverter) -> AVAudioPCMBuffer? {
+        let comp = AVAudioCompressedBuffer(format: opus, packetCapacity: 1, maximumPacketSize: packet.count)
+        packet.withUnsafeBytes { comp.data.copyMemory(from: $0.baseAddress!, byteCount: packet.count) }
+        comp.byteLength = UInt32(packet.count)
+        comp.packetCount = 1
+        comp.packetDescriptions?[0] = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(packet.count))
+        guard let out = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: Self.frame * 2) else { return nil }
+        var given = false
+        let st = dec.convert(to: out, error: nil) { _, status in
+            if given { status.pointee = .noDataNow; return nil }
+            given = true; status.pointee = .haveData; return comp
+        }
+        guard st != .error, out.frameLength > 0 else { return nil }
+        return out
+    }
+
+    private func playMain(_ packet: Data, _ side: Int) {
         guard let dec = decoder, !packet.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
         if queued >= Self.maxQueuedFrames { return }      // too far behind: drop to keep latency low
@@ -142,6 +223,7 @@ final class CallAudio: @unchecked Sendable {
             given = true; status.pointee = .haveData; return comp
         }
         guard st != .error, out.frameLength > 0 else { return }
+        notePeak(out, side)
         queued += 1
         player.scheduleBuffer(out) { [weak self] in
             guard let self else { return }

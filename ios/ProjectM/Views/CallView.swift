@@ -5,12 +5,17 @@ import SwiftUI
 struct CallView: View {
     @Environment(AppModel.self) private var model
     let call: ActiveCall
+    @State private var showAdd = false
 
     /// 2.8: video layout whenever a camera is involved (a video call, or a voice call where either side turned one on).
     var isVideo: Bool { call.video || call.cameraOn || (call.remoteCamera && call.remoteSharing) }
 
     var body: some View {
-        if isVideo {
+        if call.gid != nil {
+            SpaceView(call: call)           // 2.10.26 a group's space
+        } else if call.multi {
+            GroupCallStage(call: call)      // 2.10.25 three or more people
+        } else if isVideo {
             VideoCallStage(call: call)
                 .environment(\.colorScheme, .dark)
                 .transition(.opacity)
@@ -61,9 +66,12 @@ struct CallView: View {
         .animation(.smooth, value: call.remoteSharing)
         .onChange(of: call.remoteSharing) { _, on in if on { model.screenViewerHidden = false } }
         .environment(\.colorScheme, .dark)
+        .sheet(isPresented: $showAdd) { AddPeopleSheet(call: call) }
     }
 
-    @ViewBuilder var status: some View {
+    @ViewBuilder var status: some View { Self.statusLine(call) }
+
+    @ViewBuilder static func statusLine(_ call: ActiveCall) -> some View {
         switch call.phase {
         case .calling: Text(call.peerRinging ? String(localized: "يرن…") : String(localized: "جارٍ الاتصال…"))
         case .incoming: Text(call.video ? String(localized: "مكالمة فيديو واردة") : String(localized: "مكالمة صوتية واردة"))
@@ -101,6 +109,15 @@ struct CallView: View {
                         RoundButton(icon: "video.fill", title: String(localized: "فيديو"), disabled: call.phase != .active) { model.startCamera() }
                         ScreenShareButton(call: call)
                     }
+                }
+                // 2.10.25: add someone to the call
+                if !call.isIncoming {
+                    Button { showAdd = true } label: {
+                        Label("إضافة شخص", systemImage: "person.badge.plus").font(Theme.plex("Medium", 15))
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                    }
+                    .glassEffect(.regular.interactive(), in: .capsule).foregroundStyle(.white)
+                    .disabled(call.phase != .active)
                 }
                 RoundButton(icon: "phone.down.fill", title: String(localized: "إنهاء"), tint: .red) { model.endFromUI() }
             }

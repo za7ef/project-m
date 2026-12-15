@@ -163,6 +163,19 @@ object MediaFiles {
     }
     fun existing(ctx: Context, name: String?): File? = name?.let { runCatching { file(ctx, it) }.getOrNull() }?.takeIf { it.exists() && it.length() > 0 }
 
+    /** 1.9.22: a temporary file in media/ for streamed downloads (same folder, so the final rename is cheap). */
+    fun temp(ctx: Context): File = File(dir(ctx), ".dl-" + java.util.UUID.randomUUID().toString())
+
+    /** Moves a finished temporary file into place under a safe name. */
+    fun saveFile(ctx: Context, src: File, id: String, ext: String): String {
+        val safeId = if (SAFE_ID.matches(id)) id else java.util.UUID.randomUUID().toString().uppercase()
+        val safeExt = when { ext.isEmpty() -> ""; SAFE_EXT.matches(ext) -> ext.lowercase(); else -> "bin" }
+        val name = safeId + if (safeExt.isEmpty()) "" else ".$safeExt"
+        val f = file(ctx, name)
+        if (!src.renameTo(f)) { src.copyTo(f, overwrite = true); src.delete() }
+        return name
+    }
+
     fun save(ctx: Context, data: ByteArray, id: String, ext: String): String {
         val safeId = if (SAFE_ID.matches(id)) id else java.util.UUID.randomUUID().toString().uppercase()
         val safeExt = when { ext.isEmpty() -> ""; SAFE_EXT.matches(ext) -> ext.lowercase(); else -> "bin" }

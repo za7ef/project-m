@@ -25,6 +25,7 @@ struct GroupInfo: Codable, Equatable, Identifiable {
     var about: String?
     var members: [GroupMember] = []
     var adminsOnly = false
+    var voiceOff: Bool? = nil      // 2.10.25 an admin turned the group's voice chat off
     var stateUpdated: Int = 0
     var left = false               // we left or were removed: the chat stays, read-only
 

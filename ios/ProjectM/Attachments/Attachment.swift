@@ -91,19 +91,107 @@ struct LivePart: Codable, Equatable {
 
 enum AttachmentCrypto {
     static let aad = Data("ProjectM_Attachment_v1".utf8)
+    static let aad2 = Data("ProjectM_Attachment_v2".utf8)
+    static let magic = Data("PMA2".utf8)
+    static let chunk = 65536
+    static let headSize = 16
 
-    /// Returns (blob = nonce | ciphertext | tag, key, sha256 hex of blob).
-    static func seal(_ plain: Data, key: SymmetricKey = SymmetricKey(size: .bits256), nonce: AES.GCM.Nonce = AES.GCM.Nonce()) throws -> (Data, Data, String) {
-        let box = try AES.GCM.seal(plain, using: key, nonce: nonce, authenticating: aad)
-        let blob = Data(nonce) + box.ciphertext + box.tag
-        return (blob, key.withUnsafeBytes { Data($0) }, hex(SHA256.hash(data: blob)))
+    /// Upper bound of the sealed size for a file of `plainSize` bytes (download size checks).
+    static func sealedSize(_ plainSize: Int) -> Int { headSize + plainSize + 16 * (plainSize / chunk + 1) }
+
+    private static func be32(_ v: UInt32) -> Data { withUnsafeBytes(of: v.bigEndian) { Data($0) } }
+    private static func chunkAAD(_ head: Data, _ i: UInt32, _ last: Bool) -> Data { aad2 + head + be32(i) + Data([last ? 1 : 0]) }
+
+    /// 2.10.24 chunked format: "PMA2" | chunk u32 | base nonce(8) | pieces, each AES-256-GCM(ct|tag) with
+    /// nonce = base|u32 index and aad = label|header|u32 index|last flag. Returns (blob, key, sha256 hex of blob).
+    static func seal(_ plain: Data, key: SymmetricKey = SymmetricKey(size: .bits256), base fixedBase: Data? = nil, chunk: Int = AttachmentCrypto.chunk) throws -> (Data, Data, String) {
+        let base = fixedBase ?? SymmetricKey(size: SymmetricKeySize(bitCount: 64)).withUnsafeBytes { Data($0) }   // random 8 bytes
+        let head = magic + be32(UInt32(chunk)) + base
+        let p = Data(plain)
+        let n = p.isEmpty ? 1 : (p.count + chunk - 1) / chunk
+        var out = Data(capacity: headSize + p.count + 16 * n)
+        out.append(head)
+        for i in 0..<n {
+            let from = i * chunk, to = min(p.count, from + chunk)
+            let nonce = try AES.GCM.Nonce(data: base + be32(UInt32(i)))
+            let box = try AES.GCM.seal(p.subdata(in: from..<to), using: key, nonce: nonce, authenticating: chunkAAD(head, UInt32(i), i == n - 1))
+            out.append(box.ciphertext); out.append(box.tag)
+        }
+        return (out, key.withUnsafeBytes { Data($0) }, hex(SHA256.hash(data: out)))
     }
 
+    /// In-memory open (small items: statuses). Old single-piece blobs still open.
     static func open(_ blob: Data, key: Data, sha256: String) throws -> Data {
-        guard blob.count >= 28, hex(SHA256.hash(data: blob)) == sha256.lowercased() else { throw PM1Error.badMessage }
         let b = Data(blob)
+        guard hex(SHA256.hash(data: b)) == sha256.lowercased() else { throw PM1Error.badMessage }
+        if b.count >= headSize, b.prefix(4) == magic {
+            var out = Data(capacity: b.count)
+            var pos = 0
+            try decode(key: SymmetricKey(data: key), read: { n in
+                let end = min(b.count, pos + n); defer { pos = end }
+                return b.subdata(in: pos..<end)
+            }, write: { out.append($0) })
+            return out
+        }
+        guard b.count >= 28 else { throw PM1Error.badMessage }
         let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: b.prefix(12)), ciphertext: b.subdata(in: 12..<(b.count - 16)), tag: b.suffix(16))
         return try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: aad)
+    }
+
+    /// Streaming open: checks the digest of `src`, then writes the plaintext to `dst` one piece at a time.
+    static func openFile(_ src: URL, key: Data, sha256: String, to dst: URL) throws {
+        let h = try FileHandle(forReadingFrom: src)
+        defer { try? h.close() }
+        var hasher = SHA256()
+        while let d = try h.read(upToCount: chunk * 4), !d.isEmpty { hasher.update(data: d) }
+        guard hex(hasher.finalize()) == sha256.lowercased() else { throw PM1Error.badMessage }
+        try h.seek(toOffset: 0)
+        let first = try h.read(upToCount: 4) ?? Data()
+        guard first == magic else {
+            // a single-piece blob from an older version: small enough to open in memory
+            let size = (try? FileManager.default.attributesOfItem(atPath: src.path))?[.size] as? Int ?? 0
+            guard size <= 16 * 1024 * 1024 else { throw PM1Error.badMessage }
+            let plain = try open(try Data(contentsOf: src), key: key, sha256: sha256)
+            try plain.write(to: dst, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]); return
+        }
+        try h.seek(toOffset: 0)
+        FileManager.default.createFile(atPath: dst.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        let w = try FileHandle(forWritingTo: dst)
+        do {
+            try decode(key: SymmetricKey(data: key), read: { n in (try h.read(upToCount: n)) ?? Data() }, write: { try w.write(contentsOf: $0) })
+            try w.close()
+        } catch { try? w.close(); try? FileManager.default.removeItem(at: dst); throw error }
+    }
+
+    private static func readFully(_ read: (Int) throws -> Data, _ n: Int) throws -> Data {
+        var out = Data()
+        while out.count < n { let d = try read(n - out.count); if d.isEmpty { break }; out.append(d) }
+        return out
+    }
+
+    private static func decode(key: SymmetricKey, read: (Int) throws -> Data, write: (Data) throws -> Void) throws {
+        let head = try readFully(read, headSize)
+        guard head.count == headSize, head.prefix(4) == magic else { throw PM1Error.badMessage }
+        let hb = [UInt8](head)
+        let cs = Int(UInt32(hb[4]) << 24 | UInt32(hb[5]) << 16 | UInt32(hb[6]) << 8 | UInt32(hb[7]))
+        guard cs >= 1024, cs <= 1024 * 1024 else { throw PM1Error.badMessage }
+        let base = Data(hb[8..<16])
+        let full = cs + 16
+        var cur = try readFully(read, full)
+        var idx: UInt32 = 0
+        while true {
+            guard cur.count >= 16 else { throw PM1Error.badMessage }
+            // the last piece is the one followed by end of data
+            let next = cur.count == full ? try readFully(read, full) : Data()
+            let last = next.isEmpty
+            let c = Data(cur)
+            let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: base + be32(idx)),
+                                            ciphertext: c.prefix(c.count - 16), tag: c.suffix(16))
+            try write(try AES.GCM.open(box, using: key, authenticating: chunkAAD(head, idx, last)))
+            if last { return }
+            guard cur.count == full else { throw PM1Error.badMessage }
+            cur = next; idx += 1
+        }
     }
 
     static func hex<D: Sequence>(_ d: D) -> String where D.Element == UInt8 { d.map { String(format: "%02x", $0) }.joined() }
@@ -136,6 +224,17 @@ enum MediaStore {
         let safeExt = ext.isEmpty ? "" : (plain(ext, max: 10) ? ext.lowercased() : "bin")
         let name = safeId + (safeExt.isEmpty ? "" : "." + safeExt)
         try data.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return name
+    }
+
+    /// 2.10.24: moves a finished temporary file into place under a safe name.
+    static func saveFile(_ src: URL, id: String, ext: String) throws -> String {
+        let safeId = plain(id, max: 96, extra: ["-", "_"]) ? id : UUID().uuidString
+        let safeExt = ext.isEmpty ? "" : (plain(ext, max: 10) ? ext.lowercased() : "bin")
+        let name = safeId + (safeExt.isEmpty ? "" : "." + safeExt)
+        let dst = url(name)
+        try? FileManager.default.removeItem(at: dst)
+        try FileManager.default.moveItem(at: src, to: dst)
         return name
     }
 

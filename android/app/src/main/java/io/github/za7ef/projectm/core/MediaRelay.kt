@@ -11,19 +11,23 @@ import java.util.concurrent.TimeUnit
 
 class MediaRelay(private val host: String, private val port: Int, callId: ByteArray, private val side: Int, expiry: Long,
                  ticket: ByteArray, secret: ByteArray) {
-    companion object { const val HELLO = 0; const val OPUS = 1; const val VIDEO = 2; const val VIDEO_CTL = 3 }
+    // 1.9.23: VIDEO_CTL_TO = target side (1) | video control, for calls with more than two people (only that side acts on it)
+    companion object { const val HELLO = 0; const val OPUS = 1; const val VIDEO = 2; const val VIDEO_CTL = 3; const val VIDEO_CTL_TO = 4; const val MAX_SIDES = 8; const val ROOM_SIDES = 64 }
 
     private val header = CallCrypto.header(callId, side, expiry, ticket)
     private val sendKey = CallCrypto.key(secret, callId, side)
-    private val recvKey = CallCrypto.key(secret, callId, 1 - side)
+    // 1.9.23: one key and one replay window per other side (sides 0…7); the pair call is sides 0 and 1
+    private val recvKeys = Array(ROOM_SIDES) { s -> if (s == side) null else CallCrypto.key(secret, callId, s) }
+    private class Win { var lastSeq = 0L; var lastAudioSeq = 0L; var window = 0L }
+    private val wins = Array(ROOM_SIDES) { Win() }
     private val sendQ = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "pm.relay.send").apply { priority = Thread.MAX_PRIORITY } }
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var addr: InetAddress? = null
     private var seq = 0L                       // send queue only
-    private var lastSeq = 0L; private var lastAudioSeq = 0L; private var window = 0L   // receive thread only
     @Volatile private var running = false
-    /** Called on the receive thread for every authentic packet from the other side. */
-    @Volatile var onPacket: ((kind: Int, seq: Long, data: ByteArray) -> Unit)? = null
+    /** Called on the receive thread for every authentic packet from another side. */
+    @Volatile var onPacket: ((kind: Int, side: Int, seq: Long, data: ByteArray) -> Unit)? = null
+    val ownSide get() = side
 
     fun start() {
         running = true
@@ -63,24 +67,32 @@ class MediaRelay(private val host: String, private val port: Int, callId: ByteAr
             val p = DatagramPacket(buf, buf.size)
             try { s.receive(p) } catch (e: Exception) { if (!running) return else { Thread.sleep(20); continue } }
             if (p.length <= CallCrypto.HEADER) continue
-            val o = runCatching { CallCrypto.open(recvKey, buf, p.length) }.getOrNull() ?: continue
-            if (o.side != 1 - side || o.kind > VIDEO_CTL || !accept(o.seq)) continue
-            if (o.kind == OPUS) { if (o.seq <= lastAudioSeq) continue; lastAudioSeq = o.seq }   // audio: late = dropped
-            runCatching { onPacket?.invoke(o.kind, o.seq, o.data) }
+            val from = buf[17].toInt() and 0xFF
+            val key = recvKeys.getOrNull(from) ?: continue
+            val o = runCatching { CallCrypto.open(key, buf, p.length) }.getOrNull() ?: continue
+            val w = wins[from]
+            if (o.side != from || o.kind > VIDEO_CTL_TO || !accept(w, o.seq)) continue
+            if (o.kind == OPUS) { if (o.seq <= w.lastAudioSeq) continue; w.lastAudioSeq = o.seq }   // audio: late = dropped
+            if (o.kind == VIDEO_CTL_TO) {
+                if (o.data.size < 2 || (o.data[0].toInt() and 0xFF) != side) continue
+                runCatching { onPacket?.invoke(VIDEO_CTL, from, o.seq, o.data.copyOfRange(1, o.data.size)) }
+                continue
+            }
+            runCatching { onPacket?.invoke(o.kind, from, o.seq, o.data) }
         }
     }
 
     /** Anti-replay with reordering: newer than anything seen, or within the last 64 and not seen before. */
-    private fun accept(seq: Long): Boolean {
-        if (seq > lastSeq) {
-            val shift = seq - lastSeq
-            window = if (shift >= 64) 1L else (window shl shift.toInt()) or 1L
-            lastSeq = seq
+    private fun accept(w: Win, seq: Long): Boolean {
+        if (seq > w.lastSeq) {
+            val shift = seq - w.lastSeq
+            w.window = if (shift >= 64) 1L else (w.window shl shift.toInt()) or 1L
+            w.lastSeq = seq
             return true
         }
-        val back = lastSeq - seq
-        if (back >= 64 || window and (1L shl back.toInt()) != 0L) return false
-        window = window or (1L shl back.toInt())
+        val back = w.lastSeq - seq
+        if (back >= 64 || w.window and (1L shl back.toInt()) != 0L) return false
+        w.window = w.window or (1L shl back.toInt())
         return true
     }
 

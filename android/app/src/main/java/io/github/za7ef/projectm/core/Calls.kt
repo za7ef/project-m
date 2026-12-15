@@ -45,6 +45,19 @@ data class CallRecord(val id: String, val peer: String, val outgoing: Boolean, v
 
 enum class CallPhase { calling, incoming, connecting, active, ended }
 
+/** 1.9.23 calls with more people: everyone else in the call, by relay side (0…7). */
+enum class MemberStatus { calling, joined }
+data class Participant(val user: String, val side: Int, val status: MemberStatus, val camera: Boolean = false)
+
+/** 1.9.24 a group voice chat is a space: a host, speakers, listeners (the server decides who may speak). */
+data class SpaceState(val host: String = "", val speakers: List<String> = emptyList(), val hands: List<String> = emptyList(),
+                      val invited: List<String> = emptyList(), val muted: List<String> = emptyList(), val members: List<String> = emptyList(),
+                      val speaking: Set<String> = emptySet(), val reactions: List<Reaction> = emptyList(), val iCoHost: Boolean = false) {
+    data class Reaction(val user: String, val emoji: String, val at: Long)
+    fun isSpeaker(u: String) = u in speakers
+    val listeners get() = members.filter { it !in speakers }
+}
+
 /** What the call screen shows. */
 data class CallState(val peer: String, val outgoing: Boolean, val phase: CallPhase, val connectedAt: Long? = null,
                      val muted: Boolean = false, val speaker: Boolean = false, val peerRinging: Boolean = false,
@@ -52,20 +65,50 @@ data class CallState(val peer: String, val outgoing: Boolean, val phase: CallPha
                      val remoteRotation: Int = 1, val remoteSize: Pair<Int, Int>? = null,
                      // 2.8 video calls
                      val video: Boolean = false, val cameraOn: Boolean = false, val frontCamera: Boolean = true,
-                     val remoteCamera: Boolean = false, val error: String? = null)
+                     val remoteCamera: Boolean = false, val error: String? = null,
+                     // 1.9.23: others in the call (the pair call has one), and the group of a group voice chat
+                     val participants: List<Participant> = emptyList(), val group: String? = null, val grouped: Boolean = false,
+                     // 1.9.24 spaces: roles, and the small bar while browsing the app
+                     val space: SpaceState? = null, val minimized: Boolean = false) {
+    /** more than two people (ever, in this call), or a group voice chat: the group layout */
+    val multi get() = group != null || grouped || participants.size > 1
+}
 
 class Calls(private val ctx: Context, private val scope: CoroutineScope,
             private val signalOut: suspend (String, JsonObject) -> Unit,
             private val ticket: suspend (peer: String, callId: String, side: Int) -> JsonObject,
             private val isContact: (String) -> Boolean,
-            private val logChanged: () -> Unit) {
+            private val logChanged: () -> Unit,
+            // 1.9.23: server side of adding a person (returns their relay side) and of group voice chats
+            private val addSide: suspend (callId: String, peer: String) -> Int = { _, _ -> throw ApiException("bad_call", 0) },
+            private val voice: VoiceChatLink? = null) {
     companion object {
         const val RING_TIMEOUT_MS = 45_000L
         const val CONNECT_TIMEOUT_MS = 20_000L
+        /** relay sides: everyone uploads once and the relay copies to the others, so each phone receives and decodes
+         *  N−1 streams; 8 keeps video at a load mid-range phones and home connections handle */
+        const val MAX_PEOPLE = MediaRelay.MAX_SIDES
     }
 
-    private class Active(val callId: ByteArray, val peer: String, val outgoing: Boolean, val secret: ByteArray) {
+    /** What a group voice chat needs from Core (server calls and the end-to-end group messages). */
+    interface VoiceChatLink {
+        /** joins (or starts) the group's voice chat: callId, our side, user → side of who is in it, started by us */
+        suspend fun join(gid: String, callId: String): JsonObject
+        suspend fun leave(gid: String)
+        /** the room secret: ours when we start it (sent to the group end-to-end), else asked from the group */
+        suspend fun secret(gid: String, callId: String, started: Boolean, mine: ByteArray): ByteArray?
+    }
+
+    private class Active(val callId: ByteArray, val peer: String, val outgoing: Boolean, val secret: ByteArray,
+                         var side: Int = if (outgoing) 0 else 1, val gid: String? = null) {
         val idHex: String = callId.toHex()
+        /** side → user of everyone else (calling or in); the pair call starts with the other side */
+        val members = java.util.concurrent.ConcurrentHashMap<Int, String>()
+        val addedAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+        val lastSeen = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+        init { if (gid == null) members[1 - side.coerceAtMost(1)] = peer }
+        fun sideOf(u: String) = members.entries.firstOrNull { it.value == u }?.key
+        val primarySide get() = sideOf(peer) ?: -1
     }
 
     val state = MutableStateFlow<CallState?>(null)
@@ -83,6 +126,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     private var audio: CallAudio? = null
     private var rx: ScreenReceiver? = null
     private var tx: ScreenSender? = null
+    /** 1.9.23: video from the other people in a bigger call, one receiver each */
+    private val rxs = java.util.concurrent.ConcurrentHashMap<Int, ScreenReceiver>()
+    private val tileSurfaces = java.util.concurrent.ConcurrentHashMap<Int, android.view.Surface>()
+    @Volatile private var multiNow = false
     @Volatile private var mediaConnected = false
     /** last authentic relay packet (both apps send HELLO every second, so silence = the link is gone) */
     @Volatile private var lastPacketAt = 0L
@@ -111,8 +158,34 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             put("kind", "call"); put("op", op); put("id", c.idHex); put("ts", System.currentTimeMillis()); put("v", 1)
             extra?.forEach { (k, v) -> put(k, v) }
         }
-        runCatching { signalOut(c.peer, p) }
+        // 1.9.23: everyone in the call hears it (the pair call: just the other side)
+        val to = (if (c.members.isEmpty()) listOf(c.peer) else c.members.values.toList()).distinct()
+        for (u in to) runCatching { signalOut(u, p) }
         Unit
+    }
+
+    /** Only to the person who invited us (ringing, accept, busy) or one person (an invite). */
+    private suspend fun signalTo(u: String, c: Active, op: String, extra: JsonObject? = null) = withContext(NonCancellable) {
+        val p = buildJsonObject {
+            put("kind", "call"); put("op", op); put("id", c.idHex); put("ts", System.currentTimeMillis()); put("v", 1)
+            extra?.forEach { (k, v) -> put(k, v) }
+        }
+        runCatching { signalOut(u, p) }
+        Unit
+    }
+
+    private fun roster(c: Active) = JsonArray(c.members.map { (s, u) -> buildJsonObject { put("u", u); put("s", s) } })
+
+    /** Pushes the member list to the screen. */
+    private fun publish(c: Active) {
+        if (cur !== c) return
+        multiNow = c.members.size > 1 || c.gid != null
+        val old = state.value?.participants?.associateBy { it.side } ?: emptyMap()
+        val list = c.members.entries.sortedBy { it.key }.map { (s, u) ->
+            val joined = c.lastSeen.containsKey(s)
+            Participant(u, s, if (joined) MemberStatus.joined else MemberStatus.calling, old[s]?.camera ?: false)
+        }
+        update { it.copy(participants = list, grouped = it.grouped || list.size > 1) }
     }
 
     private fun arm(ms: Long, fire: suspend () -> Unit) {
@@ -129,12 +202,13 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         cur = c
         // video calls start on the loudspeaker, like FaceTime
         state.value = CallState(peer, true, CallPhase.calling, video = video, speaker = video)
+        publish(c)
         serviceControl?.invoke(true)
         watchRoutes()
         scope.launch {
             try {
                 openRelay(c, 0)
-                signal(c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", if (video) "video" else "audio") })
+                signalTo(peer, c, "invite", buildJsonObject { put("secret", Prim.b64(c.secret)); put("media", if (video) "video" else "audio") })
                 if (video) startCamera()      // our preview shows while it rings; frames flow once media connects
                 // 1.9.1: ringback «tuut… tuut» until answered, declined or timed out
                 if (cur === c && state.value?.phase == CallPhase.calling) CallTones.startRingback(ctx, (state.value?.speaker ?: video) && !routes.externalInUse)
@@ -149,14 +223,15 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     }
 
     private suspend fun openRelay(c: Active, side: Int) {
-        val j = ticket(c.peer, c.idHex, side)
+        val j = ticket(if (c.gid != null) "" else c.peer, c.idHex, side)   // a group voice chat: the server knows the group
         val host = j["host"]?.jsonPrimitive?.contentOrNull ?: throw ApiException("bad_response", 200)
         val port = j["port"]?.jsonPrimitive?.intOrNull ?: throw ApiException("bad_response", 200)
         val expiry = j["expiry"]?.jsonPrimitive?.longOrNull ?: throw ApiException("bad_response", 200)
         val tk = j["ticket"]?.jsonPrimitive?.contentOrNull?.let { Prim.unb64(it) } ?: throw ApiException("bad_response", 200)
         val r = MediaRelay(host, port, c.callId, side, expiry, tk, c.secret)
         val receiver = ScreenReceiver().apply {
-            sendCtl = { d -> r.send(MediaRelay.VIDEO_CTL, d) }
+            // 1.9.23: with more people, our requests (keyframe, reports) are addressed to the side we watch
+            sendCtl = { d -> val ps = c.primarySide; if (multiNow && ps >= 0) r.send(MediaRelay.VIDEO_CTL_TO, byteArrayOf(ps.toByte()) + d) else r.send(MediaRelay.VIDEO_CTL, d) }
             onActive = { on -> if (cur === c) update { it.copy(remoteSharing = on) } }
             onRotation = { rot -> if (cur === c) update { it.copy(remoteRotation = rot) } }
             onSize = { w, h -> if (cur === c) update { it.copy(remoteSize = w to h) } }
@@ -169,20 +244,26 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             onCameraFailed = { why -> scope.launch(Dispatchers.Main) { if (cur === c) update { it.copy(error = L.s(R.string.s0543, why)) } } }
         }
         rx = receiver; tx = sender
-        r.onPacket = onPacket@{ kind, _, data ->
+        r.onPacket = onPacket@{ kind, from, _, data ->
+            // 1.9.23: packets carry who sent them; the person we called keeps the main receiver
+            val main = from == c.primarySide
+            if (!c.members.containsKey(from)) return@onPacket          // not (yet) someone we know in this call
+            val first = c.lastSeen.put(from, System.currentTimeMillis()) == null
+            if (first) scope.launch(Dispatchers.Main) { publish(c) }
             when (kind) {
-                MediaRelay.OPUS -> audio?.play(data)
-                MediaRelay.VIDEO -> receiver.fragment(data)
+                MediaRelay.OPUS -> audio?.play(data, from)
+                MediaRelay.VIDEO -> (if (main) receiver else receiverFor(c, r, from)).fragment(data)
                 MediaRelay.VIDEO_CTL -> {
                     // PLI and reports are for our sender; start/stop are about the other side's stream
                     val op = data.firstOrNull()?.toInt()
                     if (op == ScreenWire.BYE && data.size == 1) {
-                        scope.launch(Dispatchers.Main) { if (cur === c) remoteEnded(c) }
+                        scope.launch(Dispatchers.Main) { if (cur === c) memberGone(c, from) }
                         return@onPacket
                     }
-                    if (op == ScreenWire.PLI || op == ScreenWire.REPORT) sender.control(data) else receiver.control(data)
+                    if (op == ScreenWire.PLI || op == ScreenWire.REPORT) sender.control(data)
+                    else (if (main) receiver else receiverFor(c, r, from)).control(data)
                 }
-                MediaRelay.HELLO -> receiver.tick()
+                MediaRelay.HELLO -> if (main) receiver.tick() else rxs[from]?.tick()
             }
             lastPacketAt = System.currentTimeMillis()
             if (!mediaConnected) { mediaConnected = true; scope.launch(Dispatchers.Main) { mediaArrived(c) } }
@@ -192,6 +273,155 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         relay = r
     }
 
+    private fun receiverFor(c: Active, r: MediaRelay, from: Int): ScreenReceiver = rxs.getOrPut(from) {
+        ScreenReceiver().apply {
+            sendCtl = { d -> r.send(MediaRelay.VIDEO_CTL_TO, byteArrayOf(from.toByte()) + d) }
+            onCamera = { cam -> scope.launch(Dispatchers.Main) { if (cur === c) update { st -> st.copy(participants = st.participants.map { if (it.side == from) it.copy(camera = cam) else it }) } } }
+            tileSurfaces[from]?.let { setSurface(it) }
+        }
+    }
+
+    /** 1.9.23: one person left (their end signal, relay bye, decline or silence). The pair call ends as before. */
+    private fun memberGone(c: Active, side: Int) {
+        if (cur !== c) return
+        if (c.gid == null && c.members.size <= 1) { remoteEnded(c); return }
+        c.members.remove(side) ?: return
+        c.lastSeen.remove(side); c.addedAt.remove(side)
+        rxs.remove(side)?.close()
+        audio?.dropSide(side)
+        // the person we called left a bigger call: someone still in it becomes the main one on screen
+        publish(c)
+        if (c.gid == null && c.members.isEmpty()) finish(CallOutcome.completed, L.s(R.string.s0446))
+    }
+
+    // MARK: 1.9.23 add a person
+
+    /** Adds a contact to the call (rings them). Returns an error to show, or null. */
+    fun addPerson(user: String): String? {
+        val c = cur ?: return null
+        val st = state.value ?: return null
+        if (c.gid != null || st.phase == CallPhase.ended || st.phase == CallPhase.incoming) return null
+        if (c.sideOf(user) != null) return null
+        if (c.members.size + 1 >= MAX_PEOPLE) return L.s(R.string.vc_full, MAX_PEOPLE)
+        if (!isContact(user)) return L.s(R.string.s0405)
+        scope.launch {
+            val side = try { addSide(c.idHex, user) } catch (e: Exception) {
+                if (cur === c) update { it.copy(error = (e as? ApiException)?.arabic ?: L.s(R.string.s0516)) }; return@launch
+            }
+            if (cur !== c) return@launch
+            val others = roster(c)   // before the new person: they hear about them below
+            c.members[side] = user; c.addedAt[side] = System.currentTimeMillis()
+            publish(c)
+            val video = st.video || st.cameraOn
+            signalTo(user, c, "invite", buildJsonObject {
+                put("secret", Prim.b64(c.secret)); put("media", if (video) "video" else "audio")
+                put("side", side); put("from", c.side)
+                put("members", JsonArray(others + buildJsonObject { put("u", "") ; put("s", c.side) }))
+            })
+            for (o in others) { val u = (o as JsonObject).str("u") ?: continue; signalTo(u, c, "member", buildJsonObject { put("u", user); put("s", side) }) }
+        }
+        return null
+    }
+
+    // MARK: 1.9.23 group voice chat (drop in, leave any time, no ringing)
+
+    fun joinVoiceChat(gid: String, title: String): String? {
+        if (cur != null) return L.s(R.string.s1029)
+        val link = voice ?: return null
+        val mine = Prim.random(32)
+        state.value = CallState(title, true, CallPhase.connecting, group = gid)
+        serviceControl?.invoke(true)
+        watchRoutes()
+        scope.launch {
+            try {
+                val j = link.join(gid, Prim.random(16).toHex())
+                val idHex = j.str("callId") ?: throw ApiException("bad_response", 200)
+                val side = j["side"]?.jsonPrimitive?.intOrNull ?: throw ApiException("bad_response", 200)
+                val started = j["started"]?.jsonPrimitive?.booleanOrNull == true
+                val secret = link.secret(gid, idHex, started, mine) ?: throw ApiException("vc_key", 0)
+                val cid = ByteArray(16) { i -> idHex.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
+                val c = Active(cid, title, true, secret, side, gid)
+                (j["sides"] as? JsonObject)?.forEach { (u, s) -> val n = s.jsonPrimitive.intOrNull ?: return@forEach; if (n != side) c.members[n] = u }
+                if (state.value?.group != gid || state.value?.phase == CallPhase.ended) { link.leave(gid); return@launch }
+                cur = c
+                publish(c)
+                openRelay(c, side)
+                update { it.copy(phase = CallPhase.active, connectedAt = System.currentTimeMillis(), space = SpaceState(host = j.str("host") ?: "")) }
+                j["speakers"]?.let { applySpace(gid, j, myName ?: "") }
+                startMedia()
+                startSpeakingPoll(c)
+            } catch (e: Exception) {
+                runCatching { link.leave(gid) }
+                val msg = if ((e as? ApiException)?.code == "vc_key") L.s(R.string.vc_nokey) else (e as? ApiException)?.arabic ?: L.s(R.string.s0516)
+                state.value = state.value?.copy(phase = CallPhase.ended, endedReason = msg)
+                serviceControl?.invoke(false); routes.stop()
+                delay(1500); if (cur == null) state.value = null
+            }
+        }
+        return null
+    }
+
+    fun voiceSecret(gid: String, idHex: String): ByteArray? = cur?.takeIf { it.gid == gid && it.idHex == idHex }?.secret
+
+    /** Our username (for roles); set by Core. */
+    var myName: String? = null
+
+    /** The space changed (server push): who is in it, who speaks, raised hands; our own role follows. */
+    fun applySpace(gid: String, o: JsonObject, mine: String) {
+        myName = mine
+        val c = cur ?: return
+        if (c.gid != gid || state.value?.phase == CallPhase.ended) return
+        if (o["removed"]?.jsonPrimitive?.booleanOrNull == true) { finish(CallOutcome.completed, L.s(R.string.sp_removed)); return }
+        if (o["live"]?.jsonPrimitive?.booleanOrNull == false) { finish(CallOutcome.completed, L.s(R.string.sp_ended)); return }
+        fun list(k: String) = (o[k] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+        val sides = (o["sides"] as? JsonObject)?.mapNotNull { (u, s) -> s.jsonPrimitive.intOrNull?.let { u to it } }?.toMap() ?: emptyMap()
+        for ((u, s) in sides) if (u != mine && c.members[s] != u) { c.members[s] = u; c.addedAt[s] = System.currentTimeMillis() }
+        for ((s, u) in c.members.toMap()) if (sides[u] != s) memberGone(c, s)
+        publish(c)
+        val old = state.value?.space
+        val sp = (old ?: SpaceState()).copy(host = o.str("host") ?: old?.host ?: "", speakers = list("speakers"), hands = list("hands"),
+            invited = list("invited"), muted = list("muted"), members = list("members"))
+        val wasSpeaker = old?.isSpeaker(mine) == true || (old == null)
+        update { it.copy(space = sp, muted = if (mine in sp.muted) true else it.muted) }
+        // role changed: the microphone comes on (speaker) or goes off completely (listener)
+        val nowSpeaker = sp.isSpeaker(mine)
+        if (audio != null && (audio?.listenOnly == nowSpeaker)) {
+            audio?.let { a -> Thread({ runCatching { a.stop() } }, "pm.call.stop").start() }; audio = null
+            if (nowSpeaker) update { it.copy(muted = false) }
+            startMedia()
+        } else if (mine in sp.muted) audio?.muted = true
+        if (!wasSpeaker && nowSpeaker) vibrate(30)
+    }
+
+    /** an emoji reaction in a space (ours or someone's), shown for a few seconds */
+    fun reaction(gid: String, idHex: String, user: String, emoji: String) {
+        val c = cur ?: return
+        if (c.gid != gid || c.idHex != idHex) return
+        val now = System.currentTimeMillis()
+        update { st -> st.space?.let { sp -> st.copy(space = sp.copy(reactions = (sp.reactions.filter { now - it.at < 3_000 } + SpaceState.Reaction(user, emoji, now)).takeLast(30))) } ?: st }
+    }
+
+    fun setMinimized(on: Boolean) = update { it.copy(minimized = on) }
+
+    /** speaking rings: who we heard lately (and ourselves while our mic picks something up) */
+    private fun startSpeakingPoll(c: Active) {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            while (cur === c) {
+                delay(250)
+                val st = state.value ?: break
+                if (st.phase == CallPhase.ended) break
+                val sides = audio?.speaking() ?: emptySet()
+                val now = System.currentTimeMillis()
+                val who = sides.mapNotNull { c.members[it] }.toMutableSet()
+                if (!st.muted && audio?.listenOnly == false && level.value > 0.08f) myName?.let { who.add(it) }
+                val sp = st.space ?: continue
+                val r = sp.reactions.filter { now - it.at < 3_000 }
+                if (sp.speaking != who || r.size != sp.reactions.size) update { s -> s.copy(space = s.space?.copy(speaking = who, reactions = r)) }
+            }
+        }
+    }
+
     // MARK: incoming signaling (from Core.apply, main-safe)
 
     fun handleSignal(p: JsonObject, peer: String) {
@@ -199,6 +429,18 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         val idHex = p.str("id")?.lowercase()?.replace("-", "") ?: return
         if (idHex.length != 32) return
         val ts = (p["ts"] as? JsonPrimitive)?.longOrNull ?: 0L
+        // 1.9.23: in a call with more people, anyone in it may signal: a new person, or someone leaving
+        cur?.takeIf { it.idHex == idHex && it.gid == null && it.sideOf(peer) != null && (it.members.size > 1 || op == "member" || peer != it.peer) }?.let { m ->
+            when (op) {
+                "member" -> {
+                    val u = p.str("u") ?: return; val s = (p["s"] as? JsonPrimitive)?.intOrNull ?: return
+                    if (s !in 0 until MAX_PEOPLE || s == m.side || m.members.containsKey(s)) return
+                    m.members[s] = u; m.addedAt[s] = System.currentTimeMillis(); publish(m)
+                }
+                "end", "cancel", "decline", "busy" -> m.sideOf(peer)?.let { memberGone(m, it) }
+            }
+            if (op != "accept" && op != "ringing") return
+        }
         val exact = cur?.takeIf { it.peer == peer && it.idHex == idHex }
         // 2.8.2: an ending op with another id still ends the call with this peer
         val c = exact ?: cur?.takeIf { it.peer == peer && op in setOf("end", "cancel", "decline", "busy") }
@@ -216,16 +458,30 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 }
                 if (cur != null) {
                     val busy = Active(cid, peer, false, secret)
-                    scope.launch { signal(busy, "busy") }
+                    scope.launch { signalTo(peer, busy, "busy") }
                     logCall(CallRecord(idHex, peer, false, video = video, date = ts, outcome = CallOutcome.missed)); return
                 }
-                val a = Active(cid, peer, false, secret)
+                // 1.9.23: added to a call already going: our side and who else is in it come with the invite
+                val mySide = (p["side"] as? JsonPrimitive)?.intOrNull ?: 1
+                if (mySide !in 1 until MAX_PEOPLE) return
+                val a = Active(cid, peer, false, secret, mySide)
+                (p["members"] as? JsonArray)?.let { arr ->
+                    a.members.clear()
+                    for (e in arr) {
+                        val o = e as? JsonObject ?: continue
+                        val s = (o["s"] as? JsonPrimitive)?.intOrNull ?: continue
+                        val u = o.str("u").let { if (it.isNullOrEmpty()) peer else it }
+                        if (s in 0 until MAX_PEOPLE && s != mySide) a.members[s] = u
+                    }
+                    if (a.sideOf(peer) == null) a.members[(p["from"] as? JsonPrimitive)?.intOrNull ?: 0] = peer
+                }
                 cur = a
                 state.value = CallState(peer, false, CallPhase.incoming, video = video, speaker = video)
+                publish(a)
                 ring(true)
                 ringNotifier?.invoke(peer)
                 watchRoutes()
-                scope.launch { signal(a, "ringing") }
+                scope.launch { signalTo(peer, a, "ringing") }
                 arm(RING_TIMEOUT_MS) { if (cur === a && state.value?.phase == CallPhase.incoming) finish(CallOutcome.missed, L.s(R.string.s0978)) }
             }
             "ringing" -> if (c != null) update { it.copy(peerRinging = true) }
@@ -258,11 +514,11 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         serviceControl?.invoke(true)
         scope.launch {
             try {
-                openRelay(c, 1)
+                openRelay(c, c.side)
                 // 1.7.4: answered a video call: the camera and encoder warm up while the media connects, so the first
                 // keyframe goes out as soon as it does (it used to start cold only after media arrived: 1–2 s of black)
                 if (state.value?.video == true && cur === c) startCamera()
-                signal(c, "accept")
+                signalTo(c.peer, c, "accept")
                 startMedia()
             } catch (e: Exception) {
                 signal(c, "end"); finish(CallOutcome.failed, L.s(R.string.s0516)); return@launch
@@ -272,7 +528,18 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     }
 
     fun hangUp() {
-        val c = cur ?: run { state.value = null; return }
+        val c = cur ?: run {
+            val st = state.value
+            // a voice chat still joining: it notices the ended state and leaves
+            state.value = if (st?.group != null) st.copy(phase = CallPhase.ended, endedReason = L.s(R.string.vc_left)) else null
+            if (st?.group != null) scope.launch { delay(1500); if (cur == null && state.value?.phase == CallPhase.ended) state.value = null }
+            return
+        }
+        c.gid?.let { gid ->
+            relay?.sendByeAndStop(); relay = null
+            scope.launch(NonCancellable) { runCatching { voice?.leave(gid) } }
+            finish(CallOutcome.completed, L.s(R.string.vc_left)); return
+        }
         val st = state.value
         val (op, outcome, reason) = when (st?.phase) {
             CallPhase.ended -> { state.value = null; return }
@@ -321,6 +588,17 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
             while (true) {
                 delay(2_000)
                 if (cur !== c || state.value?.phase != CallPhase.active) return@launch
+                // 1.9.23: with more people, each one is watched: silent 10 s (or ringing 50 s unanswered) = gone
+                if (c.gid != null) continue      // a space: the server says who is in it (listeners are never heard)
+                if (c.members.size > 1) {
+                    val now = System.currentTimeMillis()
+                    val gone = c.members.keys.filter { s ->
+                        val seen = c.lastSeen[s]
+                        if (seen != null) now - seen > 10_000 else now - (c.addedAt[s] ?: now) > RING_TIMEOUT_MS + 5_000
+                    }
+                    if (gone.isNotEmpty()) withContext(Dispatchers.Main) { gone.forEach { memberGone(c, it) } }
+                    continue
+                }
                 if (System.currentTimeMillis() - lastPacketAt > 10_000) {
                     withContext(Dispatchers.Main) {
                         if (cur === c && state.value?.phase == CallPhase.active) sendBye(c, "end", "timeout") { finish(CallOutcome.completed, L.s(R.string.s0451)) }
@@ -341,9 +619,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         if ((st.phase != CallPhase.connecting && st.phase != CallPhase.active) || relay == null || audio != null) return
         val r = relay ?: return
         val a = CallAudio(ctx)
+        a.listenOnly = st.space != null && !st.space.isSpeaker(myName ?: "")   // 1.9.24: listeners have no microphone
         a.onEncoded = { pkt -> r.send(MediaRelay.OPUS, pkt) }
         a.onLevel = { l -> level.value = l }
-        a.muted = st.muted
+        a.muted = st.muted || (st.space?.muted?.contains(myName ?: "") == true)
         try {
             a.start()
             audio = a
@@ -382,12 +661,13 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
         audio?.let { a -> Thread({ runCatching { a.stop() } }, "pm.call.stop").start() }; audio = null
         tx?.close(); tx = null
         rx?.close(); rx = null
+        rxs.values.forEach { it.close() }; rxs.clear(); multiNow = false
         relay?.stop(); relay = null
         mediaConnected = false
         level.value = 0f
         serviceControl?.invoke(false)
         val dur = st.connectedAt?.let { (System.currentTimeMillis() - it) / 1000.0 } ?: 0.0
-        logCall(CallRecord(c.idHex, c.peer, c.outgoing, video = st.video || st.cameraOn,
+        if (c.gid == null) logCall(CallRecord(c.idHex, c.peer, c.outgoing, video = st.video || st.cameraOn,
             date = System.currentTimeMillis() - (dur * 1000).toLong(), duration = dur, outcome = outcome))
         state.value = st.copy(phase = CallPhase.ended, endedReason = reason, sharing = false, remoteSharing = false, cameraOn = false, remoteCamera = false)
         scope.launch {
@@ -403,6 +683,13 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
     fun setRemoteSurface(s: android.view.Surface?) { remoteSurf = s; rx?.setSurface(s) }
     /** a view going away only clears the surface if a newer view has not replaced it (swap big ↔ small) */
     fun dropRemoteSurface(s: android.view.Surface?) { if (remoteSurf === s) setRemoteSurface(null) }
+    /** 1.9.23: the video tile of one person in a bigger call */
+    fun setTileSurface(side: Int, s: android.view.Surface?) {
+        if (s == null) tileSurfaces.remove(side) else tileSurfaces[side] = s
+        val c = cur
+        if (c != null && side == c.primarySide) setRemoteSurface(s) else rxs[side]?.setSurface(s)
+    }
+    fun dropTileSurface(side: Int, s: android.view.Surface?) { if (tileSurfaces[side] === s) setTileSurface(side, null) }
     val canShare get() = state.value?.phase == CallPhase.active && tx != null
     fun startShare(p: MediaProjection): Boolean = tx?.start(p) ?: run { p.stop(); false }
     fun stopShare() { tx?.stopSharing() }

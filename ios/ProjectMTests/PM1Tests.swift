@@ -36,9 +36,23 @@ final class PM1Tests: XCTestCase {
         let j = try JSONSerialization.jsonObject(with: Data(contentsOf: Bundle(for: Self.self).url(forResource: "pm1_vectors", withExtension: "json")!)) as! [String: Any]
         let v = j["attachment"] as! [String: Any]
         let b = { (k: String) in Data(base64Encoded: v[k] as! String)! }
-        let (blob, key, sha) = try AttachmentCrypto.seal(b("plain"), key: SymmetricKey(data: b("key")), nonce: try AES.GCM.Nonce(data: b("nonce")))
-        XCTAssertEqual(blob, b("blob")); XCTAssertEqual(key, b("key")); XCTAssertEqual(sha, v["sha256"] as! String)
+        // older single-piece blobs still open
+        let blob = b("blob"), key = b("key"), sha = v["sha256"] as! String
         XCTAssertEqual(try AttachmentCrypto.open(blob, key: key, sha256: sha), b("plain"))
+        // chunked format: byte-exact with the reference, in memory and streamed
+        let a2 = j["attachment2"] as! [String: Any]
+        let k2 = Data(base64Encoded: a2["key"] as! String)!, base2 = Data(base64Encoded: a2["base"] as! String)!
+        for c in a2["cases"] as! [[String: Any]] {
+            let plain = Data(base64Encoded: c["plain"] as! String)!, want = Data(base64Encoded: c["blob"] as! String)!
+            let (got, _, sha2) = try AttachmentCrypto.seal(plain, key: SymmetricKey(data: k2), base: base2, chunk: a2["chunk"] as! Int)
+            XCTAssertEqual(got, want); XCTAssertEqual(sha2, c["sha256"] as! String)
+            XCTAssertEqual(try AttachmentCrypto.open(got, key: k2, sha256: sha2), plain)
+            let src = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let dst = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try got.write(to: src)
+            try AttachmentCrypto.openFile(src, key: k2, sha256: sha2, to: dst)
+            XCTAssertEqual(try Data(contentsOf: dst), plain)
+        }
         var bad = blob; bad[bad.count - 1] ^= 1
         XCTAssertThrowsError(try AttachmentCrypto.open(bad, key: key, sha256: sha))      // digest mismatch
         XCTAssertThrowsError(try AttachmentCrypto.open(blob, key: Data(repeating: 1, count: 32), sha256: sha))
