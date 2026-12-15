@@ -129,6 +129,34 @@ extension AppModel {
     }
 
     /// A centered system capsule in the chat.
+    // MARK: 2.10.20 contact QR
+
+    /// A scanned contact code carried the fingerprint of the person's public identity key. It is checked as soon as
+    /// their key is known (now, or when the first session is made): match → verified; mismatch → a warning line.
+    func noteQRPin(_ user: String, fp: String) {
+        var pins = UserDefaults.standard.dictionary(forKey: "qrPins") as? [String: String] ?? [:]
+        pins[user] = fp
+        UserDefaults.standard.set(pins, forKey: "qrPins")
+        if let known = secrets?.trusted[user] { checkQRPin(user, identity: known) }
+    }
+
+    func checkQRPin(_ peer: String, identity: Data) {
+        var pins = UserDefaults.standard.dictionary(forKey: "qrPins") as? [String: String] ?? [:]
+        guard let fp = pins[peer] else { return }
+        pins.removeValue(forKey: peer)
+        UserDefaults.standard.set(pins, forKey: "qrPins")
+        if ContactQR.fingerprint(identity) == fp {
+            updateChat(peer) { $0.verified = true; $0.keyChanged = false }
+            addNote(peer, String(localized: "تم التحقق من التشفير عبر رمز QR."), date: Date())
+            DiagLog.add("qr: pin matched, verified")
+        } else {
+            updateChat(peer) { $0.verified = nil }
+            addNote(peer, String(localized: "⚠︎ مفتاح التشفير لا يطابق رمز QR الذي مسحته. تحقّق من رمز الأمان."), date: Date())
+            DiagLog.add("qr: pin mismatch")
+        }
+        persist()
+    }
+
     func addNote(_ chat: String, _ text: String, date: Date) {
         var c = chats[chat] ?? Conversation(peer: chat)
         var m = ChatMessage(id: UUID().uuidString, text: text, outgoing: false, date: date, status: .read)

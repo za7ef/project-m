@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pendingChat.value = intent?.getStringExtra(MessagingService.EXTRA_CHAT)
+        openLink(intent)   // 1.9.17
         TiltState.load(this)   // 1.9.6
         setContent {
             PMTheme {
@@ -69,6 +70,11 @@ class MainActivity : ComponentActivity() {
                 if (signedIn) androidx.compose.foundation.layout.Box {
                     MainScreen(core, pendingChat)
                     CallOverlay(core)
+                    // 1.9.17: «رمز QR الخاص بي» and the add preview (from a scan or a projectm:// link)
+                    val myQR by core.showMyQR.collectAsStateWithLifecycle()
+                    if (myQR) FullScreen({ core.showMyQR.value = false }) { MyQRScreen(core) { core.showMyQR.value = false } }
+                    val add by core.qrAdd.collectAsStateWithLifecycle()
+                    add?.let { (u, f) -> QRAddDialog(core, u, f) { core.qrAdd.value = null } }
                     // 1.8: app lock; locks again after 60 s in the background (iOS: on every return)
                     val locked by AppLockState.locked
                     if (locked && core.appLock() && core.calls.state.value == null) LockScreen { AppLockState.locked.value = false }
@@ -102,5 +108,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(MessagingService.EXTRA_CHAT)?.let { pendingChat.value = it }
+        openLink(intent)
+    }
+
+    /** 1.9.17: projectm://add?u=…&f=… (contact QR / shared link) opens the add preview. */
+    private fun openLink(i: Intent?) {
+        val d = i?.data?.toString() ?: return
+        io.github.za7ef.projectm.core.ContactQRCodec.parse(d)?.let { App.core.qrAdd.value = it }
     }
 }

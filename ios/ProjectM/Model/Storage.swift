@@ -34,6 +34,9 @@ struct Secrets: Codable {
     var handlePromptDismissed: Bool?
     // 2.4: group keys (Sender Keys + group state key), gid hex -> keys
     var groupKeys: [String: GroupSecrets]?
+    // 2.10.20: server ids of 1:1 messages already handled (a redelivered duplicate is acked and skipped instead of
+    // failing to decrypt and tearing the session down). Saved together with the ratchet state.
+    var seenIds: [String]?
 }
 
 /// Local backup file: "PMB1" | u8 username length | username | sealed backup (same format as the server copy).
@@ -177,11 +180,15 @@ enum Keychain {
     static func save(_ data: Data, account: String) {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(q as CFDictionary)
+        // 2.10.20: update in place. The old delete-then-add left a window where a crash (or a failed add) lost the
+        // whole item, sessions included, which desynced every chat.
+        let upd = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if upd == errSecSuccess { return }
         var add = q
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        let st = SecItemAdd(add as CFDictionary, nil)
+        if st != errSecSuccess { DiagLog.add("keychain save \(account) failed: update \(upd) add \(st)") }
     }
 
     static func load(account: String) -> Data? {
@@ -278,6 +285,7 @@ enum LocalStore {
         try? FileManager.default.removeItem(at: contactsURL)
         try? FileManager.default.removeItem(at: profilesURL)
         Keychain.delete(account: "secrets")
+        ResendCache.wipe()
         try? FileManager.default.removeItem(at: chatsURL)
         try? FileManager.default.removeItem(at: callsURL)
         MediaStore.wipe()

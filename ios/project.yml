@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.10.19"
-    CURRENT_PROJECT_VERSION: "42"
+    MARKETING_VERSION: "2.10.20"
+    CURRENT_PROJECT_VERSION: "43"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"
@@ -28,6 +28,10 @@ targets:
         # 2.10: languages shown in Settings → Project M → Language (Arabic is the source)
         CFBundleLocalizations: [ar, en, ur, bn, hi, id, fil, tr, fr]
         CFBundleAllowMixedLocalizations: true
+        # 2.10.20: projectm://add?u=…&f=… opens the app (contact QR codes and shared links)
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.za7ef.projectm.add
+            CFBundleURLSchemes: [projectm]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.za7ef.projectm

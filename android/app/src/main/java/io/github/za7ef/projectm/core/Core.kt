@@ -7,6 +7,7 @@ package io.github.za7ef.projectm.core
 import io.github.za7ef.projectm.R
 
 import android.content.Context
+import android.util.Log
 import io.github.za7ef.projectm.crypto.*
 import io.github.za7ef.projectm.data.*
 import io.github.za7ef.projectm.net.Api
@@ -91,6 +92,14 @@ class Core(private val context: Context) {
     private var backupJob: Job? = null
     private var pingJob: Job? = null
     private val lastResync = mutableMapOf<String, Long>()
+    // 1.9.17 automatic session repair (Signal/WhatsApp-style retry)
+    private val seenIds: ArrayDeque<String> by lazy {
+        ArrayDeque((store.read("seen.json") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList())
+    }
+    private val pendingRetry = mutableMapOf<String, MutableMap<String, Int>>()   // peer -> server id -> asks sent
+    private val lastRetryAsk = mutableMapOf<String, Long>()
+    private val retryJobs = mutableMapOf<String, Job>()
+    private val resend by lazy { ResendCache(store) }
 
     init {
         DiagLog.init(context); CrashLog.init(context)
@@ -125,8 +134,11 @@ class Core(private val context: Context) {
 
     private fun persist(backup: Boolean = true) {
         val s = secrets ?: return
-        store.write("secrets.json", s.toJson())
+        // 1.9.17: chats first, then the handled-ids list and the ratchet state (a crash in between replays a message,
+        // deduped by cid, instead of losing it)
         store.write("chats.json", Conversation.mapTo(chats.value))
+        store.write("seen.json", JsonArray(seenIds.map(::JsonPrimitive)))
+        store.write("secrets.json", s.toJson())
         store.write("groups.json", GroupInfo.mapTo(groups.value))
         store.write("lists.json", BroadcastList.mapTo(lists.value))
         store.write("statuses.json", StatusItem.listTo(statuses.value))
@@ -268,7 +280,10 @@ class Core(private val context: Context) {
             val prof = mutableMapOf<String, Profile>()
             backup?.let { b ->
                 restored = b.chats
-                s.sessions = b.sessions.toMutableMap(); s.trusted = b.trusted.toMutableMap()
+                // 1.9.17: backup sessions are always older than the peers' live ones (the main cause of «تعذّر فك
+                // التشفير»). Start every chat fresh; same identity, so no key-change line.
+                Log.i("PMRepair", "restore: dropped ${b.sessions.size} stale sessions")
+                s.sessions = mutableMapOf(); s.trusted = b.trusted.toMutableMap()
                 s.signedPreKeys = b.signedPreKeys.toMutableMap(); s.oneTimePreKeys = b.oneTimePreKeys.toMutableMap()
                 s.profileKey = b.profileKey; s.peerProfileKeys = b.peerProfileKeys.toMutableMap()
                 s.groupKeys = GroupSecrets.mapFrom(b.extra["groupKeys"])
@@ -679,6 +694,11 @@ class Core(private val context: Context) {
             runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
             return
         }
+        if (id in seenIds) {
+            Log.i("PMRepair", "duplicate delivery skipped")
+            runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
+            return
+        }
         try {
             var wire = body
             var session = s.sessions[sender]
@@ -697,19 +717,24 @@ class Core(private val context: Context) {
                     session = withContext(Dispatchers.Default) { PM1Session.respond(s.identity, spk, opk, info) }
                     info.opkId?.let { s.oneTimePreKeys.remove(it) }
                     if (s.trusted[sender] == null) s.trusted[sender] = info.identity
+                    checkQRPin(sender, info.identity)   // 1.9.17
                 }
             }
             val sess = session ?: throw PM1Exception("bad message")
             val plain = withContext(Dispatchers.Default) { sess.decrypt(wire) }
             s.sessions[sender] = sess
-            apply(plain, sender, ts)
-        } catch (e: SessionRace) {
-            // both sides started a session; ours wins. Send a sync over it now so the peer adopts it.
-            scope.launch { runCatching { encryptAndSend(sender, buildJsonObject { put("kind", "sync"); put("v", 1) }) } }
+            markSeen(id)
+            applyRepaired(plain, sender, ts)
+            if (pendingRetry[sender]?.isNotEmpty() == true && System.currentTimeMillis() - (lastRetryAsk[sender] ?: 0L) > 20_000)
+                requestRetry(sender, fresh = false)   // session works again, some asks still open (e.g. lost in a race)
         } catch (e: Exception) {
-            // type 2: stale session; type 3: PreKey refers to a key that is gone. Either way start fresh.
-            appendSystem(sender, L.s(R.string.s0558), ts)
-            s.sessions.remove(sender); scope.launch { resync(sender) }
+            Log.w("PMRepair", "decrypt failed type $type: ${e.javaClass.simpleName}")
+            markSeen(id)
+            // 1.9.17: no manual reset. Placeholder + ask the sender to re-encrypt it over a fresh session.
+            addWaitingPlaceholder(sender, id, ts)
+            pendingRetry.getOrPut(sender) { mutableMapOf() }.putIfAbsent(id, 0)
+            if (e is SessionRace) requestRetry(sender, fresh = false)   // ours wins: the ask goes over it, peer adopts it
+            else { s.sessions.remove(sender); requestRetry(sender, fresh = true) }
         }
         persist()
         runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
@@ -725,7 +750,7 @@ class Core(private val context: Context) {
         val p = runCatching { Json.parseToJsonElement(String(payload)).jsonObject }.getOrNull() ?: return
         val kind = p["kind"]?.jsonPrimitive?.contentOrNull ?: return
         // a group member who is not a contact may only send group key material and receipts over 1:1
-        if (gid == null && contactsKnown && !isContact(peer) && kind !in setOf("gkeys", "sync", "read")) return
+        if (gid == null && contactsKnown && !isContact(peer) && kind !in setOf("gkeys", "sync", "read", "retry")) return
         val chat = gid?.let(ChatID::group) ?: peer
         val c = chats.value[chat] ?: Conversation(chat)
         when (kind) {
@@ -795,6 +820,7 @@ class Core(private val context: Context) {
             "call" -> if (gid == null) { val pp = p; scope.launch(Dispatchers.Main) { calls.handleSignal(pp, peer) } }
             "status", "statusSeen", "statusDelete" -> if (gid == null) runCatching { handleStatusPayload(kind, p, peer, date) }
             "game" -> handleGamePayload(p, peer, chat, gid, date)
+            "retry" -> if (gid == null) handleRetryAsk(p, peer)   // 1.9.17 automatic session repair
             "chatctl" -> if (gid == null) handleChatControl(p, peer, date)   // 1.8: disappearing / restricted (iOS 2.8)
             else -> {}   // sync: not used on Android
         }
@@ -849,13 +875,92 @@ class Core(private val context: Context) {
                     opkId = pk?.get("id")?.jsonPrimitive?.long, opkPub = pk?.get("pub")?.jsonPrimitive?.content?.let(Prim::unb64))
             }
             s.trusted[peer] = ib
+            checkQRPin(peer, ib)   // 1.9.17
             n
         }
         val e = withContext(Dispatchers.Default) { sess.encrypt(payload.toString().toByteArray()) }
         s.sessions[peer] = sess
+        // 1.9.17: a short nonce after the cid so a resend gets its own entry; payload kept on this device only
+        val ref = track?.let { "m|${it.first}|${it.second}|${UUID.randomUUID().toString().take(8)}" } ?: UUID.randomUUID().toString()
+        resend.put(ref, peer, payload)
         persist()
-        val ref = track?.let { "m|${it.first}|${it.second}" } ?: UUID.randomUUID().toString()
         sendFrame(buildJsonObject { put("t", "send"); put("ref", ref); put("to", peer); put("type", e.type); put("body", Prim.b64(e.wire)) })
+    }
+
+    // MARK: 1.9.17 automatic session repair
+
+    private fun markSeen(id: String) { seenIds.addLast(id); while (seenIds.size > 3000) seenIds.removeFirst() }
+
+    /** Gray «بانتظار هذه الرسالة…» row standing in for a message that could not be decrypted yet. */
+    private fun addWaitingPlaceholder(peer: String, sid: String, date: Long) {
+        val pid = "wait|$sid"
+        if (chats.value[peer]?.messages?.any { it.id == pid } == true) return
+        updateChat(peer) { it.copy(messages = it.messages + ChatMessage(pid, "بانتظار هذه الرسالة…", false, date, ChatStatus.received, system = true)) }
+    }
+
+    /** A resend («rt» = original server id) takes the placeholder's place. */
+    private fun applyRepaired(plain: ByteArray, peer: String, date: Long) {
+        val p = runCatching { Json.parseToJsonElement(String(plain)).jsonObject }.getOrNull()
+        val sid = p?.get("rt")?.jsonPrimitive?.contentOrNull ?: return apply(plain, peer, date)
+        pendingRetry[peer]?.remove(sid)
+        val c = chats.value[peer]
+        val i = c?.messages?.indexOfFirst { it.id == "wait|$sid" } ?: -1
+        if (c == null || i < 0) { Log.i("PMRepair", "resend arrived (no placeholder)"); return apply(plain, peer, date) }
+        val whenMs = c.messages[i].date
+        updateChat(peer) { it.copy(messages = it.messages.filterNot { m -> m.id == "wait|$sid" }) }
+        val before = chats.value[peer]?.messages?.size ?: 0
+        apply(plain, peer, whenMs)
+        updateChat(peer) { cv ->
+            if (cv.messages.size == before + 1 && i < cv.messages.size - 1) {
+                val ms = cv.messages.toMutableList(); val m = ms.removeAt(ms.size - 1); ms.add(i, m); cv.copy(messages = ms)
+            } else cv
+        }
+        Log.i("PMRepair", "message restored in place")
+    }
+
+    /** Asks the peer to re-send what we could not decrypt. `fresh`: a new session from the peer's public bundle first
+     *  (the ask is then a PreKey message: identity, ephemeral key and prekey ids, all public). Batched 1.5 s,
+     *  at most one ask per 10 s per contact, each id asked at most 3 times. */
+    private fun requestRetry(peer: String, fresh: Boolean) {
+        if (retryJobs[peer]?.isActive == true) return
+        retryJobs[peer] = scope.launch {
+            delay(1500)
+            val since = System.currentTimeMillis() - (lastRetryAsk[peer] ?: 0L)
+            if (since < 10_000) delay(10_000 - since)
+            val open = pendingRetry[peer] ?: mutableMapOf()
+            for (sid in open.filterValues { it >= 3 }.keys) {
+                open.remove(sid)
+                updateMessage(peer, "wait|$sid") { it.copy(text = "تعذّر استلام هذه الرسالة.") }
+                Log.w("PMRepair", "gave up on one message after 3 asks")
+            }
+            if (open.isEmpty()) { persist(); return@launch }
+            val ids = open.keys.take(100)
+            ids.forEach { open[it] = (open[it] ?: 0) + 1 }
+            pendingRetry[peer] = open
+            lastRetryAsk[peer] = System.currentTimeMillis()
+            // the broken session was already dropped at failure time; one made since (our own send) is new and fine
+            Log.i("PMRepair", "asking for ${ids.size} message(s) again (fresh session: $fresh)")
+            runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "retry"); put("ids", JsonArray(ids.map(::JsonPrimitive))); put("v", 1) }) }
+                .onFailure { Log.w("PMRepair", "ask failed: ${it.javaClass.simpleName}") }
+            persist()
+        }
+    }
+
+    /** The peer could not decrypt some of our messages: re-encrypt the same payloads here and send them over the
+     *  session its ask came in on. Max 3 resends per message. */
+    private fun handleRetryAsk(p: JsonObject, peer: String) {
+        val ids = (p["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.take(100) ?: return
+        Log.i("PMRepair", "peer asked for ${ids.size} message(s)")
+        val payloads = ids.mapNotNull { sid -> resend.take(sid, peer).also { if (it == null) Log.i("PMRepair", "one asked message is not resendable") } }
+        if (payloads.isEmpty()) return
+        scope.launch {
+            for (pl in payloads) {
+                val track = pl["cid"]?.jsonPrimitive?.contentOrNull?.let { peer to it }
+                runCatching { encryptAndSend(peer, pl, track) }
+                    .onSuccess { Log.i("PMRepair", "re-sent one message (try ${pl["rtn"]})") }
+                    .onFailure { Log.w("PMRepair", "resend failed: ${it.javaClass.simpleName}") }
+            }
+        }
     }
 
     private suspend fun resync(peer: String) {
@@ -905,9 +1010,10 @@ class Core(private val context: Context) {
 
     private fun noteSent(o: JsonObject) {
         val ref = o["ref"]?.jsonPrimitive?.contentOrNull ?: return
+        o["id"]?.jsonPrimitive?.contentOrNull?.let { resend.bind(ref, it) }   // 1.9.17
         if (!ref.startsWith("m|")) return
-        val parts = ref.split("|", limit = 3)
-        if (parts.size != 3) return
+        val parts = ref.split("|")
+        if (parts.size < 3) return
         // 1:1 replies carry "id"; a group fan-out ("gsend") carries "ids"
         val got = (o["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             ?: listOfNotNull(o["id"]?.jsonPrimitive?.contentOrNull)
@@ -1193,7 +1299,8 @@ class Core(private val context: Context) {
 
     /** 1.7: «تغيّر رمز الأمان» line (tap opens the safety number); the new key has to be verified again. */
     private fun noteKeyChanged(peer: String) {
-        updateChat(peer) { it.copy(keyChanged = false, messages = it.messages + ChatMessage(UUID.randomUUID().toString(),
+        // 1.9.17: a new key has to be verified again (the flag used to survive the change)
+        updateChat(peer) { it.copy(keyChanged = false, extra = it.extra.with("verified", null), messages = it.messages + ChatMessage(UUID.randomUUID().toString(),
             L.s(R.string.s0575, displayName(peer)), false, System.currentTimeMillis(), ChatStatus.read,
             system = true, extra = buildJsonObject { put("keyNote", true) })) }
     }
@@ -1972,6 +2079,33 @@ class Core(private val context: Context) {
         updateChat(chat) { it.copy(extra = it.extra.with("mutedUntil", v)) }
         persist(false)
     }
+    // MARK: 1.9.17 contact QR (public @handle + fingerprint of the PUBLIC identity key only)
+    val qrAdd = MutableStateFlow<Pair<String, String?>?>(null)   // from a scanned code or a projectm://add link
+    val showMyQR = MutableStateFlow(false)
+    fun myContactLink(): String? { val s = secrets ?: return null; return ContactQRCodec.link(s.username, s.identity.blob()) }
+    fun isSelf(u: String) = secrets?.username == u
+    fun secretsUsername() = secrets?.username ?: ""
+
+    fun noteQRPin(user: String, fp: String) {
+        uiPrefs.edit().putString("qrPin:$user", fp).apply()
+        secrets?.trusted?.get(user)?.let { checkQRPin(user, it) }
+    }
+
+    /** Match → verified + a note; mismatch → warning line. Called when the person's key becomes known. */
+    private fun checkQRPin(peer: String, identity: ByteArray) {
+        val fp = uiPrefs.getString("qrPin:$peer", null) ?: return
+        uiPrefs.edit().remove("qrPin:$peer").apply()
+        val ok = ContactQRCodec.fingerprint(identity) == fp
+        Log.i("PMRepair", "qr pin ${if (ok) "matched" else "MISMATCH"}")
+        updateChat(peer) { c ->
+            c.copy(keyChanged = false, extra = c.extra.with("verified", if (ok) JsonPrimitive(true) else null),
+                messages = c.messages + ChatMessage(UUID.randomUUID().toString(),
+                    if (ok) "تم التحقق من التشفير عبر رمز QR." else "⚠︎ مفتاح التشفير لا يطابق رمز QR الذي مسحته. تحقّق من رمز الأمان.",
+                    false, System.currentTimeMillis(), ChatStatus.read, system = true))
+        }
+        persist(false)
+    }
+
     fun isVerified(chat: String) = (chats.value[chat]?.extra?.get("verified") as? JsonPrimitive)?.booleanOrNull == true && chats.value[chat]?.keyChanged != true
     fun setVerified(chat: String, v: Boolean) {
         updateChat(chat) { it.copy(extra = it.extra.with("verified", if (v) JsonPrimitive(true) else null)) }

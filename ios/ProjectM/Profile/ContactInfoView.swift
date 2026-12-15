@@ -162,7 +162,7 @@ struct ContactInfoView: View {
             NavigationLink { EncryptionView(peer: peer) } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("التشفير").font(Theme.plex("Regular", 17))
+                        Text("التحقق من التشفير").font(Theme.plex("Regular", 17))
                         Text(conv.verified == true && !conv.keyChanged ? String(localized: "تم التحقق من رقم الأمان.") : String(localized: "الرسائل والمكالمات مشفّرة تمامًا بين الطرفين. اضغط للتحقق."))
                             .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                     }
@@ -518,69 +518,4 @@ struct RestrictedChatView: View {
     }
 }
 
-// MARK: التشفير
-
-struct EncryptionView: View {
-    @Environment(AppModel.self) private var model
-    let peer: String
-    @State private var scanning = false
-    @State private var result: String?
-    @State private var confirmReset = false   // 2.8.4
-
-    var conv: Conversation { model.chats[peer] ?? Conversation(peer: peer) }
-
-    var body: some View {
-        List {
-            if let n = model.safetyNumber(for: peer) {
-                Section {
-                    VStack(spacing: 16) {
-                        if let qr = SafetyQR.image(SafetyQR.payload(number: n)) {
-                            Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
-                                .frame(width: 200, height: 200).padding(12)
-                                .background(Color.white, in: .rect(cornerRadius: 16))
-                        }
-                        Text(SafetyQR.grouped(n)).font(.system(.body, design: .monospaced)).multilineTextAlignment(.center)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 8)
-                } footer: {
-                    Text("قارن هذا الرقم مع \(model.displayName(peer)) وجهًا لوجه، أو امسح رمز QR من جهازه. إذا تطابق فلا يوجد طرف وسيط في المحادثة.")
-                }
-                Section {
-                    Button { scanning = true } label: { Label("مسح رمز QR", systemImage: "qrcode.viewfinder") }
-                    Toggle("تم التحقق", isOn: Binding(get: { conv.verified == true && !conv.keyChanged },
-                                                     set: { v in model.updateChat(peer) { $0.verified = v ? true : nil } }))
-                    if let result { Text(result).foregroundStyle(result.hasPrefix("✓") ? Color.green : Color.red) }
-                }
-            } else {
-                Section { Text("يظهر رقم الأمان بعد أول رسالة متبادلة.").foregroundStyle(.secondary) }
-            }
-            // 2.8.4: fixes a stuck session (e.g. different safety numbers on the two phones)
-            Section {
-                Button { confirmReset = true } label: { Label("إعادة ضبط التشفير", systemImage: "arrow.triangle.2.circlepath") }
-            } footer: {
-                Text("يبدأ جلسة تشفير جديدة مع \(model.displayName(peer)) بمفتاحه الحالي من الخادم. استخدمه إذا تعذّر فك الرسائل أو اختلف رقم الأمان بين الجهازين.")
-            }
-            .confirmationDialog("إعادة ضبط التشفير؟", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("إعادة الضبط") { Task { await model.resetEncryption(peer) } }
-            }
-        }
-        .navigationTitle("التشفير")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollEdgeEffectStyle(.soft, for: .all)
-        .fullScreenCover(isPresented: $scanning) {
-            QRScannerView { code in
-                scanning = false
-                guard let n = model.safetyNumber(for: peer) else { return }
-                if code == SafetyQR.payload(number: n) {
-                    model.updateChat(peer) { $0.verified = true }
-                    result = String(localized: "✓ تطابق الرمز. تم التحقق.")
-                    UINotificationFeedbackGenerator().notificationOccurred(.success)
-                } else {
-                    result = String(localized: "الرمز لا يطابق. لا تعتبر المحادثة متحقَّقًا منها.")
-                    UINotificationFeedbackGenerator().notificationOccurred(.error)
-                }
-            }
-        }
-    }
-}
+// MARK: التشفير: EncryptionView moved to ContactQR.swift (2.10.20)

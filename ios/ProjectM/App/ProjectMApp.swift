@@ -21,6 +21,9 @@ struct ProjectMApp: App {
             .preferredColorScheme(model.settings.theme.scheme)
             // 2.4: Face ID lock and app-switcher cover
             .overlay { if model.isRegistered && model.locked { LockScreen().environment(model) } }
+            // 2.10.20: projectm://add?u=…&f=… (contact QR / shared link)
+            .onOpenURL { url in if model.isRegistered, let p = ContactQR.parse(url.absoluteString) { model.qrAdd = p } }
+            .sheet(item: Binding(get: { model.qrAdd }, set: { model.qrAdd = $0 })) { p in QRAddPreview(parsed: p).environment(model) }
             .overlay { if model.isRegistered && covered && !model.locked { PrivacyCover() } }
             .task { CrashCollector.shared.start(); await model.checkForUpdate() }
             .onChange(of: phase) { _, p in

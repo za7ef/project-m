@@ -16,6 +16,7 @@ struct ContactsView: View {
         return q.hasPrefix("@") ? String(q.dropFirst()) : q
     }
     var queryValid: Bool { query.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
+    @State private var showMyQR = false   // 2.10.20
     var c: ContactsState { model.contacts }
 
     @State private var tabBarHidden = false   // 2.10.14
@@ -111,6 +112,9 @@ struct ContactsView: View {
             .refreshable { await model.refreshContacts() }
             .task { await model.refreshContacts() }
             .navigationTitle("جهات الاتصال")
+            // 2.10.20: add by QR
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("رمز QR", systemImage: "qrcode.viewfinder") { showMyQR = true } } }
+            .sheet(isPresented: $showMyQR) { MyQRView() }
             // 2.10.14: same tab bar pattern as the chats tab
             .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
             .onAppear { if tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = false } } }

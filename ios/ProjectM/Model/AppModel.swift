@@ -39,6 +39,10 @@ final class AppModel {
     private var stopped = false
     private var backupTask: Task<Void, Never>?
     private var lastResync: [String: Date] = [:]
+    // 2.10.20 automatic repair: server ids we could not decrypt, per peer -> requests sent so far
+    private var pendingRetry: [String: [String: Int]] = [:]
+    private var lastRetryAsk: [String: Date] = [:]
+    private var retryTask: [String: Task<Void, Never>] = [:]
 
     // calls (Phase 2)
     var call: ActiveCall?
@@ -61,7 +65,8 @@ final class AppModel {
     var translateSkip: Set<String> = []        // ids already checked (same language, emoji, failed) this session
     var translating: Set<String> = []
     var transcribing: Set<String> = []
-    var toast: String?                          // 2.10.19 short notice in the chat
+    var toast: String?
+    var qrAdd: ContactQR.Parsed?                // 2.10.20 opened from a projectm://add link                          // 2.10.19 short notice in the chat
     var transferCancel: [String: () -> Void] = [:]
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
@@ -141,8 +146,10 @@ final class AppModel {
     // MARK: persistence
 
     func persist() {
-        if let secrets { LocalStore.saveSecrets(secrets) }
+        // 2.10.20: chats first, then the ratchet state: a crash in between replays the message (deduped by cid)
+        // instead of marking it seen with no chat row
         LocalStore.saveChats(chats)
+        if let secrets { LocalStore.saveSecrets(secrets) }
         LocalStore.saveJSON(groups, LocalStore.groupsURL)
         LocalStore.saveJSON(lists, LocalStore.listsURL)
         LocalStore.saveJSON(statuses, LocalStore.statusesURL)
@@ -287,7 +294,10 @@ final class AppModel {
                 s.groupKeys = b.groupKeys
                 if let st = b.settings { settings = st }
                 if let lib = b.stickers { restoreStickers(lib, files: b.stickerFiles ?? [:]) }
-                s.sessions = b.sessions
+                // 2.10.20: ratchet sessions in a backup are always older than the live ones on the peers' phones;
+                // restoring them was the main source of «تعذّر فك التشفير». Start every chat fresh instead
+                // (identity is the same, so no key-change line; peers' queued messages heal through retry).
+                DiagLog.add("restore: dropped \(b.sessions.count) stale sessions")
                 s.trusted = b.trusted
                 // keep old private prekeys so messages queued while logged out still decrypt
                 s.signedPreKeys = b.signedPreKeys
@@ -722,6 +732,11 @@ final class AppModel {
             Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
             return
         }
+        if s.seenIds?.contains(id) == true {
+            DiagLog.add("pm1: duplicate delivery skipped")
+            Task { try? await sendFrame(["t": "ack", "ids": [id]]) }
+            return
+        }
         do {
             var wire = body
             var session = s.sessions[sender]
@@ -746,25 +761,36 @@ final class AppModel {
                     session = try PM1Session.respond(identity: s.identity, spkPriv: spk, opkPriv: opk, info: info)
                     if let o = info.opkId { s.oneTimePreKeys.removeValue(forKey: o) }
                     if s.trusted[sender] == nil { s.trusted[sender] = info.identity }
+                    let pinned = info.identity, who = sender
+                    Task { @MainActor in self.checkQRPin(who, identity: pinned) }   // 2.10.20
                 }
             }
             guard var sess = session else { throw PM1Error.badMessage }
             let plain = try sess.decrypt(wire)
             s.sessions[sender] = sess
+            markSeen(&s, id)
             secrets = s
-            apply(payload: plain, from: sender, date: ts)
+            applyRepaired(plain, from: sender, date: ts)
+            if let p = pendingRetry[sender], !p.isEmpty, (lastRetryAsk[sender]?.timeIntervalSinceNow ?? -999) < -20 {
+                // the session works again but some asks are still open (e.g. lost in a session race): ask over it
+                requestRetry(sender, fresh: false)
+            }
         } catch {
-            if !(error is SessionRace) { DiagLog.add("decrypt failed from a contact: \(Swift.type(of: error))") }
+            DiagLog.add("pm1: decrypt failed type \(type): \(Swift.type(of: error))")
+            if var s2 = secrets { markSeen(&s2, id); secrets = s2 }
+            // 2.10.20: no manual reset. Keep a placeholder, tear the session down and ask the sender (over a fresh
+            // session built from our side) to re-encrypt this message. Only server ids and public keys travel.
+            addWaitingPlaceholder(sender, sid: id, date: ts)
+            var open = pendingRetry[sender] ?? [:]
+            if open[id] == nil { open[id] = 0 }
+            pendingRetry[sender] = open
             if error is SessionRace {
-                // both sides started a session; ours wins. Send a sync over it right away so the peer
-                // adopts our session instead of waiting (otherwise its messages are dropped silently).
-                Task { try? await encryptAndSend(peer: sender, payload: ["kind": "sync", "v": 1]) }
+                // both sides started a session; ours wins. The ask goes over it right away, so the peer adopts it.
+                requestRetry(sender, fresh: false)
             } else {
                 // type 2: our session is out of date; type 3: the PreKey refers to a key that is gone
-                // (for example a one-time key already used by a deleted session). Either way start fresh.
-                appendSystem(to: sender, String(localized: "تعذّر فك تشفير رسالة."), date: ts)
                 secrets?.sessions.removeValue(forKey: sender)
-                Task { await resync(sender) }
+                requestRetry(sender, fresh: true)
             }
         }
         persist()
@@ -775,7 +801,7 @@ final class AppModel {
     func apply(payload: Data, from peer: String, date: Date, gid: String? = nil) {
         guard let p = try? JSONSerialization.jsonObject(with: payload) as? [String: Any], let kind = p["kind"] as? String else { return }
         // a group member who is not a contact may only send group key material and receipts over 1:1
-        if gid == nil, contactsKnown, !isContact(peer), !["gkeys", "sync", "read"].contains(kind) { return }
+        if gid == nil, contactsKnown, !isContact(peer), !["gkeys", "sync", "read", "retry"].contains(kind) { return }
         // 2.5 statuses never land in a chat
         if gid == nil, ["status", "statusSeen", "statusDelete"].contains(kind) { handleStatusPayload(kind, p, from: peer, date: date); return }
         let chat = gid.map(ChatID.group) ?? peer
@@ -838,6 +864,9 @@ final class AppModel {
             }
         case "sync":
             return  // empty message that only starts a fresh session
+        case "retry":
+            if gid == nil { handleRetryAsk(p, from: peer) }
+            return
         case "call":
             handleCallSignal(p, from: peer)
             return
@@ -905,13 +934,113 @@ final class AppModel {
             sess = try PM1Session.initiate(identity: s.identity, bundleIdentity: ib, spkId: b.signedPreKey.id, spkPub: spk, spkSig: sig,
                                            opkId: b.preKey?.id, opkPub: b.preKey.flatMap { Data(base64Encoded: $0.pub) })
             s.trusted[peer] = ib
+            Task { @MainActor in self.checkQRPin(peer, identity: ib) }   // 2.10.20
         }
         let (type, wire) = try sess.encrypt(try JSONSerialization.data(withJSONObject: payload))
         s.sessions[peer] = sess
         secrets = s
+        let ref = track.map { "m|\($0.0)|\($0.1)|\(UUID().uuidString.prefix(8))" } ?? UUID().uuidString
+        ResendCache.put(ref: ref, peer: peer, payload: payload)   // 2.10.20: on-device only, for automatic retry
         persist()
-        let ref = track.map { "m|\($0.0)|\($0.1)" } ?? UUID().uuidString
         try await sendFrame(["t": "send", "ref": ref, "to": peer, "type": type, "body": wire.base64EncodedString()])
+    }
+
+    // MARK: 2.10.20 automatic session repair
+
+    private func markSeen(_ s: inout Secrets, _ id: String) {
+        var seen = s.seenIds ?? []
+        seen.append(id)
+        if seen.count > 3000 { seen.removeFirst(seen.count - 3000) }
+        s.seenIds = seen
+    }
+
+    /// Gray «بانتظار هذه الرسالة…» row standing in for a message that could not be decrypted yet.
+    private func addWaitingPlaceholder(_ peer: String, sid: String, date: Date) {
+        let pid = "wait|\(sid)"
+        guard chats[peer]?.messages.contains(where: { $0.id == pid }) != true else { return }
+        var m = ChatMessage(id: pid, text: String(localized: "بانتظار هذه الرسالة…"), outgoing: false, date: date, status: .received)
+        m.system = true
+        chats[peer, default: Conversation(peer: peer)].messages.append(m)
+    }
+
+    /// Applies a payload; a resend («rt» = the original server id) takes the placeholder's place in the chat.
+    private func applyRepaired(_ plain: Data, from peer: String, date: Date) {
+        guard let p = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], let sid = p["rt"] as? String else {
+            apply(payload: plain, from: peer, date: date); return
+        }
+        pendingRetry[peer]?.removeValue(forKey: sid)
+        let pid = "wait|\(sid)"
+        guard var c = chats[peer], let i = c.messages.firstIndex(where: { $0.id == pid }) else {
+            DiagLog.add("repair: resend arrived (no placeholder)")
+            apply(payload: plain, from: peer, date: date); return
+        }
+        let when = c.messages[i].date
+        c.messages.remove(at: i)
+        chats[peer] = c
+        let before = chats[peer]?.messages.count ?? 0
+        apply(payload: plain, from: peer, date: when)
+        // move the new row back to where the placeholder was
+        if var c2 = chats[peer], c2.messages.count == before + 1, i < c2.messages.count - 1 {
+            let m = c2.messages.removeLast()
+            c2.messages.insert(m, at: i)
+            chats[peer] = c2
+        }
+        DiagLog.add("repair: message restored in place")
+    }
+
+    /// Asks the peer to re-send the messages we could not decrypt. `fresh`: build a new session from the peer's
+    /// public bundle first (the ask is then a PreKey message: identity, ephemeral and prekey ids, all public).
+    /// Batched for 1.5 s, at most one ask per 10 s per contact, each id asked at most 3 times.
+    private func requestRetry(_ peer: String, fresh: Bool) {
+        guard retryTask[peer] == nil else { return }
+        retryTask[peer] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self else { return }
+            if let t = self.lastRetryAsk[peer], t.timeIntervalSinceNow > -10 {
+                try? await Task.sleep(for: .seconds(10 + t.timeIntervalSinceNow))
+            }
+            defer { self.retryTask[peer] = nil }
+            var open = self.pendingRetry[peer] ?? [:]
+            for (sid, n) in open where n >= 3 {
+                open.removeValue(forKey: sid)
+                if var c = self.chats[peer], let i = c.messages.firstIndex(where: { $0.id == "wait|\(sid)" }) {
+                    c.messages[i].text = String(localized: "تعذّر استلام هذه الرسالة.")
+                    self.chats[peer] = c
+                }
+                DiagLog.add("repair: gave up on one message after 3 asks")
+            }
+            self.pendingRetry[peer] = open
+            guard !open.isEmpty else { self.persist(); return }
+            let ids = Array(open.keys.prefix(100))
+            for sid in ids { open[sid] = (open[sid] ?? 0) + 1 }
+            self.pendingRetry[peer] = open
+            self.lastRetryAsk[peer] = Date()
+            // the broken session was already dropped at failure time; a session made since (by our own send) is new and fine
+            DiagLog.add("repair: asking for \(ids.count) message(s) again (fresh session: \(fresh))")
+            do { try await self.encryptAndSend(peer: peer, payload: ["kind": "retry", "ids": ids, "v": 1]) }
+            catch { DiagLog.add("repair: ask failed: \(Swift.type(of: error))") }
+            self.persist()
+        }
+    }
+
+    /// The peer could not decrypt some of our messages. Its ask came in on a session that works (often a brand-new one
+    /// it just built), so re-encrypt the same payloads on this phone and send them over it. Max 3 resends per message.
+    private func handleRetryAsk(_ p: [String: Any], from peer: String) {
+        let ids = (p["ids"] as? [String] ?? []).prefix(100)
+        DiagLog.add("repair: peer asked for \(ids.count) message(s)")
+        var payloads: [[String: Any]] = []
+        for sid in ids {
+            if let pl = ResendCache.take(sid: sid, peer: peer) { payloads.append(pl) }
+            else { DiagLog.add("repair: one asked message is not resendable (unknown/expired/3 tries)") }
+        }
+        guard !payloads.isEmpty else { return }
+        Task {
+            for pl in payloads {
+                let track = (pl["cid"] as? String).map { (peer, $0) }
+                do { try await encryptAndSend(peer: peer, payload: pl, track: track); DiagLog.add("repair: re-sent one message (try \(pl["rtn"] as? Int ?? 0))") }
+                catch { DiagLog.add("repair: resend failed: \(Swift.type(of: error))") }
+            }
+        }
     }
 
     /// Starts a fresh session with a contact (at most once a minute per contact).
@@ -1063,9 +1192,12 @@ final class AppModel {
 
     /// The server's "sent" reply carries the ids of our queued copies; remember them for «حذف لدى الجميع».
     func noteSent(_ obj: [String: Any]) {
-        guard let ref = obj["ref"] as? String, ref.hasPrefix("m|") else { return }
-        let parts = ref.split(separator: "|", maxSplits: 2).map(String.init)
-        guard parts.count == 3 else { return }
+        guard let ref = obj["ref"] as? String else { return }
+        if let sid = obj["id"] as? String { ResendCache.bind(ref: ref, sid: sid) }   // 2.10.20
+        guard ref.hasPrefix("m|") else { return }
+        // 2.10.20: 1:1 refs carry a short nonce after the cid ("m|chat|cid|nonce") so a resend gets its own entry
+        let parts = ref.split(separator: "|").map(String.init)
+        guard parts.count >= 3 else { return }
         let ids = (obj["ids"] as? [String]) ?? ((obj["id"] as? String).map { [$0] } ?? [])
         // copy → mutate → assign. The old one-liner `chats[k]?.messages[i].serverIds = (chats[k]?…) + ids` read `chats`
         // on the right-hand side while the optional-chained write access on the left was already open (the RHS of an

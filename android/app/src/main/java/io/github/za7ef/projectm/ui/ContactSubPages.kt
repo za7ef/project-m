@@ -213,55 +213,12 @@ private fun Swatches(options: List<Color>, current: Color?, pick: (Color) -> Uni
     }
 }
 
-@Composable
-fun EncryptionPage(core: Core, peer: String, back: () -> Unit, onReset: () -> Unit) {
-    val ctx = LocalContext.current
-    val n = remember { core.safetyNumber(peer) }
-    var verified by remember { mutableStateOf(core.isVerified(peer)) }
-    var scanning by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<String?>(null) }
-    val qr = remember(n) { n?.let { SafetyQR.bitmap(SafetyQR.payload(it))?.asImageBitmap() } }
-    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) scanning = true else result = L.s(R.string.s1098) }
-    ListPage(L.s(R.string.s0288), back) {
-        if (n != null) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    qr?.let { Image(it, L.s(R.string.s0719), filterQuality = FilterQuality.None, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp).size(200.dp)) }
-                    Text(SafetyQR.grouped(n), fontFamily = FontFamily.Monospace, fontSize = 17.sp, textAlign = TextAlign.Center,
-                        style = TextStyle(textDirection = TextDirection.Ltr), modifier = Modifier.padding(top = 16.dp))
-                }
-                IOSFooter(L.s(R.string.s0790, core.displayName(peer)))
-            }
-            item {
-                IOSCard {
-                    IOSRow(L.s(R.string.s0938), PMIcon.qr, color = PM.accent) {
-                        if (ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true
-                        else camPerm.launch(Manifest.permission.CAMERA)
-                    }
-                    IOSRow(L.s(R.string.s0589), toggle = verified, onToggle = { verified = it; core.setVerified(peer, it) })
-                    result?.let { Text(it, color = if (it.startsWith("✓")) PM.green else PM.danger, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
-                }
-            }
-        } else item { IOSCard { Text(L.s(R.string.s1063), color = PM.secondary, modifier = Modifier.padding(20.dp)) } }
-        item {
-            IOSCard { IOSRow(L.s(R.string.s0146), PMIcon.refresh, color = PM.accent) { onReset() } }
-            IOSFooter(L.s(R.string.s1046, core.displayName(peer)))
-        }
-    }
-    if (scanning) FullScreen({ scanning = false }) {
-        QRScanner(onCode = { code ->
-            scanning = false
-            val ok = n != null && code == SafetyQR.payload(n)
-            result = if (ok) L.s(R.string.s1097) else if (code.startsWith("pm-safety:")) L.s(R.string.s1099) else L.s(R.string.s1100)
-            if (ok) { verified = true; core.setVerified(peer, true) }
-        }, close = { scanning = false })
-    }
-}
+// 1.9.17: EncryptionPage («التحقق من التشفير») moved to ContactQR.kt
 
 /** Camera2 preview + in-app QR decode (core/QR.kt) of the luminance plane (no Play services). */
 @SuppressLint("MissingPermission")
 @Composable
-private fun QRScanner(onCode: (String) -> Unit, close: () -> Unit) {
+internal fun QRScanner(onCode: (String) -> Unit, close: () -> Unit) {
     val ctx = LocalContext.current
     var err by remember { mutableStateOf<String?>(null) }
     val thread = remember { HandlerThread("pm.qr").apply { start() } }

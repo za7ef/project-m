@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var confirmLogout = false
     @State private var showPassword = false
 
+    @State private var showMyQR = false   // 2.10.20
     var body: some View {
         NavigationStack {
             List {
@@ -47,6 +48,7 @@ struct SettingsView: View {
                             Label("المعرّف العام", systemImage: "at")
                         }
                     }
+                    Button { showMyQR = true } label: { Label("رمز QR الخاص بي", systemImage: "qrcode") }   // 2.10.20
                     LabeledContent {
                         Text(model.loginName ?? "").environment(\.layoutDirection, .leftToRight).foregroundStyle(.secondary)
                     } label: { Label("اسم الدخول", systemImage: "person.text.rectangle") }
@@ -100,6 +102,7 @@ struct SettingsView: View {
             .navigationTitle("الإعدادات")
             .scrollEdgeEffectStyle(.soft, for: .all)
             .sheet(isPresented: $showPassword) { PasswordSheet(hasPassword: model.secrets?.vaultKey != nil) }
+            .sheet(isPresented: $showMyQR) { MyQRView() }
             .confirmationDialog("تسجيل الخروج؟", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("تسجيل الخروج", role: .destructive) { Task { await model.logout() } }
             } message: {

@@ -138,6 +138,7 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                 IOSCard(top = 0) {
                     IOSRow(L.s(R.string.s0388), PMIcon.at, value = "@$user", chevron = true) { go(Page.handle) }
                     IOSRow(L.s(R.string.s0197), PMIcon.idCard, value = core.loginName ?: "")
+                    IOSRow("رمز QR الخاص بي", PMIcon.qr, chevron = true) { core.showMyQR.value = true }   // 1.9.17
                 }
                 IOSFooter(L.s(R.string.s0395))
             }
