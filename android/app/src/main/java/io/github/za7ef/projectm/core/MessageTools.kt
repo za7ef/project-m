@@ -27,6 +27,7 @@ import io.github.za7ef.projectm.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
@@ -141,6 +142,7 @@ class MessageTools(private val core: Core) {
 
     // MARK: transcription (Android 13+: the on-device recognizer reads decoded PCM from a file descriptor)
 
+    @android.annotation.SuppressLint("NewApi")
     fun transcribe(m: ChatMessage, chat: String) {
         val f = core.localFile(m) ?: run { core.lastError.value = "نزّل الرسالة الصوتية أولًا."; return }
         if (Build.VERSION.SDK_INT < 33) { core.lastError.value = "تحويل الصوت إلى نص على الجهاز يحتاج أندرويد 13 أو أحدث."; Log.i(TAG, "transcribe: API ${Build.VERSION.SDK_INT}"); return }
@@ -206,6 +208,7 @@ class MessageTools(private val core: Core) {
     }.onFailure { Log.w(TAG, "decode failed", it) }.getOrNull()
 
     /** Must run on the main thread (SpeechRecognizer). Returns the joined text, or null. */
+    @androidx.annotation.RequiresApi(33)
     private suspend fun recognize(pcm: Pcm, lang: String): String? = suspendCancellableCoroutine { c ->
         val sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(core.appContext)
         val pfd = ParcelFileDescriptor.open(pcm.file, ParcelFileDescriptor.MODE_READ_ONLY)

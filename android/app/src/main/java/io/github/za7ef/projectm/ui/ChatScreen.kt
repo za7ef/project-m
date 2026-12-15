@@ -139,6 +139,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var replying by remember(peer) { mutableStateOf<ReplyRef?>(null) }        // 1.9.14 «رد»
     var forwarding by remember { mutableStateOf<ChatMessage?>(null) }         // 1.9.14 «إعادة توجيه»
+    var memberInfo by remember { mutableStateOf<String?>(null) }              // 1.9.15 avatar tap in groups
     var showSafety by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showContact by remember { mutableStateOf(false) }
@@ -315,7 +316,12 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                             Box(Modifier.jellyRow(listState, r.key, jellyLag)) { when (r) {
                                 is Row_.Day -> DayCapsule(r.label)
                                 is Row_.Unread -> UnreadBar(r.count)
-                                is Row_.Album -> PhotoStack(core, peer, r.items, Modifier.animateItem()) { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, if (kind == AttachmentKind.video) "video/mp4" else "image/jpeg") }
+                                is Row_.Album -> PhotoStack(core, peer, r.items, Modifier.animateItem(),
+                                    // 1.9.15: group avatar lane (avatar only when the next message is not from the same sender)
+                                    avatar = r.items.first().let { f -> if (f.outgoing || f.sender == null || !peer.startsWith("g:")) null else {
+                                        val ms = conv?.messages ?: emptyList(); val nx = ms.getOrNull(ms.indexOfFirst { it.id == r.items.last().id } + 1)
+                                        nx == null || nx.outgoing || nx.sender != f.sender || nx.system == true } },
+                                    onMember = { memberInfo = it }) { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, if (kind == AttachmentKind.video) "video/mp4" else "image/jpeg") }
                                 is Row_.Call -> CallBubble(r.c) { startCall(peer, r.c.video) }
                                 is Row_.Receipt -> Box(Modifier.fillMaxWidth()) {
                                     var showReaders by remember { mutableStateOf(false) }
@@ -334,7 +340,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                 is Row_.Msg -> FlyIn(r.m.id !in seen && r.m.outgoing, reduceMotion, Modifier.animateItem(), onDone = { seen.add(r.m.id) }) { Bubble(core, peer, r.m, r.tail, r.gapAbove,
                                     onOpen = { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, r.m.attachment?.mime ?: "image/jpeg") },
                                     onReply = { replying = core.tools.replyRef(r.m, peer); editing = null },
-                                    onForward = { forwarding = r.m },
+                                    onForward = { forwarding = r.m }, onMember = { memberInfo = it },
                                     onEdit = { editing = r.m; replying = null; draft = r.m.text }, onCopy = {
                                     val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("text", r.m.text))
@@ -451,6 +457,8 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     if (showGames) GamePickerSheet(core, peer) { showGames = false }
     openGame?.let { (gid_, chat_) -> if (chat_ == peer) FullScreen({ core.openGame.value = null }) { GameScreen(core, gid_, chat_) { core.openGame.value = null } } }
 
+    memberInfo?.let { u -> ContactInfoScreen(core, u, onDismiss = { memberInfo = null }, onCall = { startCall(u, it) },
+        onSearch = { memberInfo = null }, onEncryption = { memberInfo = null }, onReset = { memberInfo = null }, onCleared = { memberInfo = null }) }
     if (showContact) ContactInfoScreen(core, peer, onDismiss = { showContact = false }, onCall = { startCall(peer, it) },
         onSearch = { searching = true },
         onEncryption = { showContact = false; showSafety = true }, onReset = { showContact = false; confirmResetGlobal.value = true },
@@ -769,7 +777,7 @@ private fun KeyChangedBanner(accept: () -> Unit) {
 @Composable
 private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onOpen: (File, AttachmentKind) -> Unit,
                    onEdit: () -> Unit, onCopy: () -> Unit, highlight: Boolean = false,
-                   onReply: () -> Unit = {}, onForward: () -> Unit = {}) {
+                   onReply: () -> Unit = {}, onForward: () -> Unit = {}, onMember: (String) -> Unit = {}) {
     // 1.8: «سمة الدردشة» colours (per chat, like iOS); text turns black on light bubbles
     val custom = if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")
     // 1.9.5 iMessage glass: incoming = ~50 % dark-gray tint (the wallpaper shows through), outgoing slightly translucent
@@ -790,7 +798,14 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
     Column(Modifier.fillMaxWidth().padding(top = if (gapAbove) 8.dp else 2.dp), horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
         // groups: the sender's name above the first bubble of a run
         if (!m.outgoing && gapAbove && m.sender != null) Text(core.displayName(m.sender), color = PM.secondary, fontSize = 12.sp,
-            maxLines = 1, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 2.dp))
+            maxLines = 1, modifier = Modifier.padding(start = if (peer.startsWith("g:")) 50.dp else 14.dp, end = 14.dp, bottom = 2.dp))
+        // 1.9.15: groups: the sender's avatar (28 dp) on the bubbles' outer side, only on the last bubble of a run;
+        // the other rows keep the same blank so the bubbles line up. Tap = the member's info.
+        val lane = !m.outgoing && m.sender != null && peer.startsWith("g:")
+        Row(verticalAlignment = Alignment.Bottom) {
+        if (lane) Box(Modifier.padding(start = 6.dp, end = 2.dp, bottom = 2.dp).size(28.dp)) {
+            if (tail) Box(Modifier.clip(CircleShape).clickable { onMember(m.sender!!) }) { Avatar(core, m.sender!!, 28.dp) }
+        }
         Box {
             val att = m.deleted != true && m.attachment != null
             val sticker = att && m.attachment?.kind == AttachmentKind.sticker
@@ -902,6 +917,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 }
             })
+        }
         }
         m.reaction?.let {
             Text(it, fontSize = 15.sp, modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 10.dp)

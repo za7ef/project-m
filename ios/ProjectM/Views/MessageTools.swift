@@ -243,12 +243,17 @@ struct ReplyQuote: View {
     @Environment(AppModel.self) private var model
     let ref: ReplyRef
     let color: Color
+    var nameColor: Color {
+        guard let s = ref.sender, s != model.me else { return Theme.accent }
+        return Theme.avatarGradients[abs(s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % Theme.avatarGradients.count][1]
+    }
     var body: some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3)
+            RoundedRectangle(cornerRadius: 2).fill(nameColor).frame(width: 3)
             VStack(alignment: .leading, spacing: 1) {
+                // 2.10.18: the member's own name color (same as the sender row in groups); «أنت» for own messages
                 Text(ref.sender == model.me ? String(localized: "أنت") : ref.sender.map { model.displayName($0) } ?? "")
-                    .font(Theme.plex("SemiBold", 12)).foregroundStyle(Theme.accent)
+                    .font(Theme.plex("SemiBold", 12)).foregroundStyle(nameColor)
                 Text(ref.text).font(Theme.plex("Regular", 12)).foregroundStyle(color.opacity(0.75)).lineLimit(2)
             }
             Spacer(minLength: 0)
@@ -337,5 +342,32 @@ struct TranscriptView: View {
             .frame(width: 210, alignment: .leading)
             .padding(.horizontal, 10).padding(.bottom, 6)
         }.buttonStyle(.plain)
+    }
+}
+
+struct MemberRef: Identifiable { let id: String }
+
+/// 2.10.18: groups: the sender's avatar (28 pt) beside incoming bubbles, on the screen's right (the bubbles' outer side),
+/// only on the last bubble of a run; the other rows keep an equal blank so the bubbles line up. 1:1 and own rows pass through.
+struct GroupAvatarLane<Content: View>: View {
+    let member: String?
+    let show: Bool
+    let dir: LayoutDirection
+    let onTap: (String) -> Void
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if let member {
+            HStack(alignment: .bottom, spacing: 4) {
+                content().environment(\.layoutDirection, dir).frame(maxWidth: .infinity)
+                Group {
+                    if show { PeerAvatar(peer: member, size: 28).onTapGesture { onTap(member) } }
+                    else { Color.clear }
+                }
+                .frame(width: 28, height: 28).padding(.trailing, 6).padding(.bottom, 2)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        } else {
+            content()
+        }
     }
 }

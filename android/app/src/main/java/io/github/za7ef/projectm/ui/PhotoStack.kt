@@ -78,7 +78,8 @@ private fun StackCard(core: Core, m: ChatMessage, w: Dp, h: Dp, modifier: Modifi
 }
 
 @Composable
-fun PhotoStack(core: Core, peer: String, items: List<ChatMessage>, modifier: Modifier = Modifier, onOpen: (File, AttachmentKind) -> Unit) {
+fun PhotoStack(core: Core, peer: String, items: List<ChatMessage>, modifier: Modifier = Modifier,
+               avatar: Boolean? = null, onMember: (String) -> Unit = {}, onOpen: (File, AttachmentKind) -> Unit) {
     val list = remember(items, peer) { items }
     val n = list.size
     val outgoing = list.first().outgoing
@@ -149,6 +150,10 @@ fun PhotoStack(core: Core, peer: String, items: List<ChatMessage>, modifier: Mod
                 }
             }
             if (outgoing) Spacer(Modifier.weight(1f))
+            // 1.9.15: groups: the sender's avatar on the outer (right) side, bottom-aligned; a blank of the same width otherwise
+            if (avatar != null) Box(Modifier.align(Alignment.Bottom).padding(start = 2.dp, end = 6.dp, bottom = 2.dp).size(28.dp)) {
+                if (avatar) Box(Modifier.clip(CircleShape).clickable { onMember(list.first().sender!!) }) { Avatar(core, list.first().sender!!, 28.dp) }
+            }
         }
     }
 

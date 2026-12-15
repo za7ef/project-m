@@ -37,6 +37,8 @@ struct ChatView: View {
     @State private var editing: ChatMessage?
     @State private var replying: ReplyRef?         // 2.10.17 «رد»
     @State private var forwarding: ChatMessage?    // 2.10.17 «إعادة توجيه»
+    @State private var memberInfo: MemberRef?       // 2.10.18 tap on a member's avatar
+    @Environment(\.layoutDirection) private var chatDir
     // 2.10.4: link preview for the first https URL in the draft (sender-side fetch, 600 ms after typing stops)
     @State private var linkPreview: LinkPreview?
     @State private var linkDismissed: String?
@@ -121,6 +123,7 @@ struct ChatView: View {
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
             .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+            .sheet(item: $memberInfo) { r in ContactInfoView(peer: r.id, onSearch: {}).scrollEdgeEffectStyle(.soft, for: .all) }
             .background { TranslationRunner(chat: peer) }
             .fullScreenCover(item: $editingStaged) { st in
                 MediaEditor(media: st.media, sendTitle: String(localized: "تم"), onRetake: { editingStaged = nil }) { result, caption in
@@ -359,14 +362,25 @@ struct ChatView: View {
             if let run = albumRun(i, messages) {
                 // 2.10.6: photos sent together = one iMessage-style stack on the first row; the others are empty rows
                 if run.isEmpty { Color.clear.frame(height: 0) }
-                else { PhotoStackRow(items: run, peer: peer) }
+                else {
+                    // 2.10.18: group avatar lane (avatar only when the next message is from someone else)
+                    let nx: ChatMessage? = i + run.count < messages.count ? messages[i + run.count] : nil
+                    GroupAvatarLane(member: gid != nil && !m.outgoing ? m.sender : nil,
+                                    show: nx == nil || nx?.outgoing == true || nx?.sender != m.sender || nx?.system == true,
+                                    dir: chatDir, onTap: { memberInfo = MemberRef(id: $0) }) {
+                        PhotoStackRow(items: run, peer: peer)
+                    }
+                }
             } else {
+            GroupAvatarLane(member: gid != nil && !m.outgoing && m.system != true && m.call == nil ? m.sender : nil, show: last, dir: chatDir,
+                            onTap: { memberInfo = MemberRef(id: $0) }) {
             BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
                       highlight: searching ? query : "", current: searching && currentHit == m.id,
                       onEdit: { editing = $0; replying = nil; draft = $0.text; focused = true }, onDelete: { deleting = $0 },
                       onReply: { replying = model.replyRef(for: $0, chat: peer); editing = nil; focused = true },
                       onForward: { forwarding = $0 },
                       onBubbleFrame: ghost?.id == m.id ? { r in ghostTarget(r) } : nil)
+            }
                 .opacity(ghost?.id == m.id ? 0 : 1)       // the real row shows once the ghost lands on it
                 // 2.8.1: text rows are animated by the ghost only (b11 also offset the row, so the ghost's target moved = landing jump)
                 .modifier(SendFlight(active: flyingID == m.id && !flyingText, fromY: fieldTop, text: flyingText) {
