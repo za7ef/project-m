@@ -69,4 +69,4 @@ jobs:
           VERSION=$(grep MARKETING_VERSION ios/project.yml | head -1 | cut -d'"' -f2)
           BUILD=$(grep CURRENT_PROJECT_VERSION ios/project.yml | head -1 | cut -d'"' -f2)
           gh release create "$GITHUB_REF_NAME" ios/build/ProjectM.ipa \
-            --title "Project M $VERSION (Build $BUILD)" --notes-file RELEASE_NOTES.md
+            --title "Wasm Chat $VERSION (Build $BUILD)" --notes-file RELEASE_NOTES.md
