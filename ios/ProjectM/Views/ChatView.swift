@@ -49,6 +49,7 @@ struct ChatView: View {
     @State private var settling = true
     // 2.10.6 fix: once the reader touches the list, the opening auto-pin stops for good (it used to jump back down)
     @State private var userScrolled = false
+    @State private var bottomProxy: ScrollViewProxy?   // 2.10.11: scroll-down via ScrollViewReader
     @State private var dragging = false
     @State private var atBottom = true
     // 2.10.6: «N رسالة غير مقروءة» bar (fixed when the chat opens) and the scroll-to-bottom button's badge
@@ -87,7 +88,13 @@ struct ChatView: View {
         messageScroller
             .safeAreaInset(edge: .bottom) {
                 // 2.10.6: the scroll-to-bottom button floats just above the composer
-                bottomBar.overlay(alignment: .topTrailing) { scrollDownButton.offset(y: -52).animation(.smooth(duration: 0.25), value: showDown && !atBottom) }   // RTL: the left side, like WhatsApp in Arabic
+                bottomBar
+            }
+            // 2.10.11: the button is an overlay of the list itself (sits in the safe area, just above the composer),
+            // not offset 52 pt outside the composer's inset, where the list could take the touch
+            .overlay(alignment: .bottomTrailing) {
+                scrollDownButton.padding(.bottom, 10).zIndex(100)
+                    .animation(.smooth(duration: 0.25), value: showDown && !atBottom)
             }
             .overlay { ghostLayer }
             .navigationBarTitleDisplayMode(.inline)
@@ -150,8 +157,11 @@ struct ChatView: View {
     // MARK: body parts (split up to keep the type checker fast)
 
     var messageScroller: some View {
-        ScrollView {
-            messageStack
+        ScrollViewReader { proxy in
+            ScrollView {
+                messageStack
+            }
+            .onAppear { bottomProxy = proxy }
         }
         // short chats fill from the top (alignment only matters when the content is shorter than the screen)
         .defaultScrollAnchor(.top, for: .alignment)
@@ -265,21 +275,18 @@ struct ChatView: View {
     func jumpToBottom() {
         var t = Transaction()
         t.disablesAnimations = true
-        withTransaction(t) { scrollToNewest() }
+        withTransaction(t) { scrollPos.scrollTo(edge: .bottom) }   // pinning keeps the proven edge path
     }
 
-    /// 2.10.10: the real cause of the dead scroll-down button. Without `.scrollTargetLayout` the ScrollPosition
-    /// doesn't follow the user's scrolling, so it still reads «edge .bottom» from the last programmatic scroll;
-    /// `scrollTo(edge: .bottom)` then sets the SAME value and SwiftUI does nothing. Now, when it already says
-    /// bottom, it first goes to the newest message's id (a different value, so it always scrolls), and right after
-    /// to the bottom edge (so the status line and bottom margin are included).
+    static let bottomAnchorID = "bottom-anchor"
+
+    /// 2.10.11: the concrete cause of the dead button: `ScrollPosition.scrollTo(id:)` only resolves views inside a
+    /// `.scrollTargetLayout()`, which this list doesn't have, so the 2.10.10 id path was a no-op; and once the user
+    /// had scrolled by hand, `scrollTo(edge: .bottom)` wrote the value it already held. ScrollViewReader's proxy
+    /// works with any `.id` in the tree, including an unrealized lazy row, so the button goes through it now.
     func scrollToNewest() {
-        if scrollPos.edge == .bottom, let last = conversation.messages.last?.id {
-            scrollPos.scrollTo(id: last, anchor: .bottom)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { withAnimation(.smooth(duration: 0.2)) { scrollPos.scrollTo(edge: .bottom) } }
-        } else {
-            scrollPos.scrollTo(edge: .bottom)
-        }
+        if let p = bottomProxy { p.scrollTo(Self.bottomAnchorID, anchor: .bottom) }
+        else { scrollPos.scrollTo(edge: .bottom) }
     }
 
     var messageStack: some View {
@@ -298,6 +305,8 @@ struct ChatView: View {
                     .id("typing")
                     .transition(.scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity))
             }
+            // 2.10.11: a fixed bottom anchor (last child, outside every group) for the scroll-down button
+            Color.clear.frame(height: 1).id(Self.bottomAnchorID)
         }
         .animation(.spring(duration: 0.35, bounce: 0.25), value: model.isTyping(peer))
         .padding(.horizontal, 12)
@@ -1666,15 +1675,21 @@ extension ChatView {
     @ViewBuilder var scrollDownButton: some View {
         if pinnedOnce && showDown && !atBottom && !searching {
             Button {
+                pmCallLog.info("down tapped (proxy: \(bottomProxy != nil), atBottom: \(atBottom), dragging: \(dragging))")
                 newWhileUp = 0
                 hideDown()
                 userScrolled = true; dragging = false      // an explicit tap always scrolls, whatever the pin guards say
                 withAnimation(.smooth) { scrollToNewest() }
+                // a second, instant pass once lazy rows near the end have real heights
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    if !atBottom { pmCallLog.info("down: second pass"); scrollToNewest() }
+                }
             } label: {
                 Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 40, height: 40)
                     .glassEffect(.regular.interactive(), in: .circle)
+                    .contentShape(Circle())
                     .overlay(alignment: .top) {
                         if newWhileUp > 0 {
                             Text(newWhileUp > 99 ? "99+" : "\(newWhileUp)")

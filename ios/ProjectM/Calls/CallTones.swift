@@ -81,20 +81,42 @@ final class CallTones {
         }
     }
 
-    func startRingback(attempt: Int = 0) {
-        guard engine == nil, pendingEnd == nil, ringbackWanted(), let buf = ringback else { return }
+    /// 2.10.11: ONE engine path for both tones (the busy tone's, which is audible). A fresh engine is built every
+    /// time, with the mixer→output link made explicitly at the CURRENT hardware format. The ringback starts ~150 ms
+    /// after CallKit's didActivate, while CallKit/VoiceChat is still settling the route and sample rate; the old
+    /// code then only called e.start() on the same engine, whose output link kept the stale format (and its error
+    /// was swallowed), so it said «playing» and stayed silent. Now any change rebuilds the engine from scratch.
+    private func makeEngine(_ buf: AVAudioPCMBuffer, volume: Float, loops: Bool, done: (() -> Void)? = nil) throws -> (AVAudioEngine, AVAudioPlayerNode) {
         let e = AVAudioEngine(), p = AVAudioPlayerNode()
         e.attach(p)
+        let hw = e.outputNode.outputFormat(forBus: 0)
+        let mixFmt = AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate > 0 ? hw.sampleRate : 48_000, channels: max(1, min(2, hw.channelCount)))!
         e.connect(p, to: e.mainMixerNode, format: format)
-        e.mainMixerNode.outputVolume = 1.0      // 2.10.6: was 0.6 × 0.22 peak ≈ −18 dBFS, too quiet in the earpiece
+        e.connect(e.mainMixerNode, to: e.outputNode, format: mixFmt)
+        e.mainMixerNode.outputVolume = volume
+        e.prepare()
+        try e.start()
+        p.scheduleBuffer(buf, at: nil, options: loops ? .loops : []) { if let done { DispatchQueue.main.async { done() } } }
+        p.play()
+        pmCallLog.info("tone engine: hw \(Int(hw.sampleRate)) Hz × \(hw.channelCount), running \(e.isRunning), player \(p.isPlaying), peak \(String(format: "%.2f", Self.peak(buf)))")
+        return (e, p)
+    }
+
+    private var player: AVAudioPlayerNode?
+    private var watchdog: Task<Void, Never>?
+    private var lastRebuild: Date?
+    private var sessionObservers: [NSObjectProtocol] = []
+
+    func startRingback(attempt: Int = 0) {
+        guard engine == nil, pendingEnd == nil, ringbackWanted(), let buf = ringback else { return }
         let s = AVAudioSession.sharedInstance()
-        do { e.prepare(); try e.start()
-            pmCallLog.info("ringback: playing (attempt \(attempt)); route \(s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")), vol \(String(format: "%.2f", s.outputVolume)), cat \(s.category.rawValue)/\(s.mode.rawValue)")
+        do {
+            let (e, p) = try makeEngine(buf, volume: 1.0, loops: true)
+            engine = e; player = p
+            pmCallLog.info("ringback: playing (attempt \(attempt)); route \(s.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")), vol \(String(format: "%.2f", s.outputVolume)), cat \(s.category.rawValue)/\(s.mode.rawValue), sr \(Int(s.sampleRate))")
         } catch {
             pmCallLog.error("ringback: engine start failed (attempt \(attempt)): \(CallDiag.describe(error))")
-            // 2.10.6: right after CallKit activates the session the engine can fail to start once; retry instead of
-            // silently giving up (which left the caller with no ringback at all)
-            if attempt < 4 {
+            if attempt < 6 {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(250))
                     CallTones.shared.startRingback(attempt: attempt + 1)
@@ -102,24 +124,63 @@ final class CallTones {
             }
             return
         }
-        p.scheduleBuffer(buf, at: nil, options: .loops)
-        p.play()
-        engine = e
-        // the camera starting (video calls) or a route change stops the engine: restart it
-        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                guard let cur = CallTones.shared.engine, cur === e, !e.isRunning else { return }
-                do { try e.start(); p.scheduleBuffer(buf, at: nil, options: .loops); p.play() } catch {}
+        // engine config change / route change / interruption end: rebuild a fresh engine (not just restart)
+        let nc = NotificationCenter.default
+        observer = nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
+            MainActor.assumeIsolated { CallTones.shared.rebuildRingback("engine config change") }
+        }
+        if sessionObservers.isEmpty {
+            sessionObservers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
+                let r = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) ?? 0
+                MainActor.assumeIsolated { CallTones.shared.rebuildRingback("route change \(r)") }
+            })
+            sessionObservers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
+                let t = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) ?? 9
+                MainActor.assumeIsolated { CallTones.shared.rebuildRingback("interruption \(t == 0 ? "ended" : "began")") }
+            })
+        }
+        // watchdog: log the engine state every second; a stopped engine or player is rebuilt
+        watchdog?.cancel()
+        watchdog = Task { @MainActor in
+            var n = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let e = CallTones.shared.engine, CallTones.shared.pendingEnd == nil else { return }
+                let pl = CallTones.shared.player?.isPlaying ?? false
+                n += 1
+                if n <= 8 || !e.isRunning || !pl {
+                    let s = AVAudioSession.sharedInstance()
+                    pmCallLog.info("ringback tick \(n): running \(e.isRunning), player \(pl), route \(s.currentRoute.outputs.first?.portType.rawValue ?? "-"), sr \(Int(s.sampleRate))")
+                }
+                if !e.isRunning || !pl { CallTones.shared.rebuildRingback("watchdog") }
             }
         }
+    }
+
+    private func rebuildRingback(_ why: String) {
+        guard engine != nil, pendingEnd == nil, ringbackWanted() else { return }
+        // no rebuild storms: at most one per 0.5 s (a rebuild itself can post a route/config notification)
+        if let l = lastRebuild, Date().timeIntervalSince(l) < 0.5 { pmCallLog.info("ringback: rebuild skipped (\(why))"); return }
+        lastRebuild = Date()
+        pmCallLog.info("ringback: rebuild (\(why))")
+        if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
+        engine?.stop(); engine = nil; player = nil
+        startRingback()
+    }
+
+    nonisolated static func peak(_ b: AVAudioPCMBuffer) -> Float {
+        guard let d = b.floatChannelData?[0] else { return 0 }
+        var m: Float = 0; for i in 0..<Int(b.frameLength) { m = max(m, abs(d[i])) }; return m
     }
 
     /// Before the call's own audio engine starts, and at every end.
     func stop() {
         if let o = observer { NotificationCenter.default.removeObserver(o); observer = nil }
+        watchdog?.cancel(); watchdog = nil
+        sessionObservers.forEach { NotificationCenter.default.removeObserver($0) }; sessionObservers = []
         guard let e = engine else { return }
-        pmCallLog.info("ringback: stop")
-        engine = nil
+        pmCallLog.info("tone: stop")
+        engine = nil; player = nil
         e.stop()
     }
 
@@ -138,16 +199,11 @@ final class CallTones {
         busyToken += 1
         let token = busyToken
         guard let buf = busy else { finishBusyNow(); return }
-        let e = AVAudioEngine(), p = AVAudioPlayerNode()
-        e.attach(p)
-        e.connect(p, to: e.mainMixerNode, format: format)
-        e.mainMixerNode.outputVolume = 0.6
-        do { e.prepare(); try e.start() } catch { finishBusyNow(); return }
-        engine = e
-        p.scheduleBuffer(buf, at: nil, options: []) {
-            DispatchQueue.main.async { MainActor.assumeIsolated { CallTones.shared.finishBusy(token) } }
-        }
-        p.play()
+        do {
+            let (e, _) = try makeEngine(buf, volume: 0.6, loops: false) { MainActor.assumeIsolated { CallTones.shared.finishBusy(token) } }
+            engine = e
+            pmCallLog.info("busy tone: playing")
+        } catch { pmCallLog.error("busy tone failed: \(CallDiag.describe(error))"); finishBusyNow(); return }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
             CallTones.shared.finishBusy(token)
