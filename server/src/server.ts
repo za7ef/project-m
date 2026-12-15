@@ -159,9 +159,22 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     return { t: "presence", user, online, lastSeen: online ? null : store.lastSeen(user) };
   }
   function pushPresence(user: string) {
-    for (const w of watchers.get(user) ?? []) {
-      const p = presenceOf(w.data.username, user);
-      if (p) w.send(JSON.stringify(p));
+    const ws = watchers.get(user);
+    if (!ws || ws.size === 0) return;
+    // the user's own side is looked up once; only the per-viewer checks run per watcher
+    const userHidden = store.presenceHidden(user);
+    const online = (sockets.get(user)?.size ?? 0) > 0;
+    const shown = JSON.stringify({ t: "presence", user, online, lastSeen: online || userHidden ? null : store.lastSeen(user) });
+    const hidden = JSON.stringify({ t: "presence", user, hidden: true });
+    const seen = new Map<string, string | null>();
+    for (const w of ws) {
+      const v = w.data.username;
+      let msg = seen.get(v);
+      if (msg === undefined) {
+        msg = !store.areContacts(v, user) ? null : userHidden || store.presenceHidden(v) ? hidden : shown;
+        seen.set(v, msg);
+      }
+      if (msg) w.send(msg);
     }
   }
   function unwatchAll(ws: import("bun").ServerWebSocket<WsData>) {
@@ -979,14 +992,10 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "admins_only" }));
             if (!isB64(m.body, MAX_BODY_B64)) return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "bad_message" }));
             const ts = Date.now();
-            const ids: string[] = [];
-            for (const mem of groups.members(gid)) {
-              if (mem.username === me) continue;
-              const id = crypto.randomUUID();
-              ids.push(id);
-              store.queueMessage(id, mem.username, me, 4, m.body, ts);
-              pushTo(mem.username, { t: "msg", id, sender: me, type: 4, body: m.body, ts });
-            }
+            const rows = groups.members(gid).filter((x) => x.username !== me).map((x) => ({ id: crypto.randomUUID(), recipient: x.username }));
+            store.queueMany(rows, me, 4, m.body, ts);
+            const ids = rows.map((r) => r.id);
+            for (const r of rows) pushTo(r.recipient, { t: "msg", id: r.id, sender: me, type: 4, body: m.body, ts });
             return ws.send(JSON.stringify({ t: "sent", ref: m.ref, ids, ts }));
           }
           case "unsend": {

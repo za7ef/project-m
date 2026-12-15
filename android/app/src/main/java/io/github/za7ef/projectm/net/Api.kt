@@ -75,12 +75,16 @@ class Api(val base: String, @Volatile var token: String?) {
         if (total > maxBytes) throw java.io.IOException("too large")
         val out = ByteArrayOutputStream(if (total in 1..maxBytes) total.toInt() else 64 * 1024)
         stream?.use { s ->
-            val buf = ByteArray(64 * 1024); var n: Int; var got = 0L
+            val buf = ByteArray(64 * 1024); var n: Int; var got = 0L; var lastTick = 0L
             while (s.read(buf).also { n = it } >= 0) {
                 if (!alive()) throw java.io.InterruptedIOException("cancelled")
                 if (got + n > maxBytes) throw java.io.IOException("too large")
                 out.write(buf, 0, n); got += n
-                if (progress != null && total > 0 && status < 400) progress(got.toDouble() / total)
+                // 1.9.20: at most ~5 progress updates a second (and the final one)
+                if (progress != null && total > 0 && status < 400) {
+                    val now = System.nanoTime()
+                    if (got >= total || now - lastTick >= 200_000_000L) { lastTick = now; progress(got.toDouble() / total) }
+                }
             }
         }
         return status to out.toByteArray()
@@ -118,12 +122,13 @@ class Api(val base: String, @Volatile var token: String?) {
             c.setFixedLengthStreamingMode(data.size)
             // 1.7.2: write in 64 KB chunks: real upload progress, and the stop button cancels between chunks
             c.outputStream.use { o ->
-                var off = 0
+                var off = 0; var lastTick = 0L
                 while (off < data.size) {
                     ctx.ensureActive()
                     val n = minOf(64 * 1024, data.size - off)
                     o.write(data, off, n); off += n
-                    progress?.invoke(off.toDouble() / data.size)
+                    val now = System.nanoTime()
+                    if (off >= data.size || now - lastTick >= 200_000_000L) { lastTick = now; progress?.invoke(off.toDouble() / data.size) }
                 }
             }
             val (status, d) = readAll(c)

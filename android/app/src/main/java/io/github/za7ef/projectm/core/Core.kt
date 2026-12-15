@@ -42,6 +42,7 @@ class Core(private val context: Context) {
     // 1.9.19: serializes ratchet / sender-key state changes across suspension points
     private val sessionLock = kotlinx.coroutines.sync.Mutex()
     private val decryptFailures = mutableMapOf<String, Int>()
+    @Volatile private var stateLoaded = false   // 1.9.20: declared before init (property order)
     val scope = CoroutineScope(SupervisorJob() + serial)
     val appContext: Context get() = context   // 1.9.14 on-device tools
     val tools by lazy { MessageTools(this) }
@@ -112,7 +113,6 @@ class Core(private val context: Context) {
         if (s != null) {
             secrets = s
             api = Api(s.serverURL, s.token)
-            chats.value = migrateAttachments(Conversation.mapFrom(store.readObject("chats.json")))
             contacts.value = store.readObject("contacts.json")?.let { o ->
                 fun l(k: String) = (o[k] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
                 ContactsState(l("contacts"), l("incoming"), l("outgoing"), l("blocked"))
@@ -121,11 +121,18 @@ class Core(private val context: Context) {
                 .mapNotNull { (k, v) -> Profile.from(v as? JsonObject)?.let { k to it } }.toMap()
             groups.value = GroupInfo.mapFrom(store.readObject("groups.json"))
             lists.value = BroadcastList.mapFrom(store.readObject("lists.json"))
-            statuses.value = StatusItem.listFrom(runCatching { store.read("statuses.json") }.getOrNull())
-            calls.log.value = CallRecord.listFrom(runCatching { store.read("calls.json") }.getOrNull())
             me.value = s.username
             signedIn.value = true
-        }
+            // 1.9.20: the large files load on the worker thread, first in its queue, so the first screen draws right away;
+            // nothing is saved until they are in memory
+            scope.launch {
+                val loaded = migrateAttachments(Conversation.mapFrom(store.readObject("chats.json")))
+                chats.value = loaded + chats.value
+                statuses.value = StatusItem.listFrom(runCatching { store.read("statuses.json") }.getOrNull())
+                calls.log.value = CallRecord.listFrom(runCatching { store.read("calls.json") }.getOrNull())
+                stateLoaded = true
+            }
+        } else stateLoaded = true
     }
 
     val loginName: String? get() = secrets?.let { it.loginName ?: it.username }
@@ -136,18 +143,37 @@ class Core(private val context: Context) {
 
     // MARK: persistence
 
-    private fun persist(backup: Boolean = true) {
+    // 1.9.20: writes are batched (one save ~0.4 s after the last change, on the app's worker thread) and only files
+    // whose content changed are rewritten. persistNow() is used before anything leaves the phone (send, ack).
+    private var persistJob: Job? = null
+    private var persistBackup = false
+
+    @Synchronized private fun persist(backup: Boolean = true) {
+        if (secrets == null) return
+        persistBackup = persistBackup || backup
+        if (persistJob?.isActive == true) return
+        persistJob = scope.launch { delay(400); persistNow() }
+    }
+
+    @Synchronized private fun persistNow(backup: Boolean = false) {
+        if (!stateLoaded) { persistBackup = persistBackup || backup; persistJob = scope.launch { delay(400); persistNow() }; return }
+        persistJob?.cancel(); persistJob = null
         val s = secrets ?: return
+        val b = backup || persistBackup
+        persistBackup = false
         // 1.9.17: chats first, then the handled-ids list and the ratchet state (a crash in between replays a message,
         // deduped by cid, instead of losing it)
-        store.write("chats.json", Conversation.mapTo(chats.value))
-        store.write("seen.json", JsonArray(seenIds.map(::JsonPrimitive)))
-        store.write("secrets.json", s.toJson())
-        store.write("groups.json", GroupInfo.mapTo(groups.value))
-        store.write("lists.json", BroadcastList.mapTo(lists.value))
-        store.write("statuses.json", StatusItem.listTo(statuses.value))
-        if (backup) scheduleBackup()
+        store.writeIfChanged("chats.json", Conversation.mapTo(chats.value))
+        store.writeIfChanged("seen.json", JsonArray(seenIds.map(::JsonPrimitive)))
+        store.writeIfChanged("secrets.json", s.toJson())
+        store.writeIfChanged("groups.json", GroupInfo.mapTo(groups.value))
+        store.writeIfChanged("lists.json", BroadcastList.mapTo(lists.value))
+        store.writeIfChanged("statuses.json", StatusItem.listTo(statuses.value))
+        if (b) scheduleBackup()
     }
+
+    /** Saves pending changes right away (app going to the background). */
+    fun flush() { scope.launch { if (persistJob?.isActive == true) persistNow() } }
 
     private fun saveContacts() {
         val c = contacts.value
@@ -320,7 +346,7 @@ class Core(private val context: Context) {
             groups.value = restoredGroups; lists.value = restoredLists
             contactsLoaded = false
             me.value = user
-            persist(); saveProfiles()
+            persistNow(backup = true); saveProfiles()
             if (usedRescue) runCatching { rescueFile().delete() }
             signedIn.value = true
             connectNow()
@@ -356,6 +382,7 @@ class Core(private val context: Context) {
     }.getOrDefault(false)
 
     private fun resetLocal(keepMedia: Boolean = false) {
+        persistJob?.cancel(); persistJob = null; persistBackup = false; stateLoaded = true
         backupJob?.cancel()
         disconnect()
         store.wipe()
@@ -660,6 +687,7 @@ class Core(private val context: Context) {
         try {
             if (a.preKeyCount() < PREKEY_LOW) {
                 val pks = withContext(Dispatchers.Default) { makePreKeys(s, PREKEY_BATCH) }
+                persistNow()   // private halves on disk before the public ones are published
                 a.request("PUT", "v1/keys", buildJsonObject { put("preKeys", pks) })
             }
             if (System.currentTimeMillis() - s.spkCreated > 7 * 24 * 3600_000L) {
@@ -667,6 +695,7 @@ class Core(private val context: Context) {
                 s.signedPreKeys[newId] = X25519.newPrivateKey()
                 s.currentSPK = newId; s.spkCreated = System.currentTimeMillis()
                 s.signedPreKeys.keys.retainAll { it >= newId - 1 }
+                persistNow()
                 a.request("PUT", "v1/keys", buildJsonObject { put("signedPreKey", spkJson(s)) })
             }
             persist()
@@ -727,7 +756,7 @@ class Core(private val context: Context) {
         if (type == 4) {
             // 2.4 group message (Sender Key)
             handleGroupWire(body, sender, ts)
-            persist()
+            persistNow(backup = true)
             runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
             return
         }
@@ -788,7 +817,7 @@ class Core(private val context: Context) {
                 else requestRetry(sender, fresh = false)
             }
         }
-        persist()
+        persistNow(backup = true)
         runCatching { sendFrame(buildJsonObject { put("t", "ack"); put("ids", JsonArray(listOf(JsonPrimitive(id)))) }) }
     }
 
@@ -942,7 +971,7 @@ class Core(private val context: Context) {
         // 1.9.17: a short nonce after the cid so a resend gets its own entry; payload kept on this device only
         val ref = track?.let { "m|${it.first}|${it.second}|${UUID.randomUUID().toString().take(8)}" } ?: UUID.randomUUID().toString()
         resend.put(ref, peer, payload)
-        persist()
+        persistNow(backup = true)
         sendFrame(buildJsonObject { put("t", "send"); put("ref", ref); put("to", peer); put("type", e.type); put("body", Prim.b64(e.wire)) })
     }
 
@@ -1312,7 +1341,7 @@ class Core(private val context: Context) {
             val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
             val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, cid, Attachment.ext(a.mime, a.name)) }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(localFile = name, failed = null)) } ?: m }
-            persist()
+            persistNow()
             autoSaveIfNeeded(cid, chat)   // iOS 2.8 «حفظ في الصور»
             runCatching { ap.request("POST", "v1/blobs/$id/done") }   // lets the server delete it
             if (a.liveId != null) downloadLive(cid, chat)
@@ -1338,7 +1367,7 @@ class Core(private val context: Context) {
             val plain = withContext(Dispatchers.Default) { AttachmentSeal.open(key, blob, sha) }
             val name = withContext(Dispatchers.IO) { MediaFiles.save(context, plain, "$cid-live", "mov") }
             updateMessage(chat, cid) { m -> m.attachment?.let { m.withAttachment(it.copy(liveLocal = name)) } ?: m }
-            persist()
+            persistNow()
             runCatching { ap.request("POST", "v1/blobs/$id/done") }
         }
     }
@@ -1652,7 +1681,7 @@ class Core(private val context: Context) {
             val mine = gs.mine ?: throw PM1Exception("bad key")
             withContext(Dispatchers.Default) { GroupCrypto.seal(payload.toString().toByteArray(), gidBytes, mine) }
         }
-        persist(false)
+        persistNow()
         val ref = cid?.let { "m|${ChatID.group(gid)}|$it" } ?: UUID.randomUUID().toString()
         sendFrame(buildJsonObject { put("t", "gsend"); put("ref", ref); put("gid", gid); put("body", Prim.b64(wire)) })
     }

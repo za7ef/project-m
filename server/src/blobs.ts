@@ -23,6 +23,7 @@ export class BlobStore {
         PRIMARY KEY (blob, username)
       );
       CREATE INDEX IF NOT EXISTS blobs_owner ON blobs(owner);
+      CREATE INDEX IF NOT EXISTS blob_access_user ON blob_access(username, blob);
     `);
   }
 

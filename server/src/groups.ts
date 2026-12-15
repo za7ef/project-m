@@ -77,7 +77,12 @@ export class Groups {
 
   groupsOf(u: string) {
     const rows = this.db.query("SELECT g.gid, g.admins_only, g.state_updated FROM groups g JOIN group_members m ON m.gid = g.gid WHERE m.username = ?").all(u) as { gid: string; admins_only: number; state_updated: number | null }[];
-    return rows.map((r) => ({ gid: r.gid, adminsOnly: r.admins_only === 1, stateUpdated: r.state_updated ?? 0, members: this.members(r.gid) }));
+    if (rows.length === 0) return [];
+    // all members of all these groups in one query, same order as members()
+    const all = this.db.query("SELECT gm.gid, gm.username, gm.admin FROM group_members gm WHERE gm.gid IN (SELECT gid FROM group_members WHERE username = ?) ORDER BY gm.gid, gm.joined, gm.username").all(u) as { gid: string; username: string; admin: number }[];
+    const by = new Map<string, Member[]>();
+    for (const r of all) { let l = by.get(r.gid); if (!l) by.set(r.gid, (l = [])); l.push({ username: r.username, admin: r.admin === 1 }); }
+    return rows.map((r) => ({ gid: r.gid, adminsOnly: r.admins_only === 1, stateUpdated: r.state_updated ?? 0, members: by.get(r.gid) ?? [] }));
   }
 
   sharesGroup(a: string, b: string): boolean {

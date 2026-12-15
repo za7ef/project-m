@@ -240,6 +240,12 @@ export class Store {
       .run(id, recipient, sender, type, body, ts);
   }
 
+  /** Several queued copies in one transaction (group fan-out). */
+  queueMany(rows: { id: string; recipient: string }[], sender: string, type: number, body: string, ts: number) {
+    const q = this.db.query("INSERT INTO messages (id, recipient, sender, type, body, ts) VALUES (?, ?, ?, ?, ?, ?)");
+    this.db.transaction(() => { for (const r of rows) q.run(r.id, r.recipient, sender, type, body, ts); })();
+  }
+
   pendingFor(recipient: string, limit = 500) {
     return this.db
       .query("SELECT id, sender, type, body, ts FROM messages WHERE recipient = ? ORDER BY ts LIMIT ?")

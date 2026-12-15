@@ -167,12 +167,28 @@ final class APIClient {
 final class TaskProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let report: @Sendable (Double) -> Void
     private var observation: NSKeyValueObservation?
-    init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+    init(_ report: @escaping @Sendable (Double) -> Void) {
+        // 2.10.22: at most ~5 updates a second (and the final one), so the UI isn't flooded on big files
+        let gate = ProgressGate()
+        self.report = { p in if gate.pass(p) { report(p) } }
+    }
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
         observation = task.progress.observe(\.fractionCompleted, options: [.new]) { [report] p, _ in report(p.fractionCompleted) }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
         if totalBytesExpectedToSend > 0 { report(Double(totalBytesSent) / Double(totalBytesExpectedToSend)) }
+    }
+}
+
+/// 2.10.22: lets a progress value through at most every 0.2 s (always the final one).
+final class ProgressGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: CFAbsoluteTime = 0
+    func pass(_ p: Double) -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        lock.lock(); defer { lock.unlock() }
+        guard p >= 1 || now - last >= 0.2 else { return false }
+        last = now; return true
     }
 }
 

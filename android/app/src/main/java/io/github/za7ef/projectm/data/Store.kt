@@ -33,11 +33,26 @@ class Store(context: Context) {
         return g.generateKey()
     }
 
+    // 1.9.20: content hash of the last write per file, so unchanged files are skipped
+    private val written = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Writes only when the content differs from the last write of this file. */
     @Synchronized
-    fun write(name: String, json: JsonElement) {
+    fun writeIfChanged(name: String, json: JsonElement) {
+        val text = json.toString()
+        val h = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (written[name] == h && File(dir, name).exists()) return
+        writeText(name, text)
+        written[name] = h
+    }
+
+    @Synchronized
+    fun write(name: String, json: JsonElement) { writeText(name, json.toString()); written.remove(name) }
+
+    private fun writeText(name: String, text: String) {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
-        val ct = c.doFinal(json.toString().toByteArray())
+        val ct = c.doFinal(text.toByteArray())
         val tmp = File(dir, "$name.tmp")
         tmp.writeBytes(c.iv + ct)          // iv is 12 bytes for GCM
         tmp.renameTo(File(dir, name))
@@ -59,6 +74,7 @@ class Store(context: Context) {
 
     @Synchronized
     fun wipe() {
+        written.clear()
         dir.listFiles()?.forEach { it.delete() }
         runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias) }
     }
