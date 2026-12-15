@@ -99,9 +99,10 @@ struct ChatView: View {
                     .animation(.smooth(duration: 0.25), value: showDown && !atBottom)
             }
             .overlay { ghostLayer }
+            .background(TabBarSync())   // 2.10.14: hide/show the system tab bar alongside the push/pop (swipe-back too)
             .navigationBarTitleDisplayMode(.inline)
-            // the chat owns the bottom edge (input bar): hide the tab bar for chats opened from any tab
-            .toolbar(.hidden, for: .tabBar)
+            // 2.10.14: the tab bar is hidden by the tab that pushed the chat (ChatListView/ContactsView), in sync
+            // with the transition; a modifier here re-showed it only after the pop finished
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { callButton }
                 ToolbarItem(placement: .principal) { headerButton }
@@ -2022,5 +2023,43 @@ enum LivePhotoTools {
             if size > 30_000_000 { try? FileManager.default.removeItem(at: url); return nil }
             return url
         } catch { return nil }
+    }
+}
+
+/// 2.10.14: SwiftUI applies tab bar visibility only after a navigation transition commits (known bug, SO 79562576,
+/// 79528760, 77153626). This drives UITabBarController directly, inside the transition's own animation; a cancelled
+/// swipe-back puts it back. SwiftUI's later update then finds the bar already in the right state.
+struct TabBarSync: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ c: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        override func loadView() { view = UIView(); view.isUserInteractionEnabled = false }
+
+        private func set(_ hidden: Bool) {
+            guard let tbc = tabBarController ?? parent?.tabBarController ?? navigationController?.tabBarController else { return }
+            guard tbc.isTabBarHidden != hidden else { return }
+            let nav = navigationController ?? parent?.navigationController
+            if let tc = nav?.transitionCoordinator ?? transitionCoordinator {
+                tc.animate(alongsideTransition: { _ in tbc.setTabBarHidden(hidden, animated: false) },
+                           completion: { ctx in if ctx.isCancelled { tbc.setTabBarHidden(!hidden, animated: false) } })
+            } else {
+                tbc.setTabBarHidden(hidden, animated: true)
+            }
+        }
+
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); set(true) }
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            // only when the chat is leaving the stack (back / swipe-back), not when something is pushed over it
+            let nav = navigationController ?? parent?.navigationController
+            let host = nav?.viewControllers.first { vc in vc === self || self.isDescendant(of: vc) }
+            if host == nil { set(false) }   // during a pop the stack no longer contains the chat
+        }
+        private func isDescendant(of vc: UIViewController) -> Bool {
+            var p: UIViewController? = parent
+            while let c = p { if c === vc { return true }; p = c.parent }
+            return false
+        }
     }
 }

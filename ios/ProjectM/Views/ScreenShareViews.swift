@@ -143,7 +143,16 @@ struct DisplayLayerView: UIViewRepresentable {
     let layer: AVSampleBufferDisplayLayer
     final class Host: UIView {
         var display: AVSampleBufferDisplayLayer? { didSet { oldValue?.removeFromSuperlayer(); if let display { layer.addSublayer(display) } } }
-        override func layoutSubviews() { super.layoutSubviews(); display?.frame = bounds }
+        private var logged = false
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // 2.10.14: no implicit animation on the video layer's frame
+            CATransaction.begin(); CATransaction.setDisableActions(true); display?.frame = bounds; CATransaction.commit()
+            if !logged, bounds.width > 0, window != nil {
+                logged = true
+                pmCallLog.info("remote view: attached \(Int(bounds.width))×\(Int(bounds.height)), status \(display?.sampleBufferRenderer.status.rawValue ?? -1)")
+            }
+        }
     }
     func makeUIView(context: Context) -> Host { let h = Host(); h.backgroundColor = .black; h.display = layer; return h }
     func updateUIView(_ v: Host, context: Context) { if v.display !== layer { v.display = layer } }

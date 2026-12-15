@@ -5,6 +5,7 @@ struct ChatListView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
     @State private var path: [String] = []
+    @State private var tabBarHidden = false   // 2.10.14: one source of truth for the tab bar, owned above the stack
     @State private var showNew = false
     @State private var showNewGroup = false
     @State private var showNewList = false
@@ -76,14 +77,18 @@ struct ChatListView: View {
                     }
                 }
             }
-            // 2.10.13: the tab bar follows the navigation path itself, so it hides as the push starts and comes
-            // back as the pop starts (it used to wait for the chat's own toolbar modifier to be torn down, after the
-            // transition). The chat keeps its own .hidden for chats opened from other tabs.
-            .toolbarVisibility(path.isEmpty && !showLocked ? .visible : .hidden, for: .tabBar)
-            .animation(.smooth(duration: 0.3), value: path.isEmpty)
-            .navigationDestination(for: String.self) { ChatView(peer: $0).toolbarVisibility(.hidden, for: .tabBar) }
+            // 2.10.14 (known SwiftUI bug, SO 79562576 / 79528760): a `.hidden` tab bar inside the pushed view is
+            // only re-shown after the pop finishes. One state above the stack drives it instead: the root list's
+            // onAppear (fires as the pop STARTS, swipe-back included) shows it; the chat's onAppear hides it.
+            // Nothing resets it in onDisappear (too late), and ChatView no longer has its own tab bar modifier.
+            .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
+            .onAppear { if tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = false } } }
+            .navigationDestination(for: String.self) { peer in
+                ChatView(peer: peer).onAppear { if !tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = true } } }
+            }
             .navigationDestination(isPresented: $showLocked) {
                 LockedChatsView { peer in path.append(peer) }
+                    .onAppear { if tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = false } } }
             }
             .sheet(isPresented: $showNewGroup) {
                 NewGroupView { chat in showNewGroup = false; path.append(chat) }

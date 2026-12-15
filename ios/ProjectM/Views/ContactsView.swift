@@ -18,6 +18,8 @@ struct ContactsView: View {
     var queryValid: Bool { query.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil }
     var c: ContactsState { model.contacts }
 
+    @State private var tabBarHidden = false   // 2.10.14
+
     var body: some View {
         NavigationStack {
             List {
@@ -109,7 +111,12 @@ struct ContactsView: View {
             .refreshable { await model.refreshContacts() }
             .task { await model.refreshContacts() }
             .navigationTitle("جهات الاتصال")
-            .navigationDestination(for: String.self) { ChatView(peer: $0) }
+            // 2.10.14: same tab bar pattern as the chats tab
+            .toolbarVisibility(tabBarHidden ? .hidden : .visible, for: .tabBar)
+            .onAppear { if tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = false } } }
+            .navigationDestination(for: String.self) { peer in
+                ChatView(peer: peer).onAppear { if !tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = true } } }
+            }
             .confirmationDialog("حظر \(confirmBlock ?? "")؟", isPresented: Binding(get: { confirmBlock != nil }, set: { if !$0 { confirmBlock = nil } }),
                                 titleVisibility: .visible) {
                 Button("حظر", role: .destructive) { if let u = confirmBlock { act(.block, u) } }

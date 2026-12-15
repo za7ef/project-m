@@ -127,6 +127,8 @@ final class ScreenEncoder: @unchecked Sendable {
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_High_AutoLevel)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        // 2.10.14 (WWDC21 10158, SO 62388991): output every frame at once; without it the encoder may hold frames
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: 0 as CFNumber)
         // 2.10.13: a keyframe every 1 s for the first 5 s (a viewer that missed the first one recovers fast), then 4 s
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 1 as CFNumber)
         DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [weak self] in

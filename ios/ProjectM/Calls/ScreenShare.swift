@@ -299,6 +299,7 @@ final class ScreenReceiver: @unchecked Sendable {
     private var lastUnit: UInt32 = 0
     private var needKey = true
     private var firstShown = false   // 2.10.13 diag
+    private var enqueued = 0         // 2.10.14 diag
     private var lastPLI = Date.distantPast
     private var received = 0, lost = 0, frames = 0
     private var lastReport = Date()
@@ -407,7 +408,8 @@ final class ScreenReceiver: @unchecked Sendable {
     private func enqueue(_ avcc: Data) {
         guard let format, !avcc.isEmpty else { return }
         let renderer = layer.sampleBufferRenderer
-        if renderer.status == .failed { renderer.flush(); needKey = true; pli(); return }
+        if renderer.status == .failed { pmCallLog.error("remote video: renderer failed: \(renderer.error.map { CallDiag.describe($0) } ?? "-")"); renderer.flush(); needKey = true; pli(); return }
+        if renderer.requiresFlushToResumeDecoding { pmCallLog.info("remote video: renderer needed a flush"); renderer.flush() }
         var block: CMBlockBuffer?
         guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: avcc.count, blockAllocator: nil,
                                                  customBlockSource: nil, offsetToData: 0, dataLength: avcc.count, flags: 0,
@@ -427,6 +429,13 @@ final class ScreenReceiver: @unchecked Sendable {
                                  Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
         renderer.enqueue(sample)
+        enqueued += 1
+        if enqueued <= 3 || enqueued == 30 || enqueued == 120 {
+            let l = layer, n = enqueued
+            DispatchQueue.main.async {
+                pmCallLog.info("remote video: enqueued \(n), status \(l.sampleBufferRenderer.status.rawValue), ready \(l.sampleBufferRenderer.isReadyForMoreMediaData), layer \(Int(l.bounds.width))×\(Int(l.bounds.height)), in window \(l.superlayer != nil), hidden \(l.isHidden), opacity \(l.opacity)")
+            }
+        }
     }
 
     private func pli(force: Bool = false) {

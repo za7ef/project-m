@@ -220,6 +220,14 @@ struct PiPHost: UIViewRepresentable {
 
         func attach(_ layer: AVSampleBufferDisplayLayer) {
             guard AVPictureInPictureController.isPictureInPictureSupported(), pip == nil else { return }
+            // 2.10.14: PiP takes the layer as its content source; set it up after the first pictures have shown,
+            // so it can't hold back the first frames
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.attachNow(layer) }
+        }
+
+        private func attachNow(_ layer: AVSampleBufferDisplayLayer) {
+            guard pip == nil, !detached else { return }
+            pmCallLog.info("remote video: PiP controller attached")
             let src = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
             let p = AVPictureInPictureController(contentSource: src)
             p.canStartPictureInPictureAutomaticallyFromInline = true
@@ -228,7 +236,9 @@ struct PiPHost: UIViewRepresentable {
             pip = p
         }
 
+        private var detached = false
         func detach() {
+            detached = true
             pip?.stopPictureInPicture()
             pip = nil
         }
