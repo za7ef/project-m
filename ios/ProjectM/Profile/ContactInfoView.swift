@@ -147,6 +147,15 @@ struct ContactInfoView: View {
                     }
                 } icon: { Image(systemName: "lock.rectangle.stack") }
             }
+            // 2.10.17 «ترجمة تلقائية»: this phone only, into this phone's language; nothing is sent to the other side
+            Toggle(isOn: Binding(get: { conv.autoTranslate == true }, set: { model.setAutoTranslate($0, chat: peer) })) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ترجمة تلقائية").font(Theme.plex("Regular", 17))
+                        Text("تُترجم الرسائل الواردة بلغة أخرى إلى لغة التطبيق على جهازك فقط.").font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: "translate") }
+            }
             NavigationLink { RestrictedChatView(peer: peer) } label: {
                 row(String(localized: "دردشة مقيّدة"), "checkerboard.shield", value: conv.restricted == true ? String(localized: "مفعّلة") : String(localized: "متوقفة"))
             }

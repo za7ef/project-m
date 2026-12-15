@@ -445,7 +445,12 @@ struct GroupInfoView: View {
                 membersSection
                 Section {
                     Button { showWallpaper = true } label: { Label("خلفية المحادثة", systemImage: "photo.on.rectangle.angled") }
-                }
+                    // 2.10.17: this phone only, into this phone's language
+                    Toggle(isOn: Binding(get: { model.chats[ChatID.group(gid)]?.autoTranslate == true },
+                                         set: { model.setAutoTranslate($0, chat: ChatID.group(gid)) })) {
+                        Label("ترجمة تلقائية", systemImage: "translate")
+                    }
+                } footer: { Text("تُترجم الرسائل الواردة بلغة أخرى إلى لغة التطبيق على جهازك فقط، ولا يُرسل شيء للطرف الآخر.") }
                 if !(group?.left ?? true) {
                     Section {
                         Button("مغادرة المجموعة", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmLeave = true }

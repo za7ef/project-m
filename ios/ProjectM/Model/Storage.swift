@@ -115,6 +115,32 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var link: LinkPreview?         // the sender's link preview, sent inside the encrypted message
     // 2.10.6
     var call: CallRecord?          // a call log bubble (local on each device, never sent)
+    // 2.10.17
+    var reply: ReplyRef?           // «رد»: the quoted message (sent inside the encrypted message)
+    var forwarded: Bool?           // «تمت إعادة التوجيه»
+    var translation: String?       // on-device translation (this device only)
+    var showOriginal: Bool?        // tap on «تمت الترجمة» toggles
+    var transcript: String?        // on-device voice note transcript (this device only)
+}
+
+/// 2.10.17: a quoted message: its id, a short text and who wrote it ("" = me / the sender's own message).
+struct ReplyRef: Codable, Equatable {
+    var id: String
+    var text: String
+    var sender: String?
+    var kind: String?              // attachment kind of the quoted message, for «📷 صورة» etc.
+
+    var payload: [String: Any] {
+        var d: [String: Any] = ["id": id, "t": String(text.prefix(200))]
+        if let sender { d["s"] = sender }; if let kind { d["k"] = kind }
+        return d
+    }
+    init(id: String, text: String, sender: String?, kind: String?) { self.id = id; self.text = text; self.sender = sender; self.kind = kind }
+    init?(payload: Any?) {
+        guard let d = payload as? [String: Any], let id = d["id"] as? String else { return nil }
+        self.id = String(id.prefix(64)); text = String((d["t"] as? String ?? "").prefix(200))
+        sender = (d["s"] as? String).map { String($0.prefix(64)) }; kind = (d["k"] as? String).map { String($0.prefix(16)) }
+    }
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -131,6 +157,7 @@ struct Conversation: Codable, Identifiable, Equatable {
     var disappearSince: Date?      // messages from this moment on get `ttl`
     var locked: Bool?              // hidden from the list, behind Face ID (this device only)
     var restricted: Bool?          // «دردشة مقيّدة», synced to both sides (chatctl)
+    var autoTranslate: Bool?       // 2.10.17 «ترجمة تلقائية» (this device only)
     var verified: Bool?            // safety number compared in person
     var sentColor: RGBA?           // «سمة الدردشة»: per-chat bubble colors
     var receivedColor: RGBA?

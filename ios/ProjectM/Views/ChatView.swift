@@ -35,6 +35,8 @@ struct ChatView: View {
     @AppStorage("sendOriginalMedia") private var sendOriginal = false
     // 2.4
     @State private var editing: ChatMessage?
+    @State private var replying: ReplyRef?         // 2.10.17 «رد»
+    @State private var forwarding: ChatMessage?    // 2.10.17 «إعادة توجيه»
     // 2.10.4: link preview for the first https URL in the draft (sender-side fetch, 600 ms after typing stops)
     @State private var linkPreview: LinkPreview?
     @State private var linkDismissed: String?
@@ -118,6 +120,8 @@ struct ChatView: View {
             .sheet(isPresented: $showGroupInfo) { if let gid { GroupInfoView(gid: gid).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showListInfo) { if let listId { ListInfoView(listId: listId).scrollEdgeEffectStyle(.soft, for: .all) } }
             .sheet(isPresented: $showGames) { GamePickerSheet(chat: peer) }
+            .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+            .background { TranslationRunner(chat: peer) }
             .fullScreenCover(item: $editingStaged) { st in
                 MediaEditor(media: st.media, sendTitle: String(localized: "تم"), onRetake: { editingStaged = nil }) { result, caption in
                     editingStaged = nil
@@ -359,7 +363,9 @@ struct ChatView: View {
             } else {
             BubbleRow(message: m, tail: last, peer: peer, showSender: gid != nil && first && !m.outgoing,
                       highlight: searching ? query : "", current: searching && currentHit == m.id,
-                      onEdit: { editing = $0; draft = $0.text; focused = true }, onDelete: { deleting = $0 },
+                      onEdit: { editing = $0; replying = nil; draft = $0.text; focused = true }, onDelete: { deleting = $0 },
+                      onReply: { replying = model.replyRef(for: $0, chat: peer); editing = nil; focused = true },
+                      onForward: { forwarding = $0 },
                       onBubbleFrame: ghost?.id == m.id ? { r in ghostTarget(r) } : nil)
                 .opacity(ghost?.id == m.id ? 0 : 1)       // the real row shows once the ghost lands on it
                 // 2.8.1: text rows are animated by the ghost only (b11 also offset the row, so the ghost's target moved = landing jump)
@@ -439,6 +445,7 @@ struct ChatView: View {
             VStack(spacing: 6) {
                 if !model.connected { offlineBanner }
                 if let editing { EditingBar(message: editing) { self.editing = nil; draft = "" } }
+                if editing == nil, let r = replying { ReplyBar(ref: r) { replying = nil } }
                 if gid != nil { MentionSuggestions(chat: peer, draft: $draft) }
                 if model.canSend(in: peer) {
                     if let lp = linkPreview, lp.url == previewURL {
@@ -834,7 +841,8 @@ struct ChatView: View {
                 // safety: never leave a ghost (and a hidden row) behind
                 Task { try? await Task.sleep(for: .milliseconds(900)); if ghost?.id == cid { ghost = nil } }
             }
-            Task { await model.send(text, to: peer, cid: cid, link: link) }
+            let r = replying; replying = nil
+            Task { await model.send(text, to: peer, cid: cid, link: link, reply: r) }
         }
         if model.settings.enterToSend { focused = true }
     }
@@ -1171,6 +1179,8 @@ struct BubbleRow: View {
     var current = false
     var onEdit: (ChatMessage) -> Void = { _ in }
     var onDelete: (ChatMessage) -> Void = { _ in }
+    var onReply: (ChatMessage) -> Void = { _ in }      // 2.10.17
+    var onForward: (ChatMessage) -> Void = { _ in }
     var onBubbleFrame: ((CGRect) -> Void)? = nil       // 2.8 send ghost target
     /// 2.10.6: the bubble's frame for the long-press menu, kept in a plain box (not @State): writing it on every
     /// scroll frame used to re-render every visible row each frame (attributed text, mentions, links), which made
@@ -1204,6 +1214,8 @@ struct BubbleRow: View {
     /// 2.10.6: like WhatsApp, the previewed URL is hidden from the text when its card is shown
     /// (copy and forward still use the full message text).
     var displayText: String {
+        // 2.10.17: on-device translation replaces the text until «تمت الترجمة» is tapped
+        if let t = message.translation, message.showOriginal != true { return t }
         guard let lp = shownLink, let r = message.text.range(of: lp.url) else { return message.text }
         var t = message.text; t.removeSubrange(r)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1263,6 +1275,19 @@ struct BubbleRow: View {
             if let ref = message.statusRef, message.deleted != true {
                 StatusQuote(label: ref, color: textColor).padding(.horizontal, 8).padding(.top, 8)
             }
+            // 2.10.17
+            if message.forwarded == true, message.deleted != true {
+                Label("تمت إعادة التوجيه", systemImage: "arrowshape.turn.up.right")
+                    .font(Theme.plex("Regular", 11)).foregroundStyle(textColor.opacity(0.6))
+                    .padding(.horizontal, 14).padding(.top, 7)
+            }
+            if let r = message.reply, message.deleted != true {
+                ReplyQuote(ref: r, color: textColor).padding(.horizontal, 6).padding(.top, 6)
+            }
+            if message.translation != nil, message.deleted != true, message.attachment == nil {
+                TranslatedTag(original: message.showOriginal == true, color: textColor) { model.toggleOriginal(message.id, chat: peer) }
+                    .padding(.horizontal, 14).padding(.top, 7).padding(.bottom, -6)
+            }
             if message.deleted == true {
                 Label("تم حذف هذه الرسالة", systemImage: "nosign")
                     .font(Theme.plex("Regular", model.settings.textSize - 2)).italic()
@@ -1273,6 +1298,7 @@ struct BubbleRow: View {
             } else if message.attachment != nil {
                 // uniform 3 pt border around photos, videos and maps (the tail has its own extra inset)
                 AttachmentContent(message: message, peer: peer, flush: isFlushMedia).padding(isSticker || isFlushMedia ? 0 : 3)
+                if message.attachment?.kind == .voice, let t = message.transcript { TranscriptView(text: t, color: textColor) }
             } else {
                 // 2.10.4: the sender's link preview (never shown in a restricted chat)
                 let shown = displayText
@@ -1432,8 +1458,28 @@ struct BubbleRow: View {
     }
 
     @ViewBuilder var menu: some View {
+        // 2.10.17 (WhatsApp order): رد، إعادة توجيه، نسخ، ترجمة، تحويل إلى نص
+        if message.system != true, message.deleted != true, message.game == nil, message.call == nil, model.canSend(in: peer) {
+            Button("رد", systemImage: "arrowshape.turn.up.left") { onReply(message) }
+        }
+        if message.system != true, message.deleted != true, message.game == nil, message.call == nil,
+           !message.text.isEmpty || model.localURL(message.attachment) != nil || message.attachment?.kind == .location {
+            Button("إعادة توجيه", systemImage: "arrowshape.turn.up.right") { onForward(message) }
+        }
         if !message.text.isEmpty, message.game == nil {
             Button("نسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+        }
+        if !message.text.isEmpty, message.game == nil, message.deleted != true, message.system != true {
+            if message.translation == nil {
+                Button("ترجمة", systemImage: "translate") { model.requestTranslation(message, chat: peer, manual: true) }
+            } else {
+                Button(message.showOriginal == true ? String(localized: "عرض الترجمة") : String(localized: "عرض الأصل"), systemImage: "translate") {
+                    model.toggleOriginal(message.id, chat: peer)
+                }
+            }
+        }
+        if message.attachment?.kind == .voice, message.deleted != true, message.transcript == nil {
+            Button("تحويل إلى نص", systemImage: "text.quote") { model.transcribe(message, chat: peer) }
         }
         if model.canExport(peer), let u = model.localURL(message.attachment) { ShareLink(String(localized: "مشاركة"), item: u) }
         if message.attachment?.kind == .sticker, model.canExport(peer), model.localURL(message.attachment) != nil {

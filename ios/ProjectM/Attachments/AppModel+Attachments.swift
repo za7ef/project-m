@@ -9,7 +9,8 @@ extension AppModel {
     // MARK: sending
 
     /// Adds the message right away (from the local copy), then encrypts, uploads and sends the key inside PM1.
-    func sendAttachment(_ plain: Data, _ meta: Attachment, caption: String = "", liveVideo: Data? = nil, to peer: String) async {
+    func sendAttachment(_ plain: Data, _ meta: Attachment, caption: String = "", liveVideo: Data? = nil, to peer: String,
+                        reply: ReplyRef? = nil, forwarded: Bool = false) async {
         guard plain.count <= Self.maxAttachmentBytes else { lastError = String(localized: "الملف أكبر من 100 ميجابايت."); return }
         let cid = UUID().uuidString
         var a = meta
@@ -21,6 +22,7 @@ extension AppModel {
         }
         var msg = ChatMessage(id: cid, text: caption, outgoing: true, date: Date(), status: .sending)
         msg.attachment = a
+        msg.reply = reply; msg.forwarded = forwarded ? true : nil
         chats[peer, default: Conversation(peer: peer)].messages.append(msg)
         persist()
         sendFeedback()
@@ -76,7 +78,9 @@ extension AppModel {
                 m.attachment = a
                 updateMessage(cid, peer) { $0.attachment = a }
             }
-            try await transmit(chat: peer, payload: ["kind": "attachment", "cid": cid, "text": m.text, "att": a.wire, "v": 1], cid: cid)
+            var payload: [String: Any] = ["kind": "attachment", "cid": cid, "text": m.text, "att": a.wire, "v": 1]
+            if let r = m.reply { payload["reply"] = r.payload }; if m.forwarded == true { payload["fwd"] = true }   // 2.10.17
+            try await transmit(chat: peer, payload: payload, cid: cid)
             setStatus(cid, peer, .sent)
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { setStatus(cid, peer, .failed); return }   // 2.8.6: stopped by the user
@@ -94,6 +98,7 @@ extension AppModel {
         guard chats[chat]?.messages.contains(where: { $0.id == cid }) != true else { return }
         var msg = ChatMessage(id: cid, text: String((p["text"] as? String ?? "").prefix(4000)), outgoing: false, date: date, status: .received)
         msg.attachment = a
+        msg.reply = ReplyRef(payload: p["reply"]); if p["fwd"] as? Bool == true { msg.forwarded = true }   // 2.10.17
         if ChatID.gid(chat) != nil { msg.sender = peer }
         chats[chat, default: Conversation(peer: chat)].messages.append(msg)
         if activePeer != chat { chats[chat]?.unread += 1 } else { Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }

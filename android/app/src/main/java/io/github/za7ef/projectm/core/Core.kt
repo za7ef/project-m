@@ -38,6 +38,8 @@ class Core(private val context: Context) {
 
     private val serial = Dispatchers.Default.limitedParallelism(1)
     val scope = CoroutineScope(SupervisorJob() + serial)
+    val appContext: Context get() = context   // 1.9.14 on-device tools
+    val tools by lazy { MessageTools(this) }
     private val store = Store(context)
     /** 1.8: reports, official notices, account state (see Support.kt) */
     val support: Support by lazy { Support(context, store, { api }, { me.value }, { connected.value }, { onCellular() }) }
@@ -146,6 +148,10 @@ class Core(private val context: Context) {
         m[chat] = f(m[chat] ?: Conversation(chat))
         chats.value = m
     }
+
+    /** 1.9.14: for the on-device tools (translation, transcript, auto-translate). */
+    fun editMessage(chat: String, cid: String, f: (ChatMessage) -> ChatMessage) { updateMessage(chat, cid, f); persist(false) }
+    fun editChat(chat: String, f: (Conversation) -> Conversation) { updateChat(chat, f); persist(false) }
 
     private fun updateMessage(chat: String, cid: String, f: (ChatMessage) -> ChatMessage) {
         val c = chats.value[chat] ?: return
@@ -733,6 +739,9 @@ class Core(private val context: Context) {
                     statusRef = if (gid == null) p["sref"]?.jsonPrimitive?.contentOrNull?.take(120) else null).withAttachment(att)
                     // 1.9.2: the sender's link preview (fetched on their phone); none in a restricted chat
                     .let { m -> if (kind == "text" && !isRestricted(chat)) m.withExtra("link", LinkPreview.fromJson(p["link"])?.toJson()) else m }
+                    // 1.9.14: «رد» / «تمت إعادة التوجيه» (stored with the iOS backup keys)
+                    .withExtra("reply", ReplyRef.fromWire(p["reply"])?.toStore())
+                    .let { m -> if (p["fwd"]?.jsonPrimitive?.booleanOrNull == true) m.withExtra("forwarded", JsonPrimitive(true)) else m }
                 val onScreen = activePeer == chat
                 updateChat(chat) { it.copy(messages = it.messages + msg, unread = if (onScreen) it.unread else it.unread + 1) }
                 if (onScreen) scope.launch { sendRead(chat, listOf(msg)) }
@@ -857,13 +866,14 @@ class Core(private val context: Context) {
         runCatching { encryptAndSend(peer, buildJsonObject { put("kind", "sync"); put("v", 1) }) }
     }
 
-    fun send(text: String, chat: String, link: LinkPreview? = null) = scope.launch {
+    fun send(text: String, chat: String, link: LinkPreview? = null, reply: ReplyRef? = null, forwarded: Boolean = false) = scope.launch {
         val t = text.trim()
         if (t.isEmpty()) return@launch
         val cid = UUID.randomUUID().toString().uppercase()
         // 1.9.2: the preview goes only with a text that still contains its URL, never into a restricted chat
         val lp = link?.takeIf { linkPreviews() && !isRestricted(chat) && t.contains(it.url) }
-        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(cid, t, true, System.currentTimeMillis(), ChatStatus.sending).withExtra("link", lp?.toJson())) }
+        updateChat(chat) { it.copy(messages = it.messages + ChatMessage(cid, t, true, System.currentTimeMillis(), ChatStatus.sending).withExtra("link", lp?.toJson())
+            .withExtra("reply", reply?.toStore()).withExtra("forwarded", if (forwarded) JsonPrimitive(true) else null)) }
         persist()
         deliver(cid, chat)
     }
@@ -880,6 +890,7 @@ class Core(private val context: Context) {
         else try {
             transmit(chat, buildJsonObject { put("kind", "text"); put("text", m.text); put("cid", cid); m.statusRef?.let { put("sref", it) }
                 m.extra["link"]?.let { put("link", it) }   // 1.9.2: older apps ignore unknown keys
+                m.replyRef?.let { put("reply", it.toWire()) }; if (m.isForwarded) put("fwd", true)   // 1.9.14
                 put("v", 1) }, cid)
         } catch (e: Exception) { status = if (connected.value) ChatStatus.failed else ChatStatus.queued }
         updateMessage(chat, cid) { if (it.status == ChatStatus.read) it else it.copy(status = status) }
@@ -985,12 +996,13 @@ class Core(private val context: Context) {
     // MARK: attachments (iOS AppModel+Attachments)
 
     /** Adds the message right away (from the local copy), then encrypts, uploads and sends the key inside PM1. */
-    fun sendAttachment(plain: ByteArray, meta: Attachment, caption: String = "", chat: String) = scope.launch {
+    fun sendAttachment(plain: ByteArray, meta: Attachment, caption: String = "", chat: String, forwarded: Boolean = false) = scope.launch {
         if (plain.size > MAX_ATTACHMENT_BYTES) { lastError.value = L.s(R.string.s0411); return@launch }
         val cid = UUID.randomUUID().toString().uppercase()
         val local = withContext(Dispatchers.IO) { runCatching { MediaFiles.save(context, plain, cid, Attachment.ext(meta.mime, meta.name)) }.getOrNull() }
         val a = meta.copy(size = plain.size, localFile = local)
         val msg = ChatMessage(cid, caption.trim().take(4000), true, System.currentTimeMillis(), ChatStatus.sending).withAttachment(a)
+            .withExtra("forwarded", if (forwarded) JsonPrimitive(true) else null)
         updateChat(chat) { it.copy(messages = it.messages + msg) }
         persist()
         deliverAttachment(cid, chat, plain)
@@ -1069,6 +1081,7 @@ class Core(private val context: Context) {
             }
             transmit(chat, buildJsonObject {
                 put("kind", "attachment"); put("cid", cid); put("text", m.text); put("att", a.wire()); put("v", 1)
+                m.replyRef?.let { put("reply", it.toWire()) }; if (m.isForwarded) put("fwd", true)   // 1.9.14
             }, cid)
             setStatus(chat, cid, ChatStatus.sent)
         } catch (e: Exception) {

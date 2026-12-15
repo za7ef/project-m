@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.core.Core
+import io.github.za7ef.projectm.data.*
 import io.github.za7ef.projectm.data.ChatMessage
 import io.github.za7ef.projectm.data.ChatStatus
 import io.github.za7ef.projectm.data.Attachment
@@ -136,6 +137,8 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     var linkPreview by remember { mutableStateOf<io.github.za7ef.projectm.core.LinkPreview?>(null) }
     var linkDismissed by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
+    var replying by remember(peer) { mutableStateOf<ReplyRef?>(null) }        // 1.9.14 «رد»
+    var forwarding by remember { mutableStateOf<ChatMessage?>(null) }         // 1.9.14 «إعادة توجيه»
     var showSafety by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showContact by remember { mutableStateOf(false) }
@@ -330,7 +333,9 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                                 }
                                 is Row_.Msg -> FlyIn(r.m.id !in seen && r.m.outgoing, reduceMotion, Modifier.animateItem(), onDone = { seen.add(r.m.id) }) { Bubble(core, peer, r.m, r.tail, r.gapAbove,
                                     onOpen = { f, kind -> viewer = Triple(f, kind == AttachmentKind.video, r.m.attachment?.mime ?: "image/jpeg") },
-                                    onEdit = { editing = r.m; draft = r.m.text }, onCopy = {
+                                    onReply = { replying = core.tools.replyRef(r.m, peer); editing = null },
+                                    onForward = { forwarding = r.m },
+                                    onEdit = { editing = r.m; replying = null; draft = r.m.text }, onCopy = {
                                     val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("text", r.m.text))
                                 }, highlight = r.m.id == hitId) }
@@ -405,6 +410,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                   linkPreview = io.github.za7ef.projectm.core.LinkPreview.fetch(previewUrl)
               }
               linkPreview?.takeIf { it.url == previewUrl }?.let { lp -> ComposerLinkPreview(lp) { linkDismissed = lp.url; linkPreview = null } }
+              if (editing == null) replying?.let { rr -> ReplyBar(core, rr) { replying = null } }
               Composer(draft, { if (it.length > draft.length) core.userTyping(peer); draft = it }, editing = editing != null, preparing = preparing,
                 sendOriginal = sendOriginal, onToggleOriginal = { sendOriginal = !sendOriginal }, recorder = recorder,
                 sendOnEnter = core.sendOnEnter(),
@@ -426,7 +432,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     val e = editing
                     if (e == null && staged.isNotEmpty()) { sendStaged(); return@Composer }
                     if (e != null) { if (core.canEdit(e)) core.edit(e.id, peer, draft) else Toast.makeText(ctx, L.s(R.string.s0448), Toast.LENGTH_SHORT).show(); editing = null }
-                    else core.send(draft, peer, linkPreview?.takeIf { it.url == previewUrl })
+                    else { core.send(draft, peer, linkPreview?.takeIf { it.url == previewUrl }, reply = replying); replying = null }
                     draft = ""; linkPreview = null; linkDismissed = null
                 })
               // 1.8 (iOS 2.8.3): the sticker panel takes the keyboard's place, same height
@@ -484,6 +490,16 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     LaunchedEffect(safetyReq) { if (safetyReq) { SafetyRequest.open.value = false; if (direct) showSafety = true } }
     var confirmReset by confirmResetGlobal
     var confirmDeleteChat by remember { mutableStateOf(false) }
+    // 1.9.14: forward picker, language-pack prompt, auto-translate of new / visible messages
+    forwarding?.let { fm -> ForwardDialog(core, fm) { forwarding = null } }
+    val askDl by core.tools.askDownload.collectAsStateWithLifecycle()
+    if (askDl != null) GlassAlertDialog(onDismissRequest = { core.tools.confirmDownload(false) },
+        title = { Text("تنزيل لغة الترجمة") },
+        text = { Text("تتم الترجمة على جهازك فقط. يلزم تنزيل حزمة اللغة مرة واحدة (حوالي ٣٠ ميجابايت).", color = PM.secondary) },
+        confirmButton = { TextButton({ core.tools.confirmDownload(true) }) { Text("تنزيل") } },
+        dismissButton = { TextButton({ core.tools.confirmDownload(false) }) { Text(L.s(R.string.s0152)) } })
+    val msgCount = conv?.messages?.size ?: 0
+    LaunchedEffect(peer, msgCount) { core.tools.autoScan(peer) }
     if (confirmReset) GlassAlertDialog(onDismissRequest = { confirmReset = false },
         title = { Text(L.s(R.string.s0147)) },
         text = { Text(L.s(R.string.s1046, core.displayName(peer)), color = PM.secondary) },
@@ -752,7 +768,8 @@ private fun KeyChangedBanner(accept: () -> Unit) {
 
 @Composable
 private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapAbove: Boolean, onOpen: (File, AttachmentKind) -> Unit,
-                   onEdit: () -> Unit, onCopy: () -> Unit, highlight: Boolean = false) {
+                   onEdit: () -> Unit, onCopy: () -> Unit, highlight: Boolean = false,
+                   onReply: () -> Unit = {}, onForward: () -> Unit = {}) {
     // 1.8: «سمة الدردشة» colours (per chat, like iOS); text turns black on light bubbles
     val custom = if (m.outgoing) core.chatColor(peer, "sentColor") else core.chatColor(peer, "receivedColor")
     // 1.9.5 iMessage glass: incoming = ~50 % dark-gray tint (the wallpaper shows through), outgoing slightly translucent
@@ -797,6 +814,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                 if (m.hasGame && m.deleted != true) {
                     GameCard(core, peer, m, ink)
                 } else if (att) {
+                    if (m.deleted != true && (m.isForwarded || m.replyRef != null)) Box(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) { MessageExtras(core, peer, m, ink) }
                     if (flush) {
                         // 1.9.12: the bubble is exactly the photo's width (256 dp); the caption wraps inside it and the
                         // time sits at the end of the last line when it fits (WhatsApp: a reserved blank tail on the text)
@@ -812,6 +830,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                         }
                     } else {
                         AttachmentContent(core, peer, m, flush = false, onOpen = onOpen)
+                        if (m.attachment?.kind == AttachmentKind.voice) m.transcript?.let { TranscriptBlock(it, ink) }
                         if (m.text.isNotEmpty()) Text(m.text, fontSize = ts.sp, lineHeight = (ts * 1.3f).sp, color = ink,
                             style = TextStyle(textDirection = TextDirection.Content),
                             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 4.dp))
@@ -827,10 +846,13 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                             Text(m.statusRef, fontSize = 12.sp, color = ink, maxLines = 2)
                         }
                     }
+                    // 1.9.14: «تمت إعادة التوجيه», the quoted message, «تمت الترجمة» (tap = original / translation)
+                    if (m.deleted != true) MessageExtras(core, peer, m, ink)
                     // 1.9.2: the sender's link preview (never in a restricted chat)
                     val lp = if (m.deleted != true && !core.isRestricted(peer)) remember(m.extra["link"]) { io.github.za7ef.projectm.core.LinkPreview.fromJson(m.extra["link"]) } else null
                     // 1.9.5: like WhatsApp, the previewed URL is hidden from the text when its card is shown (copy/forward keep the full text)
-                    val shown = if (lp != null && m.text.contains(lp.url)) m.text.replaceFirst(lp.url, "").trim() else m.text
+                    val shown = if (m.translation != null && !m.showOriginal) m.shownText
+                        else if (lp != null && m.text.contains(lp.url)) m.text.replaceFirst(lp.url, "").trim() else m.text
                     val body = when {
                         m.deleted == true -> AnnotatedString(L.s(R.string.s1109))
                         m.hasGame -> AnnotatedString(L.s(R.string.s1104))
@@ -849,8 +871,17 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             }
             val file = core.localFile(m)
             GlassMenu(menu, { menu = false }, alignLeft = m.outgoing, preferAbove = false, items = buildList {
+                // 1.9.14 (WhatsApp order): رد، إعادة توجيه، نسخ، ترجمة، تحويل إلى نص
+                val plain = m.system != true && m.deleted != true && !m.hasGame && m.extra["call"] == null
+                if (plain && core.canSend(peer)) add(GlassMenuItem("رد", PMIcon.undo) { onReply() })
+                if (plain && (m.text.isNotEmpty() || file != null || m.attachment?.kind == AttachmentKind.location)) add(GlassMenuItem("إعادة توجيه", PMIcon.arrowOut) { onForward() })
                 add(GlassMenuItem(if (core.isStarred(m)) L.s(R.string.s0155) else L.s(R.string.s0610), PMIcon.star) { core.toggleStar(peer, m.id) })
                 if (m.text.isNotEmpty()) add(GlassMenuItem(L.s(R.string.s1009), PMIcon.doc) { onCopy() })
+                if (plain && m.text.isNotEmpty()) {
+                    if (m.translation == null) add(GlassMenuItem("ترجمة", PMIcon.textFormat) { core.tools.translate(m, peer, manual = true) })
+                    else add(GlassMenuItem(if (m.showOriginal) "عرض الترجمة" else "عرض الأصل", PMIcon.textFormat) { core.tools.toggleOriginal(peer, m.id) })
+                }
+                if (plain && m.attachment?.kind == AttachmentKind.voice && m.transcript == null) add(GlassMenuItem("تحويل إلى نص", PMIcon.bubbles) { core.tools.transcribe(m, peer) })
                 val export = core.canExport(peer)   // 1.8: restricted chat: no share / save on either side
                 if (file != null && export) add(GlassMenuItem(L.s(R.string.s0942), PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
                 if (file != null && export && m.attachment?.kind == AttachmentKind.sticker) add(GlassMenuItem(L.s(R.string.s0137), PMIcon.sticker) { core.stickers.addMine(file.readBytes()) })

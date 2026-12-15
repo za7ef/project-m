@@ -56,6 +56,11 @@ final class AppModel {
     var downloading: Set<String> = []
     /// 2.8.6: live transfer progress per message id (0…1), and the running upload/download to cancel
     var transfer: [String: Double] = [:]
+    // 2.10.17 on-device translation / transcription (never leaves the phone)
+    var translatePending: [TranslateJob] = []
+    var translateSkip: Set<String> = []        // ids already checked (same language, emoji, failed) this session
+    var translating: Set<String> = []
+    var transcribing: Set<String> = []
     var transferCancel: [String: () -> Void] = [:]
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
@@ -783,6 +788,7 @@ final class AppModel {
             if gid == nil, let r = p["sref"] as? String { m.statusRef = String(r.prefix(120)) }   // reply to one of our statuses
             // 2.10.4: the sender's link preview (fetched on their phone); none in a restricted chat
             if c.restricted != true { m.link = LinkPreview(payload: p["link"]) }
+            m.reply = ReplyRef(payload: p["reply"]); if p["fwd"] as? Bool == true { m.forwarded = true }   // 2.10.17
             c.messages.append(m)
             if activePeer != chat { c.unread += 1 } else { chats[chat] = c; Task { await sendRead(chat: chat, ids: [(cid, peer)]) } }
             notifyIncoming(chat)
@@ -916,8 +922,10 @@ final class AppModel {
     }
 
     /// `cid` lets the chat screen match its send-animation ghost to the new row (2.8).
-    func send(_ text: String, to chat: String, cid: String = UUID().uuidString, link: LinkPreview? = nil) async {
+    func send(_ text: String, to chat: String, cid: String = UUID().uuidString, link: LinkPreview? = nil,
+              reply: ReplyRef? = nil, forwarded: Bool = false) async {
         var msg = ChatMessage(id: cid, text: text, outgoing: true, date: Date(), status: .sending)
+        msg.reply = reply; msg.forwarded = forwarded ? true : nil
         // 2.10.4: the preview goes only with a text that still contains its URL, never into a restricted chat
         if let link, settings.linkPreviews, chats[chat]?.restricted != true, text.contains(link.url) { msg.link = link }
         chats[chat, default: Conversation(peer: chat)].messages.append(msg)
@@ -943,6 +951,8 @@ final class AppModel {
         let text = m.text
         var payload: [String: Any] = ["kind": "text", "text": text, "cid": cid, "v": 1]
         if let l = m.link { payload["link"] = l.payload }   // 2.10.4: older apps ignore unknown keys
+        if let r = m.reply { payload["reply"] = r.payload }  // 2.10.17
+        if m.forwarded == true { payload["fwd"] = true }
         var status = ChatStatus.sent
         if !connected {
             status = .queued   // sent automatically on reconnect

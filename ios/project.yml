@@ -6,8 +6,8 @@ options:
   developmentLanguage: ar
 settings:
   base:
-    MARKETING_VERSION: "2.10.16"
-    CURRENT_PROJECT_VERSION: "39"
+    MARKETING_VERSION: "2.10.17"
+    CURRENT_PROJECT_VERSION: "40"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
     CODE_SIGNING_ALLOWED: "NO"
@@ -41,6 +41,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: "يستخدم Project M الكاميرا لالتقاط صور ومقاطع ترسلها مشفّرة، ولمكالمات الفيديو، ولمسح رمز الأمان."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "يُستخدم موقعك مرة واحدة فقط عند اختيار إرسال الموقع الحالي، ويُرسل مشفّرًا."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "لحفظ الصور والمقاطع المستلمة في تطبيق الصور عند طلبك."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "يحوّل Project M الرسائل الصوتية إلى نص على جهازك فقط عند طلبك، ولا يُرسل الصوت إلى أي خادم."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "يُستخدم Face ID لقفل Project M عند تفعيل «قفل التطبيق» فقط."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
