@@ -49,6 +49,7 @@ struct ChatView: View {
     @State private var settling = true
     // 2.10.6 fix: once the reader touches the list, the opening auto-pin stops for good (it used to jump back down)
     @State private var userScrolled = false
+    @State private var composerH: CGFloat = 60
     @State private var bottomProxy: ScrollViewProxy?   // 2.10.11: scroll-down via ScrollViewReader
     @State private var dragging = false
     @State private var atBottom = true
@@ -89,11 +90,12 @@ struct ChatView: View {
             .safeAreaInset(edge: .bottom) {
                 // 2.10.6: the scroll-to-bottom button floats just above the composer
                 bottomBar
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerH = $0 }   // 2.10.12
             }
             // 2.10.11: the button is an overlay of the list itself (sits in the safe area, just above the composer),
             // not offset 52 pt outside the composer's inset, where the list could take the touch
             .overlay(alignment: .bottomTrailing) {
-                scrollDownButton.padding(.bottom, 10).zIndex(100)
+                scrollDownButton.padding(.bottom, composerH + 10).zIndex(100)   // 2.10.12: above the composer (the overlay doesn't include the inset; the keyboard it does)
                     .animation(.smooth(duration: 0.25), value: showDown && !atBottom)
             }
             .overlay { ghostLayer }
