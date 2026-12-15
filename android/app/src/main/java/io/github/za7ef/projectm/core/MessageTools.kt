@@ -39,6 +39,14 @@ class MessageTools(private val core: Core) {
     private val skip = ConcurrentHashMap.newKeySet<String>()          // same language / emoji / unsupported (this session)
     private val busy = ConcurrentHashMap.newKeySet<String>()
     val transcribing = MutableStateFlow<Set<String>>(emptySet())
+    /** 1.9.16: messages found already in the app language (the menu hides «ترجمة»). */
+    val sameLanguage = ConcurrentHashMap.newKeySet<String>()
+
+    /** 1.9.16: errors used to go to lastError, which the chat never shows; now a short toast. */
+    fun note(s: String) {
+        Log.i(TAG, "toast: $s")
+        android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(core.appContext, s, android.widget.Toast.LENGTH_SHORT).show() }
+    }
     /** A menu translation whose language pack is missing: (source tag, chat, cid) → the UI asks before downloading. */
     val askDownload = MutableStateFlow<Triple<String, String, String>?>(null)
     private val langId by lazy { LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.5f).build()) }
@@ -104,8 +112,8 @@ class MessageTools(private val core: Core) {
                 val sl = TranslateLanguage.fromLanguageTag(src); val tl = TranslateLanguage.fromLanguageTag(tgt)
                 Log.i(TAG, "translate ${m.id} $src→$tgt manual=$manual")
                 if (src == "und" || src.substringBefore('-') == tgt || sl == null || tl == null) {
-                    skip.add(m.id)
-                    if (manual) core.lastError.value = if (src.substringBefore('-') == tgt) "الرسالة بلغة التطبيق نفسها." else "الترجمة غير متاحة لهذه اللغة على الجهاز."
+                    skip.add(m.id); if (src.substringBefore('-') == tgt) sameLanguage.add(m.id)
+                    if (manual) note(if (src.substringBefore('-') == tgt) "الرسالة بلغة التطبيق نفسها." else "الترجمة غير متاحة لهذه اللغة على الجهاز.")
                     return@launch
                 }
                 val mm = RemoteModelManager.getInstance()
@@ -120,11 +128,11 @@ class MessageTools(private val core: Core) {
                     val ok = suspendCancellableCoroutine<Boolean> { c ->
                         tr.downloadModelIfNeeded(DownloadConditions.Builder().build()).addOnSuccessListener { c.resume(true) }.addOnFailureListener { c.resume(false) }
                     }
-                    if (!ok) { if (manual) core.lastError.value = "تعذّر تنزيل لغة الترجمة."; return@launch }
+                    if (!ok) { if (manual) note("تعذّر تنزيل لغة الترجمة."); return@launch }
                     val out = suspendCancellableCoroutine<String?> { c ->
                         tr.translate(m.text).addOnSuccessListener { c.resume(it) }.addOnFailureListener { Log.w(TAG, "translate failed", it); c.resume(null) }
                     }
-                    if (out.isNullOrBlank()) { skip.add(m.id); if (manual) core.lastError.value = "تعذّرت الترجمة على الجهاز."; return@launch }
+                    if (out.isNullOrBlank()) { skip.add(m.id); if (manual) note("تعذّرت الترجمة على الجهاز."); return@launch }
                     withContext(Dispatchers.Main) { core.editMessage(chat, m.id) { it.withExtra("translation", JsonPrimitive(out)).withExtra("showOriginal", null) } }
                     Log.i(TAG, "translated ${m.id} (${out.length} chars)")
                 } finally { tr.close() }
@@ -144,16 +152,16 @@ class MessageTools(private val core: Core) {
 
     @android.annotation.SuppressLint("NewApi")
     fun transcribe(m: ChatMessage, chat: String) {
-        val f = core.localFile(m) ?: run { core.lastError.value = "نزّل الرسالة الصوتية أولًا."; return }
-        if (Build.VERSION.SDK_INT < 33) { core.lastError.value = "تحويل الصوت إلى نص على الجهاز يحتاج أندرويد 13 أو أحدث."; Log.i(TAG, "transcribe: API ${Build.VERSION.SDK_INT}"); return }
+        val f = core.localFile(m) ?: run { note("نزّل الرسالة الصوتية أولًا."); return }
+        if (Build.VERSION.SDK_INT < 33) { note("تحويل الصوت إلى نص على الجهاز يحتاج أندرويد 13 أو أحدث."); Log.i(TAG, "transcribe: API ${Build.VERSION.SDK_INT}"); return }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(core.appContext)) {
-            core.lastError.value = "لا يوجد تعرّف على الكلام على هذا الجهاز."; Log.i(TAG, "transcribe: no on-device recognizer"); return
+            note("لا يوجد تعرّف على الكلام على هذا الجهاز."); Log.i(TAG, "transcribe: no on-device recognizer"); return
         }
         if (m.id in transcribing.value) return
         transcribing.value = transcribing.value + m.id
         io.launch {
             try {
-                val pcm = withContext(Dispatchers.IO) { decodePcm(f) } ?: run { core.lastError.value = "تعذّرت قراءة الرسالة الصوتية."; return@launch }
+                val pcm = withContext(Dispatchers.IO) { decodePcm(f) } ?: run { note("تعذّرت قراءة الرسالة الصوتية."); return@launch }
                 val langs = listOf(if (L.current == "ar") "ar-SA" else L.current, "ar-SA", "en-US").distinct()
                 for (lang in langs) {
                     val text = withContext(Dispatchers.Main) { recognize(pcm, lang) }
@@ -163,7 +171,7 @@ class MessageTools(private val core: Core) {
                         return@launch
                     }
                 }
-                core.lastError.value = "تعذّر تحويل الرسالة إلى نص على الجهاز (قد تحتاج تنزيل لغة التعرّف على الكلام من إعدادات Google)."
+                note("تعذّر تحويل الرسالة إلى نص على الجهاز (قد تحتاج تنزيل لغة التعرّف على الكلام من إعدادات Google).")
             } finally { transcribing.value = transcribing.value - m.id; pcmCleanup() }
         }
     }

@@ -45,10 +45,13 @@ fun MessageExtras(core: Core, peer: String, m: ChatMessage, ink: Color) {
                 }
             }
         }
-        if (m.translation != null && !m.hasAttachment) Row(verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { core.tools.toggleOriginal(peer, m.id) }) {
+        // 1.9.16: gray state + a blue action («إظهار الأصل» / «إظهار الترجمة»); light on sent bubbles
+        if (m.translation != null && !m.hasAttachment) Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(PMIcon.textFormat, ink.copy(alpha = 0.6f), Modifier.size(11.dp))
-            Text(if (m.showOriginal) " عرض الترجمة" else " تمت الترجمة", fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
+            Text(if (m.showOriginal) " النص الأصلي" else " تمت الترجمة", fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
+            Text(if (m.showOriginal) "إظهار الترجمة" else "إظهار الأصل", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                color = if (m.outgoing) Color.White.copy(alpha = 0.95f) else Color(0xFF0A84FF),
+                modifier = Modifier.padding(start = 6.dp).clickable { core.tools.toggleOriginal(peer, m.id) })
         }
     }
 }

@@ -91,6 +91,10 @@ fun Composer(
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun hideKeyboard() { kb?.hide(); focusMgr.clearFocus(force = true) }
+    // 1.9.16: voice typing (Gboard) can re-commit its composing text after the field was cleared on send; for 1.5 s a
+    // write that is just the sent text (or a part of it) is dropped
+    val lastSent = remember { arrayOf<Pair<String, Long>?>(null) }
+    val sendNow: () -> Unit = { lastSent[0] = text.trim() to System.currentTimeMillis(); onSend() }
     val ctx = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -151,8 +155,13 @@ fun Composer(
                     BasicTextField(
                         // 1.7: «الإرسال بزر الإدخال»: a typed newline sends instead
                         value = text, onValueChange = { v ->
-                            if (recording) Unit   // 1.9.4: the field stays enabled (keeps focus and the keyboard) but ignores typing while recording
-                            else if (sendOnEnter && v.endsWith("\n") && v.length == text.length + 1 && v.trim().isNotEmpty()) { onText(v.dropLast(1)); onSend() }
+                            val ls = lastSent[0]
+                            if (ls != null && System.currentTimeMillis() - ls.second < 1500 && v.trim().isNotEmpty() &&
+                                (v.trim() == ls.first || (v.trim().length >= maxOf(3, ls.first.length / 2) && ls.first.contains(v.trim())))) {
+                                android.util.Log.i("PMCompose", "dropped late IME commit after send (${v.length} chars)"); onText("")
+                            }
+                            else if (recording) Unit   // 1.9.4: the field stays enabled (keeps focus and the keyboard) but ignores typing while recording
+                            else if (sendOnEnter && v.endsWith("\n") && v.length == text.length + 1 && v.trim().isNotEmpty()) { onText(v.dropLast(1)); lastSent[0] = v.dropLast(1).trim() to System.currentTimeMillis(); onSend() }
                             else onText(v)
                         }, maxLines = 6,
                         textStyle = TextStyle(fontSize = 17.sp, color = PM.text, textDirection = TextDirection.Content),
@@ -179,7 +188,7 @@ fun Composer(
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 3.dp).size(34.dp), contentAlignment = Alignment.Center) {
                     val sendAlpha by animateFloatAsState(if (!empty) 1f else 0f, tween(200), label = "send")
                     if (!empty) Box(Modifier.size(32.dp).scale(0.6f + 0.4f * sendAlpha).alpha(sendAlpha).clip(CircleShape).background(PM.outBubble)
-                        .clickable(onClick = onSend).semantics { contentDescription = L.s(R.string.s0112) }, contentAlignment = Alignment.Center) {
+                        .clickable(onClick = sendNow).semantics { contentDescription = L.s(R.string.s0112) }, contentAlignment = Alignment.Center) {
                         Glyph(if (editing) PMIcon.check else PMIcon.send, Color.White, Modifier.size(18.dp))
                     }
                     if (locked && recording) Box(Modifier.size(32.dp).clip(CircleShape).background(PM.outBubble)

@@ -893,7 +893,7 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
                 add(GlassMenuItem(if (core.isStarred(m)) L.s(R.string.s0155) else L.s(R.string.s0610), PMIcon.star) { core.toggleStar(peer, m.id) })
                 if (m.text.isNotEmpty()) add(GlassMenuItem(L.s(R.string.s1009), PMIcon.doc) { onCopy() })
                 if (plain && m.text.isNotEmpty()) {
-                    if (m.translation == null) add(GlassMenuItem("ترجمة", PMIcon.textFormat) { core.tools.translate(m, peer, manual = true) })
+                    if (m.translation == null && m.id !in core.tools.sameLanguage) add(GlassMenuItem("ترجمة", PMIcon.textFormat) { core.tools.translate(m, peer, manual = true) })
                     else add(GlassMenuItem(if (m.showOriginal) "عرض الترجمة" else "عرض الأصل", PMIcon.textFormat) { core.tools.toggleOriginal(peer, m.id) })
                 }
                 if (plain && m.attachment?.kind == AttachmentKind.voice && m.transcript == null) add(GlassMenuItem("تحويل إلى نص", PMIcon.bubbles) { core.tools.transcribe(m, peer) })

@@ -37,6 +37,7 @@ struct ChatView: View {
     @State private var editing: ChatMessage?
     @State private var replying: ReplyRef?         // 2.10.17 «رد»
     @State private var forwarding: ChatMessage?    // 2.10.17 «إعادة توجيه»
+    @State private var sentGuard: (text: String, at: Date)?   // 2.10.19 dictation
     @State private var memberInfo: MemberRef?       // 2.10.18 tap on a member's avatar
     @Environment(\.layoutDirection) private var chatDir
     // 2.10.4: link preview for the first https URL in the draft (sender-side fetch, 600 ms after typing stops)
@@ -125,6 +126,8 @@ struct ChatView: View {
             .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
             .sheet(item: $memberInfo) { r in ContactInfoView(peer: r.id, onSearch: {}).scrollEdgeEffectStyle(.soft, for: .all) }
             .background { TranslationRunner(chat: peer) }
+            .overlay(alignment: .top) { if let t = model.toast { ToastHUD(text: t) } }
+            .animation(.smooth(duration: 0.25), value: model.toast)
             .fullScreenCover(item: $editingStaged) { st in
                 MediaEditor(media: st.media, sendTitle: String(localized: "تم"), onRetake: { editingStaged = nil }) { result, caption in
                     editingStaged = nil
@@ -806,12 +809,25 @@ struct ChatView: View {
                 .submitLabel(.send)
                 .onSubmit { submit() }
                 .focused($focused)
-                .onChange(of: draft) { _, t in if !t.isEmpty { model.userTyping(in: peer) } }
+                .onChange(of: draft) { _, t in dictationGuard(t); if !t.isEmpty { model.userTyping(in: peer) } }
         } else {
             TextField(fieldPlaceholder, text: $draft, axis: .vertical)
                 .lineLimit(1...6)
                 .focused($focused)
-                .onChange(of: draft) { _, t in if !t.isEmpty { model.userTyping(in: peer) } }
+                .onChange(of: draft) { _, t in dictationGuard(t); if !t.isEmpty { model.userTyping(in: peer) } }
+        }
+    }
+
+    /// 2.10.19: keyboard dictation keeps its text as marked (provisional) text; clearing the binding on send is
+    /// overwritten when dictation finalizes. On send the marked text is committed and dropped from the real text view,
+    /// and for 1.5 s any write that is only (part of) the sent text is cleared again.
+    func dictationGuard(_ t: String) {
+        guard let s = sentGuard, Date().timeIntervalSince(s.at) < 1.5 else { return }
+        let v = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !v.isEmpty, v == s.text || (v.count >= max(3, s.text.count / 2) && s.text.contains(v)) {   // never a fresh short typing
+            pmToolsLog("dictation: dropped late write after send (\(v.count) chars)")
+            draft = ""
+            ComposerField.clear()
         }
     }
 
@@ -842,7 +858,10 @@ struct ChatView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let link = linkPreview.flatMap { $0.url == previewURL ? $0 : nil }
+        sentGuard = (text, Date())
+        ComposerField.clear()          // 2.10.19: end dictation's marked text in the real field too
         draft = ""
+        DispatchQueue.main.async { if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = ""; ComposerField.clear() } }
         linkPreview = nil; linkDismissed = nil
         if let e = editing {
             editing = nil
@@ -1299,7 +1318,7 @@ struct BubbleRow: View {
                 ReplyQuote(ref: r, color: textColor).padding(.horizontal, 6).padding(.top, 6)
             }
             if message.translation != nil, message.deleted != true, message.attachment == nil {
-                TranslatedTag(original: message.showOriginal == true, color: textColor) { model.toggleOriginal(message.id, chat: peer) }
+                TranslatedTag(original: message.showOriginal == true, color: textColor, outgoing: message.outgoing) { model.toggleOriginal(message.id, chat: peer) }
                     .padding(.horizontal, 14).padding(.top, 7).padding(.bottom, -6)
             }
             if message.deleted == true {
@@ -1485,7 +1504,7 @@ struct BubbleRow: View {
         }
         if !message.text.isEmpty, message.game == nil, message.deleted != true, message.system != true {
             if message.translation == nil {
-                Button("ترجمة", systemImage: "translate") { model.requestTranslation(message, chat: peer, manual: true) }
+                if model.canTranslate(message) { Button("ترجمة", systemImage: "translate") { model.requestTranslation(message, chat: peer, manual: true) } }
             } else {
                 Button(message.showOriginal == true ? String(localized: "عرض الترجمة") : String(localized: "عرض الأصل"), systemImage: "translate") {
                     model.toggleOriginal(message.id, chat: peer)

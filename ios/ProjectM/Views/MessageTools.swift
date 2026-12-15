@@ -3,6 +3,7 @@ import NaturalLanguage
 import Speech
 import SwiftUI
 import Translation
+import UIKit
 
 // 2.10.17: «رد», «إعادة توجيه», «ترجمة», «تحويل إلى نص», «ترجمة تلقائية».
 // Translation and transcription run on this phone only (Apple's on-device models); nothing is sent anywhere.
@@ -62,7 +63,7 @@ extension AppModel {
             await MainActor.run {
                 guard let src, !Self.same(src, target) else {
                     self.translating.remove(id); self.translateSkip.insert(id)
-                    if manual { self.lastError = String(localized: "الرسالة بلغة التطبيق نفسها.") }
+                    if manual { self.showToast(String(localized: "الرسالة بلغة التطبيق نفسها.")) }
                     pmToolsLog("translate skip \(id) src=\(src ?? "nil")")
                     return
                 }
@@ -72,9 +73,10 @@ extension AppModel {
                     if st == .unsupported || (!manual && st != .installed) {
                         // auto-translate never pops the download sheet; the menu item does
                         self.translating.remove(id); self.translateSkip.insert(id)
-                        if manual { self.lastError = String(localized: "الترجمة غير متاحة لهذه اللغة على الجهاز.") }
+                        if manual { self.showToast(String(localized: "الترجمة غير متاحة لهذه اللغة على الجهاز.")) }
                         return
                     }
+                    pmToolsLog("translate \(id): queued (source \(src))")
                     self.translatePending.append(TranslateJob(cid: id, chat: chat, text: text, source: src, manual: manual))
                 }
             }
@@ -87,6 +89,19 @@ extension AppModel {
         let r = NLLanguageRecognizer(); r.processString(text)
         guard let (lang, p) = r.languageHypotheses(withMaximum: 1).first, p > 0.5 else { return nil }
         return lang.rawValue
+    }
+
+    /// 2.10.19: the menu hides «ترجمة» for a message already in the app language (checked once, cheap).
+    func canTranslate(_ m: ChatMessage) -> Bool {
+        guard !m.text.isEmpty, !translateSkip.contains(m.id) else { return false }
+        guard let src = Self.detect(m.text) else { return false }
+        return !Self.same(src, L10n.language)
+    }
+
+    func showToast(_ s: String) {
+        pmToolsLog("toast: \(s)")
+        toast = s
+        Task { try? await Task.sleep(for: .seconds(2.2)); if toast == s { toast = nil } }
     }
 
     nonisolated static func same(_ a: String, _ b: String) -> Bool {
@@ -126,7 +141,7 @@ extension AppModel {
 
     func transcribe(_ m: ChatMessage, chat: String) {
         guard let u = localURL(m.attachment), !transcribing.contains(m.id) else {
-            if localURL(m.attachment) == nil { lastError = String(localized: "نزّل الرسالة الصوتية أولًا.") }
+            if localURL(m.attachment) == nil { showToast(String(localized: "نزّل الرسالة الصوتية أولًا.")) }
             return
         }
         transcribing.insert(m.id)
@@ -134,7 +149,7 @@ extension AppModel {
         Task {
             defer { transcribing.remove(id) }
             let auth = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
-            guard auth == .authorized else { lastError = String(localized: "اسمح بالتعرّف على الكلام من الإعدادات."); pmToolsLog("transcribe denied \(auth.rawValue)"); return }
+            guard auth == .authorized else { showToast(String(localized: "اسمح بالتعرّف على الكلام من الإعدادات.")); pmToolsLog("transcribe denied \(auth.rawValue)"); return }
             // app language first, then Arabic / English
             var locales = [L10n.language.hasPrefix("ar") ? "ar-SA" : L10n.language]
             for l in ["ar-SA", "en-US"] where !locales.contains(l) { locales.append(l) }
@@ -161,7 +176,7 @@ extension AppModel {
                     return
                 }
             }
-            lastError = String(localized: "تعذّر تحويل الرسالة إلى نص على الجهاز.")
+            showToast(String(localized: "تعذّر تحويل الرسالة إلى نص على الجهاز."))
         }
     }
 }
@@ -205,7 +220,7 @@ struct TranslationRunner: View {
                 } catch {
                     pmToolsLog("translate failed \(source): \(error.localizedDescription)")
                     for j in jobs { model.translating.remove(j.cid); model.translateSkip.insert(j.cid) }
-                    if jobs.contains(where: \.manual) { model.lastError = String(localized: "تعذّرت الترجمة على الجهاز.") }
+                    if jobs.contains(where: \.manual) { model.showToast(String(localized: "تعذّرت الترجمة على الجهاز.")) }
                 }
                 let ids = Set(jobs.map(\.cid))
                 model.translatePending.removeAll { ids.contains($0.cid) }
@@ -219,22 +234,30 @@ struct TranslationRunner: View {
 
     func next() {
         guard source == nil, let j = model.translatePending.first else { return }
+        pmToolsLog("runner: session for \(j.source) (\(model.translatePending.count) pending)")
         source = j.source
         let c = TranslationSession.Configuration(source: Locale.Language(identifier: j.source), target: model.translateTarget)
         if config?.source == c.source && config?.target == c.target { config?.invalidate() } else { config = c }
     }
 }
 
-/// «تمت الترجمة» line inside the bubble; tap shows the original / the translation again.
+/// «تمت الترجمة · إظهار الأصل» / «النص الأصلي · إظهار الترجمة» inside the bubble (2.10.19: the action in blue).
 struct TranslatedTag: View {
     let original: Bool
     let color: Color
+    var outgoing = false
     let toggle: () -> Void
     var body: some View {
-        Button(action: toggle) {
-            Label(original ? String(localized: "عرض الترجمة") : String(localized: "تمت الترجمة"), systemImage: "translate")
-                .font(Theme.plex("Regular", 11)).foregroundStyle(color.opacity(0.6))
-        }.buttonStyle(.plain)
+        HStack(spacing: 6) {
+            Label(original ? String(localized: "النص الأصلي") : String(localized: "تمت الترجمة"), systemImage: "translate")
+                .foregroundStyle(color.opacity(0.6))
+            Button(action: toggle) {
+                Text(original ? String(localized: "إظهار الترجمة") : String(localized: "إظهار الأصل"))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(outgoing ? Color.white.opacity(0.95) : Color(red: 0.04, green: 0.52, blue: 1))
+            }.buttonStyle(.plain)
+        }
+        .font(Theme.plex("Regular", 11))
     }
 }
 
@@ -369,5 +392,39 @@ struct GroupAvatarLane<Content: View>: View {
         } else {
             content()
         }
+    }
+}
+
+/// 2.10.19: short glass notice at the top of the chat (same-language, failures).
+struct ToastHUD: View {
+    let text: String
+    var body: some View {
+        Text(text).font(Theme.plex("Medium", 14)).padding(.horizontal, 16).padding(.vertical, 10)
+            .glassEffect(.regular, in: .capsule).padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+/// 2.10.19: the focused text field/view behind the composer (SwiftUI TextField → UITextField / UITextView).
+enum ComposerField {
+    @MainActor static func clear() {
+        guard let r = firstResponder() else { return }
+        if let tv = r as? UITextView {
+            if tv.markedTextRange != nil { tv.unmarkText(); pmToolsLog("dictation: unmarked text view") }
+            tv.text = ""
+        } else if let tf = r as? UITextField {
+            if tf.markedTextRange != nil { tf.unmarkText(); pmToolsLog("dictation: unmarked text field") }
+            tf.text = ""
+        }
+    }
+    @MainActor private static func firstResponder() -> UIView? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        for w in windows where w.isKeyWindow { if let v = find(w) { return v } }
+        return nil
+    }
+    @MainActor private static func find(_ v: UIView) -> UIView? {
+        if v.isFirstResponder { return v }
+        for s in v.subviews { if let f = find(s) { return f } }
+        return nil
     }
 }

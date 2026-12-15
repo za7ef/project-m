@@ -61,6 +61,7 @@ final class AppModel {
     var translateSkip: Set<String> = []        // ids already checked (same language, emoji, failed) this session
     var translating: Set<String> = []
     var transcribing: Set<String> = []
+    var toast: String?                          // 2.10.19 short notice in the chat
     var transferCancel: [String: () -> Void] = [:]
     var profiles: [String: Profile] = LocalStore.loadProfiles()
     var contactsLoaded = false
