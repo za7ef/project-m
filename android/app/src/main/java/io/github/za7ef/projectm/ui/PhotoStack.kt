@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import io.github.za7ef.projectm.data.ChatStatus
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -92,6 +94,7 @@ fun PhotoStack(core: Core, peer: String, items: List<ChatMessage>, modifier: Mod
         Row(modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             if (!outgoing) Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = if (outgoing) Alignment.Start else Alignment.End) {
+                Box(contentAlignment = Alignment.Center) {
                 when (n) {
                     2 -> Box(Modifier.size(250.dp, 220.dp).clickable { gallery = 0 }, contentAlignment = Alignment.Center) {
                         StackCard(core, list[0], 150.dp, 195.dp, Modifier.offset(x = (-42).dp).graphicsLayer { rotationZ = -6f })
@@ -127,6 +130,18 @@ fun PhotoStack(core: Core, peer: String, items: List<ChatMessage>, modifier: Mod
                         Text("${top + 1}/$n", color = Color.White, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopEnd).zIndex(2f)
                             .padding(14.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 8.dp, vertical = 3.dp))
                     }
+                }
+                // 1.9.13: one combined upload ring for the album (tap = stop all); ↻ when any item failed (tap = retry)
+                if (outgoing) {
+                    val tr by core.transfer.collectAsStateWithLifecycle()
+                    val ps = list.map { tr[it.id] }
+                    if (ps.any { it != null }) {
+                        val p = ps.sumOf { it ?: 1.0 } / n
+                        Box(Modifier.zIndex(3f)) { GlassRing(p, "✕") { list.forEach { core.cancelTransfer(it.id) } } }
+                    } else if (list.any { it.status == ChatStatus.failed }) {
+                        Box(Modifier.zIndex(3f)) { GlassRing(null, "↻") { list.filter { it.status == ChatStatus.failed }.forEach { core.retry(it.id, peer) } } }
+                    }
+                }
                 }
                 if (caption.isNotEmpty()) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Text(caption, color = PM.text, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp).widthIn(max = 260.dp)

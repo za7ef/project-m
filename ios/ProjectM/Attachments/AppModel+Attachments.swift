@@ -129,6 +129,7 @@ extension AppModel {
     }
 
     func downloadAttachment(cid: String, peer: String) async {
+        if OutgoingMedia.sources[cid] != nil { return }   // 2.10.16: our own bubble, still being prepared/sent
         guard let api, let a = chats[peer]?.messages.first(where: { $0.id == cid })?.attachment,
               a.localFile == nil || !FileManager.default.fileExists(atPath: MediaStore.url(a.localFile!).path) else { return }
         // 2.10.6: nothing to fetch (our own copy is gone, or no key) = unavailable, not an endless spinner

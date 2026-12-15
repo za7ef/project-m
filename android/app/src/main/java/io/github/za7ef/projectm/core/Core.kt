@@ -872,6 +872,7 @@ class Core(private val context: Context) {
 
     private suspend fun deliver(cid: String, chat: String) {
         val m = chats.value[chat]?.messages?.firstOrNull { it.id == cid } ?: return
+        if (pendingPrep.containsKey(cid)) { finishOutgoing(cid, chat, retrying = true); return }   // 1.9.13: not prepared yet
         if (m.hasAttachment) { deliverAttachment(cid, chat, null); return }
         if (m.hasGame) { m.game?.let { resendGameInvite(it, chat) }; return }
         var status = ChatStatus.sent
@@ -995,6 +996,44 @@ class Core(private val context: Context) {
         deliverAttachment(cid, chat, plain)
     }
 
+    // 1.9.13 WhatsApp-style optimistic send: the bubble is added the moment «إرسال» is tapped (thumbnail, aspect,
+    // caption, album) with the ring at 0; preparing (re-encode) + upload run after, in order. The prepare step is kept
+    // in memory so a stopped/failed one can be retried; the ring's stop cancels whichever step is running.
+    private val pendingPrep = java.util.concurrent.ConcurrentHashMap<String, suspend () -> Pair<ByteArray, Attachment>?>()
+
+    fun placeOutgoing(video: Boolean, w: Int?, h: Int?, thumb: ByteArray?, caption: String, album: String?, chat: String,
+                      prep: suspend () -> Pair<ByteArray, Attachment>?): String {
+        val cid = UUID.randomUUID().toString().uppercase()
+        val a = Attachment(if (video) AttachmentKind.video else AttachmentKind.image, width = w, height = h, thumb = thumb, album = album)
+        val msg = ChatMessage(cid, caption.trim().take(4000), true, System.currentTimeMillis(), ChatStatus.sending).withAttachment(a)
+        updateChat(chat) { it.copy(messages = it.messages + msg) }
+        pendingPrep[cid] = prep
+        setProgress(cid, 0.0)
+        android.util.Log.i("PMSend", "placed $cid")
+        persist()
+        return cid
+    }
+
+    suspend fun finishOutgoing(cid: String, chat: String, retrying: Boolean = false) {
+        val prep = pendingPrep[cid] ?: run { deliverAttachment(cid, chat, null); return }
+        if (!retrying && !transfer.value.containsKey(cid)) { setStatus(chat, cid, ChatStatus.failed); return }   // stopped while waiting
+        setProgress(cid, 0.0); setStatus(chat, cid, ChatStatus.sending)
+        val job = scope.async(Dispatchers.IO) { prep() }
+        transferJobs[cid] = job
+        val res = try { job.await() } catch (e: Exception) { null } finally { transferJobs.remove(cid) }
+        if (res == null || res.first.size > MAX_ATTACHMENT_BYTES) {
+            transfer.value = transfer.value - cid; setStatus(chat, cid, ChatStatus.failed); return
+        }
+        val old = chats.value[chat]?.messages?.firstOrNull { it.id == cid }?.attachment
+        val local = withContext(Dispatchers.IO) { runCatching { MediaFiles.save(context, res.first, cid, Attachment.ext(res.second.mime, res.second.name)) }.getOrNull() }
+        val a = res.second.copy(size = res.first.size, localFile = local, album = old?.album, thumb = res.second.thumb ?: old?.thumb)
+        updateMessage(chat, cid) { it.withAttachment(a) }
+        persist()
+        deliverAttachment(cid, chat, res.first)
+        if (chats.value[chat]?.messages?.firstOrNull { it.id == cid }?.status != ChatStatus.failed) pendingPrep.remove(cid)
+        android.util.Log.i("PMSend", "done $cid")
+    }
+
     fun sendLocation(lat: Double, lon: Double, place: String?, chat: String) = scope.launch {
         val a = Attachment(AttachmentKind.location, mime = "application/x-location", lat = lat, lon = lon, place = place?.take(200))
         val cid = UUID.randomUUID().toString().uppercase()
@@ -1070,7 +1109,7 @@ class Core(private val context: Context) {
         !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
     }.getOrDefault(true)
 
-    fun download(cid: String, chat: String) = scope.launch { downloadAttachment(cid, chat) }
+    fun download(cid: String, chat: String) = scope.launch { if (!pendingPrep.containsKey(cid)) downloadAttachment(cid, chat) }   // 1.9.13: not our own pending bubble
 
     private suspend fun downloadAttachment(cid: String, chat: String) {
         val ap = api ?: return

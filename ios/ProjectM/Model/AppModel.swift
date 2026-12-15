@@ -933,6 +933,7 @@ final class AppModel {
             resendGameInvite(g, chat: chat)
             return
         }
+        if OutgoingMedia.sources[cid] != nil { await finishOutgoing(cid: cid, to: chat, retrying: true); return }   // 2.10.16: not prepared yet
         if chats[chat]?.messages.first(where: { $0.id == cid })?.attachment != nil { await deliverAttachment(cid: cid, to: chat, plain: nil) }
         else { await deliver(cid: cid, to: chat) }
     }

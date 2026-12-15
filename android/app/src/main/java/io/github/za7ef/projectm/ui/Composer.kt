@@ -144,6 +144,7 @@ fun Composer(
             // the field stays in place (and keeps focus) while recording; the strip is laid over it
             Box(Modifier.weight(1f).padding(start = 8.dp).heightIn(min = 42.dp).glass(RoundedCornerShape(21.dp)),
                 contentAlignment = Alignment.CenterStart) {
+                // the strip and the field follow the app's language direction (the phone's unless one is chosen in the app)
                 CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
                   Column {
                     staged?.invoke()
@@ -160,7 +161,7 @@ fun Composer(
                             .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)
                             .onFocusChanged { if (it.isFocused && stickersOpen) onStickers() },
                         decorationBox = { inner ->
-                            Box { if (text.isEmpty()) Text(if (hasStaged) "أضف تعليقًا أو أرسل" else L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
+                            Box { if (text.isEmpty()) Text(if (hasStaged) "إضافة تعليق أو إرسال" else L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
                         },
                     )
                   }

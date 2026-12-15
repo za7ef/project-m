@@ -30,6 +30,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -72,6 +73,7 @@ import io.github.za7ef.projectm.core.VoicePlayer
 import io.github.za7ef.projectm.data.Attachment
 import io.github.za7ef.projectm.data.AttachmentKind
 import io.github.za7ef.projectm.data.ChatMessage
+import io.github.za7ef.projectm.data.ChatStatus
 import io.github.za7ef.projectm.data.attachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -102,12 +104,20 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, flush: Boolean =
     val fg = Color.White
     when (a.kind) {
         AttachmentKind.image, AttachmentKind.video -> MediaTile(a, local, busy, flush,
-            time = if (flush && m.text.isEmpty()) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.date)) else null) {
-            if (local != null) onOpen(local, a.kind) else core.download(m.id, peer)
+            time = if (flush && m.text.isEmpty()) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.date)) else null,
+            own = m.outgoing, upload = if (m.outgoing) prog else null, failedOut = m.outgoing && m.status == ChatStatus.failed,
+            down = if (!m.outgoing) prog else null, onStopDown = { core.cancelTransfer(m.id) }) {
+            when {
+                m.outgoing && prog != null -> core.cancelTransfer(m.id)               // 1.9.13: ring tap = stop
+                m.outgoing && m.status == ChatStatus.failed -> core.retry(m.id, peer)  // retry
+                local != null -> onOpen(local, a.kind)
+                !m.outgoing -> core.download(m.id, peer)
+            }
         }
         AttachmentKind.file -> Row(Modifier.widthIn(max = 250.dp).clip(RoundedCornerShape(12.dp)).clickable {
             when {
                 prog != null -> core.cancelTransfer(m.id)
+                m.outgoing && m.status == ChatStatus.failed -> core.retry(m.id, peer)   // 1.9.13
                 local != null -> openExternally(ctx, local, a.mime)
                 else -> core.download(m.id, peer)
             }
@@ -192,7 +202,9 @@ fun AnimatedGif(file: File, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MediaTile(a: Attachment, local: File?, busy: Boolean, flush: Boolean = false, time: String? = null, onTap: () -> Unit) {
+private fun MediaTile(a: Attachment, local: File?, busy: Boolean, flush: Boolean = false, time: String? = null,
+                      own: Boolean = false, upload: Double? = null, failedOut: Boolean = false,
+                      down: Double? = null, onStopDown: () -> Unit = {}, onTap: () -> Unit) {
     val aspect = if ((a.width ?: 0) > 0 && (a.height ?: 0) > 0) (a.width!!.toFloat() / a.height!!).coerceIn(0.5f, 2f) else 4f / 3f
     val full: ImageBitmap? by produceState<ImageBitmap?>(null, local, a.kind) {
         value = if (a.kind == AttachmentKind.image && local != null) withContext(Dispatchers.IO) {
@@ -218,17 +230,19 @@ private fun MediaTile(a: Attachment, local: File?, busy: Boolean, flush: Boolean
                 val live = remember(a.liveLocal) { io.github.za7ef.projectm.data.MediaFiles.existing(ctx, a.liveLocal) }
                 if (live != null) LiveOverlay(a.liveId ?: live.name, live)
             }
-            thumb != null -> Image(thumb, null, Modifier.fillMaxSize().then(if (a.kind == AttachmentKind.image) Modifier.blur(8.dp) else Modifier),
+            thumb != null -> Image(thumb, null, Modifier.fillMaxSize().then(if (a.kind == AttachmentKind.image && !own) Modifier.blur(8.dp) else Modifier),
                 contentScale = ContentScale.Crop)
         }
         when {
-            busy -> Box(Modifier.size(54.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+            upload != null -> GlassRing(upload, "✕", onClick = onTap)   // 1.9.13 upload ring (tap = stop)
+            failedOut -> GlassRing(null, "↻", onClick = onTap)
+            busy -> if (down != null) GlassRing(down, "■", onClick = onStopDown) else Box(Modifier.size(54.dp).glass(CircleShape, tint = Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.5.dp)
             }
             a.kind == AttachmentKind.video && local != null -> Box(Modifier.size(54.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
                 Glyph(PMIcon.play, Color.White, Modifier.size(22.dp))
             }
-            local == null -> Row(Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            local == null && !own -> Row(Modifier.glass(RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(PMIcon.download, Color.White, Modifier.size(14.dp))
                 Text(" " + byteCount(a.size) + if (a.failed == true) L.s(R.string.s0004) else "", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
@@ -245,14 +259,25 @@ private fun VoiceNote(core: Core, peer: String, m: ChatMessage, a: Attachment, l
     val playingId by VoicePlayer.playingId
     val progress by VoicePlayer.progress
     val playing = playingId == m.id
+    val up = core.transfer.collectAsStateWithLifecycle().value[m.id]   // 1.9.13: upload progress
     val bars = remember(a.waveform) { (a.waveform?.takeIf { it.isNotEmpty() } ?: List(40) { 60 }).map { it / 255f } }
     // waveform reads left to right like audio, whatever the layout direction
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.width(204.dp).padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).clickable {
-                if (local != null) VoicePlayer.toggle(m.id, local) else core.download(m.id, peer)
+                when {
+                    m.outgoing && up != null -> core.cancelTransfer(m.id)                    // 1.9.13: stop the upload
+                    m.outgoing && m.status == ChatStatus.failed -> core.retry(m.id, peer)
+                    local != null -> VoicePlayer.toggle(m.id, local)
+                    else -> core.download(m.id, peer)
+                }
             }, contentAlignment = Alignment.Center) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                if (m.outgoing && up != null) {
+                    CircularProgressIndicator(progress = { up.toFloat().coerceAtLeast(0.03f) }, modifier = Modifier.size(26.dp),
+                        color = Color.White, strokeWidth = 2.5.dp, trackColor = Color.White.copy(alpha = 0.3f))
+                    Box(Modifier.size(8.dp).background(Color.White, RoundedCornerShape(2.dp)))
+                } else if (m.outgoing && m.status == ChatStatus.failed) Text("↻", color = Color.White, fontSize = 18.sp)
+                else if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                 else Glyph(if (local == null) PMIcon.download else if (playing) PMIcon.pause else PMIcon.play, Color.White, Modifier.size(18.dp))
             }
             Waveform(bars, Color.White.copy(alpha = 0.45f), Modifier.width(130.dp).height(26.dp).padding(start = 4.dp),
@@ -420,5 +445,20 @@ fun fileEmoji(name: String?, mime: String?): String {
         ext in setOf("ppt", "pptx") -> "📽️"
         ext in setOf("doc", "docx", "txt", "rtf") -> "📝"
         else -> "📄"
+    }
+}
+
+
+/** 1.9.13: Liquid-Glass-style transfer button (iOS UploadRing): the app's glass circle (live blur where the device
+ *  allows, translucent fill otherwise) with a light rim, and the progress arc drawn on its edge (white, round caps). */
+@Composable
+fun GlassRing(progress: Double?, symbol: String, size: androidx.compose.ui.unit.Dp = 54.dp, onClick: () -> Unit) {
+    Box(Modifier.size(size).glass(CircleShape, tint = Color.White.copy(alpha = 0.2f))
+        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        if (progress != null) CircularProgressIndicator(progress = { progress.toFloat().coerceAtLeast(0.03f) },
+            modifier = Modifier.fillMaxSize().padding(2.5.dp), color = Color.White, strokeWidth = 3.dp,
+            trackColor = Color.White.copy(alpha = 0.25f), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
+        Text(symbol, color = Color.White, fontSize = (size.value * 0.3f).sp, fontWeight = FontWeight.Bold)
     }
 }

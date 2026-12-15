@@ -60,6 +60,7 @@ import io.github.za7ef.projectm.data.AttachmentKind
 import io.github.za7ef.projectm.data.attachment
 import io.github.za7ef.projectm.core.MediaPrep
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import io.github.za7ef.projectm.core.VoiceRecorder
 import io.github.za7ef.projectm.core.Sounds
 import io.github.za7ef.projectm.core.CallRecord
@@ -192,23 +193,23 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
         val original = sendOriginal
         var caption = takeCaption()
         val album = if (items.size > 1) java.util.UUID.randomUUID().toString() else null
-        preparing = true
-        scope.launch {
-            for (it in items) {
-                val prepared = withContext(Dispatchers.IO) {
-                    runCatching {
-                        when (val m = it.media) {
-                            is CapturedMedia.Photo -> MediaPrep.image(m.data, original)
-                            is CapturedMedia.Video -> MediaPrep.video(ctx, contentUri(ctx, m.file))?.let { p -> p.first to p.second.copy(mime = "video/mp4") }
-                        }
-                    }.getOrNull()
-                }
-                (it.media as? CapturedMedia.Video)?.file?.delete()
-                if (prepared == null) { Toast.makeText(ctx, L.s(R.string.s0538), Toast.LENGTH_SHORT).show(); continue }
-                core.sendAttachment(prepared.first, prepared.second.copy(album = album), caption, peer); caption = ""
+        // 1.9.13 WhatsApp-style: every bubble appears now (in order), no hourglass; prepare + upload run after
+        val cids = items.map { it ->
+            val bmp = it.thumb?.asAndroidBitmap()
+            val tb = bmp?.let { b -> java.io.ByteArrayOutputStream().also { o -> b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, o) }.toByteArray() }
+            val media = it.media
+            val cid = core.placeOutgoing(it.isVideo, bmp?.width, bmp?.height, tb, caption, album, peer) {
+                runCatching {
+                    when (media) {
+                        is CapturedMedia.Photo -> MediaPrep.image(media.data, original)
+                        is CapturedMedia.Video -> MediaPrep.video(ctx, contentUri(ctx, media.file))?.let { p -> p.first to p.second.copy(mime = "video/mp4") }
+                    }
+                }.getOrNull()
             }
-            preparing = false
+            caption = ""
+            cid
         }
+        scope.launch { for (cid in cids) core.finishOutgoing(cid, peer) }
     }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         if (uris.isNotEmpty()) scope.launch {
@@ -970,6 +971,9 @@ class StagedMedia(val id: String, val media: CapturedMedia, val thumb: androidx.
 /** Thumbnails above the text field (horizontal scroll), each with ✕; tap = the editor. */
 @Composable
 private fun StagedStrip(items: List<StagedMedia>, onEdit: (StagedMedia) -> Unit, onRemove: (StagedMedia) -> Unit) {
+  // 1.9.13 (iMessage): a hairline under the strip
+  Column {
+   run {
     androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(items, key = { it.id }) { s ->
@@ -987,6 +991,9 @@ private fun StagedStrip(items: List<StagedMedia>, onEdit: (StagedMedia) -> Unit,
             }
         }
     }
+   }
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp).height(0.5.dp).background(PM.secondary.copy(alpha = 0.35f)))
+  }
 }
 
 /** 1.9.5: per-row jelly offset. graphicsLayer reads the spring and the row's place in the viewport at draw time,

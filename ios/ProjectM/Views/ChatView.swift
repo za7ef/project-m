@@ -172,6 +172,10 @@ struct ChatView: View {
         .scrollPosition($scrollPos)
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .all)   // soft fade under the header and the composer
+        // 2.10.16: the system's top edge effect only attaches once the push/pop has finished (it popped in at the
+        // end of the transition). Our own progressive blur is part of the chat itself, so it slides in with it.
+        .scrollEdgeEffectHidden(true, for: .top)
+        .overlay(alignment: .top) { HeaderBlur() }
         // 2.8: the first date capsule starts below the header's blur instead of under it
         .contentMargins(.top, 18, for: .scrollContent)
         // 2.7: messages load after the view appears, so pinning waits for real content. The list stays hidden
@@ -621,11 +625,18 @@ struct ChatView: View {
                 // 2.7: the field always stays in the hierarchy (and keeps focus, so the keyboard stays up like WhatsApp);
                 // while recording it is only hidden and the strip is laid over it, inside the same bar
                 VStack(alignment: .leading, spacing: 4) {
-                    if !staged.isEmpty && editing == nil { stagedStrip }
+                    if !staged.isEmpty && editing == nil {
+                        stagedStrip
+                        // 2.10.16 (iMessage): a hairline between the media and the caption field
+                        Rectangle().fill(.primary.opacity(0.18)).frame(height: 1 / UIScreen.main.scale)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                    }
                     composerField
                 }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .environment(\.layoutDirection, L10n.direction)   // Arabic text stays right-aligned inside the field
+                    // the field and the staged strip follow the app's language direction (the phone's language unless
+                    // one is chosen in the app): Arabic → strip from the right, English → from the left
+                    .environment(\.layoutDirection, L10n.direction)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .padding(.leading, 22)          // room for the sticker button (physical left, the field's trailing end in Arabic)
                     .padding(.trailing, 30)         // 2.10.6: room for the in-field mic / send
@@ -770,13 +781,13 @@ struct ChatView: View {
     @ViewBuilder var composerField: some View {
         if model.settings.enterToSend {
             // Settings → المحادثات → «الإرسال بزر الإدخال»: return sends
-            TextField("رسالة مشفّرة", text: $draft)
+            TextField(fieldPlaceholder, text: $draft)
                 .submitLabel(.send)
                 .onSubmit { submit() }
                 .focused($focused)
                 .onChange(of: draft) { _, t in if !t.isEmpty { model.userTyping(in: peer) } }
         } else {
-            TextField("رسالة مشفّرة", text: $draft, axis: .vertical)
+            TextField(fieldPlaceholder, text: $draft, axis: .vertical)
                 .lineLimit(1...6)
                 .focused($focused)
                 .onChange(of: draft) { _, t in if !t.isEmpty { model.userTyping(in: peer) } }
@@ -895,50 +906,41 @@ struct ChatView: View {
                    let lp = try? await item.loadTransferable(type: PHLivePhoto.self) {
                     live = await LivePhotoTools.pairedVideo(lp)
                 }
+                pmCallLog.info("send photo: loaded \(media == nil ? "nil" : "ok")")
                 if let media, var s = await StagedMedia.make(media) {
+                    pmCallLog.info("send photo: staged")
                     s.liveVideo = live
                     withAnimation(.spring(duration: 0.3)) { staged.append(s) }
                 } else { model.lastError = String(localized: "تعذّر تجهيز أحد الملفات.") }
             }
             focused = true
+            pmCallLog.info("send photo: picker done")
         }
     }
 
+    /// 2.10.16 WhatsApp-style: every bubble appears right away (in order), the composer clears, no hourglass;
+    /// preparing and uploading run after, one item at a time, each with its own ring (cancel → retry).
     func sendStaged() {
         let items = staged
         withAnimation(.spring(duration: 0.3)) { staged = [] }
         let original = sendOriginal
         var caption = takeCaption()
         let album: String? = items.count > 1 ? UUID().uuidString : nil
-        preparing = true
-        Task {
-            defer { preparing = false }
-            for it in items {
-                do {
-                    switch it.media {
-                    case .video(let src):
-                        var (url, meta) = try await MediaPrep.video(src, original: original)
-                        meta.album = album
-                        let data = try Data(contentsOf: url, options: .mappedIfSafe)
-                        await model.sendAttachment(data, meta, caption: caption, to: peer)
-                        try? FileManager.default.removeItem(at: src)
-                        if url != src { try? FileManager.default.removeItem(at: url) }
-                    case .photo(let d):
-                        var (data, meta) = try MediaPrep.image(d, original: original)
-                        meta.album = album
-                        let live = it.liveVideo.flatMap { try? Data(contentsOf: $0) }
-                        await model.sendAttachment(data, meta, caption: caption, liveVideo: live, to: peer)
-                        if let u = it.liveVideo { try? FileManager.default.removeItem(at: u) }
-                    }
-                    caption = ""   // caption goes on the first item only
-                } catch {
-                    model.lastError = String(localized: "تعذّر تجهيز أحد الملفات.")
-                }
-            }
+        var cids: [String] = []
+        for it in items {
+            cids.append(model.placeOutgoing(it, caption: caption, album: album, original: original, to: peer))
+            caption = ""   // caption goes on the first item only
         }
+        let chat = peer
+        Task { for cid in cids { await model.finishOutgoing(cid: cid, to: chat) } }
     }
 
     /// Thumbnails above the text field, inside the same glass box (horizontal scroll); ✕ removes, tap edits.
+    /// 2.10.16: with media staged the field asks for a caption (iMessage)
+    var fieldPlaceholder: String {
+        !staged.isEmpty && editing == nil ? String(localized: "إضافة تعليق أو إرسال") : String(localized: "رسالة مشفّرة")
+    }
+
     var stagedStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -1799,6 +1801,12 @@ struct PhotoStackRow: View {
     var outgoing: Bool { items.first?.outgoing ?? false }
     var n: Int { items.count }
     var caption: String { items.first(where: { !$0.text.isEmpty })?.text ?? "" }
+    /// 2.10.16: the album's combined upload progress (done items count as 1), nil when nothing is uploading
+    var albumProgress: Double? {
+        let ps = items.map { model.transfer[$0.id] }
+        guard ps.contains(where: { $0 != nil }) else { return nil }
+        return ps.reduce(0.0) { $0 + ($1 ?? (1)) } / Double(max(1, ps.count))
+    }
 
     func image(_ m: ChatMessage) -> UIImage? {
         if m.attachment?.kind == .image, let u = model.localURL(m.attachment), let i = UIImage(contentsOfFile: u.path) { return i }
@@ -1877,6 +1885,15 @@ struct PhotoStackRow: View {
             if !outgoing { Spacer(minLength: 40) }
             VStack(alignment: outgoing ? .leading : .trailing, spacing: 6) {
                 stack
+                    .overlay {   // 2.10.16: one combined upload ring for the album (tap = stop all); retry if any failed
+                        if outgoing, let p = albumProgress {
+                            Button { items.forEach { model.cancelTransfer($0.id) } } label: { UploadRing(progress: p) }.buttonStyle(.plain)
+                        } else if outgoing, items.contains(where: { $0.status == .failed }) {
+                            Button { Task { for m in items where m.status == .failed { await model.retry(cid: m.id, to: peer) } } } label: {
+                                UploadRing(icon: "arrow.clockwise")
+                            }.buttonStyle(.plain)
+                        }
+                    }
                 if !caption.isEmpty {
                     Text(caption).font(Theme.plex("Regular", model.settings.textSize))
                         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -2061,5 +2078,26 @@ struct TabBarSync: UIViewControllerRepresentable {
             while let c = p { if c === vc { return true }; p = c.parent }
             return false
         }
+    }
+}
+
+
+/// 2.10.16: progressive (gradient) blur under the header: a material faded out by a gradient mask, drawn under
+/// the status bar and the navigation bar. Always present, never animated in.
+struct HeaderBlur: View {
+    var height: CGFloat = 70
+    var body: some View {
+        GeometryReader { g in
+            let h = g.safeAreaInsets.top + height
+            Rectangle().fill(.ultraThinMaterial)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.45),
+                                             .init(color: .black.opacity(0.6), location: 0.7), .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(height: h)
+                .offset(y: -g.safeAreaInsets.top)
+                .transaction { $0.animation = nil }
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
     }
 }

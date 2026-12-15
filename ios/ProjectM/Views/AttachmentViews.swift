@@ -66,17 +66,14 @@ struct AttachmentContent: View {
                     // 2.10.15: the caption block is exactly the photo's width (250). Before, the time row's
                     // maxWidth: .infinity stretched the bubble to its max width and the photo sat at one side.
                     // The time sits at the end of the last caption line when it fits (reserved blank tail), like WhatsApp.
-                    ZStack(alignment: .bottomTrailing) {
-                        Text(message.text + "\u{2003}\u{2003}\u{2003}\u{2003}\u{00A0}").font(Theme.plex("Regular", 17))
-                            .foregroundStyle(ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(message.date.formatted(date: .omitted, time: .shortened)).font(Theme.plex("Regular", 11))
-                            .foregroundStyle(ink.opacity(0.65)).lineLimit(1)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
-                    .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 6)
-                    .frame(width: 250)
+                    // 2.10.16: one Text (caption + time run), a fixed width, no ZStack/maxWidth/fixedSize: its height
+                    // is a single deterministic measurement, so the lazy list can't oscillate on it
+                    (Text(message.text).font(Theme.plex("Regular", 17)).foregroundStyle(ink)
+                     + Text("\u{2002}\u{2002}" + message.date.formatted(date: .omitted, time: .shortened))
+                        .font(Theme.plex("Regular", 11)).foregroundStyle(ink.opacity(0.65)))
+                        .multilineTextAlignment(.leading)
+                        .frame(width: 230, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 6)
                 } else {
                     Text(message.text).font(Theme.plex("Regular", 17))
                         .foregroundStyle(ink)
@@ -107,16 +104,25 @@ struct AttachmentContent: View {
                 Image(uiImage: img).resizable().scaledToFill().tiltParallax()
                 if let lu = model.liveURL(a) { LiveMotionOverlay(id: message.id, url: lu) }
             } else if let t = a.thumb, let img = UIImage(data: t) {
-                Image(uiImage: img).resizable().scaledToFill().blur(radius: a.kind == .image ? 8 : 0)
+                Image(uiImage: img).resizable().scaledToFill().blur(radius: a.kind == .image && !message.outgoing ? 8 : 0)
             } else {
                 Rectangle().fill(.quaternary)
             }
-            if busy {
-                ProgressView().controlSize(.large).padding(14).glassEffect(.regular, in: .circle)
+            if message.outgoing, let p = model.transfer[message.id] {
+                // 2.10.16: upload ring (real bytes); tap = stop
+                Button { model.cancelTransfer(message.id) } label: { UploadRing(progress: p) }.buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "إيقاف الإرسال"))
+            } else if message.outgoing && message.status == .failed {
+                Button { Task { await model.retry(cid: message.id, to: peer) } } label: { UploadRing(icon: "arrow.clockwise") }.buttonStyle(.plain).accessibilityLabel(String(localized: "إعادة الإرسال"))
+            } else if busy {
+                // 2.10.16: incoming download: the same glass ring with real progress (tap = stop)
+                if let p = model.transfer[message.id] {
+                    Button { model.cancelTransfer(message.id) } label: { UploadRing(progress: p, icon: "stop.fill") }.buttonStyle(.plain)
+                } else { ProgressView().controlSize(.large).padding(14).glassEffect(.regular.interactive(), in: .circle) }
             } else if a.kind == .video {
                 Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white)
                     .frame(width: 54, height: 54).glassEffect(.regular, in: .circle)
-            } else if local == nil {
+            } else if local == nil && !message.outgoing {
                 Label(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file), systemImage: a.failed == true ? "exclamationmark.arrow.circlepath" : "arrow.down")
                     .font(Theme.plex("Medium", 13)).foregroundStyle(.white)
                     .padding(.horizontal, 12).padding(.vertical, 8).glassEffect(.regular, in: .capsule)
@@ -227,7 +233,8 @@ struct AttachmentContent: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 10))
             .contentShape(.rect)
             .onTapGesture {
-                if model.transfer[message.id] != nil { model.cancelTransfer(message.id) } else { openOrDownload { quickLook = $0 } }
+                if model.transfer[message.id] != nil { model.cancelTransfer(message.id) }
+                else if message.outgoing && message.status == .failed { Task { await model.retry(cid: message.id, to: peer) } } else { openOrDownload { quickLook = $0 } }
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(a.name ?? String(localized: "ملف")).font(Theme.plex("Medium", 15)).lineLimit(2)
@@ -261,11 +268,20 @@ struct VoiceNoteView: View {
         let progress = playing ? CGFloat(player.progress) : 0
         return HStack(spacing: 8) {
             Button {
+                if message.outgoing, model.transfer[message.id] != nil { model.cancelTransfer(message.id); return }
+                if message.outgoing && message.status == .failed { Task { await model.retry(cid: message.id, to: peer) }; return }
                 if let u = model.localURL(a) { player.toggle(id: message.id, url: u) }
                 else { Task { await model.downloadAttachment(cid: message.id, peer: peer) } }
             } label: {
                 Group {
-                    if model.downloading.contains(message.id) { ProgressView() }
+                    if message.outgoing, let p = model.transfer[message.id] {   // 2.10.16: upload ring
+                        ZStack {
+                            Circle().stroke(.primary.opacity(0.25), lineWidth: 2.5)
+                            Circle().trim(from: 0, to: max(0.03, p)).stroke(.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+                            Image(systemName: "stop.fill").font(.system(size: 9))
+                        }.frame(width: 26, height: 26)
+                    } else if message.outgoing && message.status == .failed { Image(systemName: "arrow.clockwise") }
+                    else if model.downloading.contains(message.id) { ProgressView() }
                     else { Image(systemName: model.localURL(a) == nil ? "arrow.down" : playing ? "pause.fill" : "play.fill") }
                 }
                 .font(.system(size: 18, weight: .semibold)).frame(width: 36, height: 36)
@@ -465,5 +481,26 @@ enum FileIcon {
         case ["ppt", "pptx", "key"].contains(ext): return "rectangle.on.rectangle.angled.fill"
         default: return "doc.fill"
         }
+    }
+}
+
+
+/// 2.10.16: Liquid Glass transfer button: interactive glass circle, the progress arc on its edge (white, round caps)
+struct UploadRing: View {
+    var progress: Double? = nil        // nil = no arc (retry / play buttons share the look)
+    var icon: String = "xmark"
+    var size: CGFloat = 54
+    var body: some View {
+        ZStack {
+            if let p = progress {
+                Circle().inset(by: 2.5).stroke(.white.opacity(0.25), lineWidth: 3)
+                Circle().inset(by: 2.5).trim(from: 0, to: max(0.03, p))
+                    .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).animation(.linear(duration: 0.2), value: p)
+            }
+            Image(systemName: icon).font(.system(size: size * 0.3, weight: .bold)).foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
+        .glassEffect(.regular.interactive(), in: .circle)
     }
 }
