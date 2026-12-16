@@ -19,6 +19,7 @@ struct MinimizedCallLayer: View {
     }
 }
 
+@MainActor
 enum CallFloat {
     /// How a minimized voice call is reached from outside its chat (pending Mohammed's choice); the
     /// draggable bubble is kept ready behind this switch. Inside the chat, the header pill returns to it.

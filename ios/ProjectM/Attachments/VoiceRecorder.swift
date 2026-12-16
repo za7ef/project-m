@@ -80,13 +80,13 @@ final class VoiceRecorder {
                 r.stop(); try? FileManager.default.removeItem(at: u)
                 chosen = again; ok = again.0.record(forDuration: Self.maxDuration)
             }
-            let rec = chosen.0, recURL = chosen.1
+            let rec = chosen.0, recURL = chosen.1, started = ok
             Task { @MainActor in
                 guard let self else { return }
-                guard ok, self.recording else {
+                guard started, self.recording else {
                     // released/cancelled before the mic came up
                     rec.stop(); try? FileManager.default.removeItem(at: recURL)
-                    if !ok { self.recording = false; ChatSounds.shared.suppressed = false }
+                    if !started { self.recording = false; ChatSounds.shared.suppressed = false }
                     return
                 }
                 self.recorder = rec; self.url = recURL
