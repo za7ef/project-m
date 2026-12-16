@@ -57151,55 +57151,55 @@
         }
       }
     },
-    "%@ بدأ غرفة صوتية في %@": {
+    "بدأ %@ مجموعة صوتية مباشرة في %@": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ started a voice room in %2$@"
+            "value": "%1$@ started a live voice group in %2$@"
           }
         }
       }
@@ -57310,161 +57310,161 @@
         }
       }
     },
-    "أزالك المضيف من الغرفة الصوتية": {
+    "أزالك المضيف من المجموعة الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "The host removed you from the voice room"
+            "value": "The host removed you from the live voice group"
           }
         }
       }
     },
-    "أزِله من الغرفة الصوتية": {
+    "أزِله من المجموعة الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from voice room"
+            "value": "Remove from live voice group"
           }
         }
       }
     },
-    "أوقف المشرف الغرف الصوتية": {
+    "أوقف المشرف المجموعات الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms off"
+            "value": "An admin turned live voice groups off"
           }
         }
       }
@@ -57628,108 +57628,108 @@
         }
       }
     },
-    "إنهاء الغرفة الصوتية للجميع؟": {
+    "إنهاء المجموعة الصوتية المباشرة للجميع؟": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "End the voice room for everyone?"
+            "value": "End the live voice group for everyone?"
           }
         }
       }
     },
-    "ابدأ غرفة صوتية في هذه المجموعة": {
+    "ابدأ مجموعة صوتية مباشرة في هذه المجموعة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a voice room in this group"
+            "value": "Start a live voice group in this group"
           }
         }
       }
@@ -57999,55 +57999,55 @@
         }
       }
     },
-    "الغرف الصوتية": {
+    "المجموعات الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice rooms"
+            "value": "Live voice groups"
           }
         }
       }
@@ -58264,55 +58264,55 @@
         }
       }
     },
-    "انتهت الغرفة الصوتية": {
+    "انتهت المجموعة الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "The voice room ended"
+            "value": "The live voice group ended"
           }
         }
       }
@@ -58423,55 +58423,55 @@
         }
       }
     },
-    "بدء غرفة صوتية": {
+    "بدء مجموعة صوتية مباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start voice room"
+            "value": "Start live voice group"
           }
         }
       }
@@ -58582,55 +58582,55 @@
         }
       }
     },
-    "تعذّر الانضمام للغرفة الصوتية الآن. حاول بعد لحظة.": {
+    "تعذّر الانضمام للمجموعة الصوتية المباشرة الآن. حاول بعد لحظة.": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't join the voice room right now. Try again in a moment."
+            "value": "Couldn't join the live voice group right now. Try again in a moment."
           }
         }
       }
@@ -58741,108 +58741,108 @@
         }
       }
     },
-    "غادرت الغرفة الصوتية": {
+    "غادرت المجموعة الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "You left the voice room"
+            "value": "You left the live voice group"
           }
         }
       }
     },
-    "فعّل المشرف الغرف الصوتية": {
+    "فعّل المشرف المجموعات الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "An admin turned voice rooms on"
+            "value": "An admin turned live voice groups on"
           }
         }
       }
@@ -59165,108 +59165,108 @@
         }
       }
     },
-    "غرفة صوتية": {
+    "مجموعة صوتية مباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice room"
+            "value": "Live voice group"
           }
         }
       }
     },
-    "غرفة صوتية مباشرة الآن": {
+    "مجموعة صوتية مباشرة الآن": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "A voice room is live now"
+            "value": "A live voice group is on now"
           }
         }
       }
@@ -59483,108 +59483,108 @@
         }
       }
     },
-    "🎙️ انضموا للغرفة الصوتية": {
+    "🎙️ انضموا للمجموعة الصوتية المباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ Join the voice room"
+            "value": "🎙️ Join the live voice group"
           }
         }
       }
     },
-    "🎙️ بدأ %@ غرفة صوتية": {
+    "🎙️ بدأ %@ مجموعة صوتية مباشرة": {
       "extractionState": "manual",
       "localizations": {
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "🎙️ %@ started a voice room"
+            "value": "🎙️ %@ started a live voice group"
           }
         }
       }

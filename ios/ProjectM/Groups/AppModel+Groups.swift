@@ -173,7 +173,7 @@ extension AppModel {
         case "settings" where obj["what"] as? String == "voice":
             let off = obj["voiceOff"] as? Bool ?? false
             groups[gid]?.voiceOff = off
-            appendEvent(chat, off ? String(localized: "أوقف المشرف الغرف الصوتية") : String(localized: "فعّل المشرف الغرف الصوتية"))
+            appendEvent(chat, off ? String(localized: "أوقف المشرف المجموعات الصوتية المباشرة") : String(localized: "فعّل المشرف المجموعات الصوتية المباشرة"))
             if off { voiceChats[gid] = VoiceChatState() }
         case "settings":
             appendEvent(chat, (obj["adminsOnly"] as? Bool ?? false) ? String(localized: "الإرسال للمشرفين فقط") : String(localized: "يمكن لجميع الأعضاء الإرسال"))

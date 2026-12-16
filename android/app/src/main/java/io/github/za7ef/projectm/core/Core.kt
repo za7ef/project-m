@@ -166,6 +166,8 @@ class Core(private val context: Context) {
     fun notifyVoiceChat(gid: String) = send(L.s(R.string.vc_notify_text), ChatID.group(gid))
     /** chat currently on screen: no notification, read receipts sent at once */
     @Volatile var activePeer: String? = null
+    /** 1.9.27: the chat on screen, observable (a group's live voice bar docks inside it) */
+    val visibleChat = MutableStateFlow<String?>(null)
 
     /** set by MessagingService: shows a notification for an incoming message */
     var notifier: ((chat: String, title: String, text: String) -> Unit)? = null
@@ -1267,6 +1269,7 @@ class Core(private val context: Context) {
 
     fun open(chat: String) = scope.launch {
         activePeer = chat
+        visibleChat.value = chat
         watchPresence(chat)
         val unread = chats.value[chat]?.messages?.filter { !it.outgoing && it.status == ChatStatus.received && it.system != true } ?: emptyList()
         updateChat(chat) { c -> c.copy(unread = 0, messages = c.messages.map { if (!it.outgoing && it.status == ChatStatus.received && it.system != true) it.copy(status = ChatStatus.read) else it }) }
@@ -1274,7 +1277,10 @@ class Core(private val context: Context) {
         if (unread.isNotEmpty()) sendRead(chat, unread)
     }
 
-    fun close(chat: String) { if (activePeer == chat) { activePeer = null; watchPresence(null) } }
+    fun close(chat: String) {
+        if (visibleChat.value == chat) visibleChat.value = null
+        if (activePeer == chat) { activePeer = null; watchPresence(null) }
+    }
 
     /** Read receipts: 1:1 as before; in groups, pairwise to each author; none in broadcast lists. */
     private suspend fun sendRead(chat: String, msgs: List<ChatMessage>) {

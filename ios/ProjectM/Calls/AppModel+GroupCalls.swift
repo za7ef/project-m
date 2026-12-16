@@ -108,7 +108,7 @@ extension AppModel {
                 let started = j["started"] as? Bool ?? false
                 guard let secret = await voiceSecret(gid, idHex, started: started) else {
                     _ = try? await api.request("POST", "v1/groups/\(gid)/voice/leave", body: [:])
-                    lastError = String(localized: "تعذّر الانضمام للغرفة الصوتية الآن. حاول بعد لحظة."); return
+                    lastError = String(localized: "تعذّر الانضمام للمجموعة الصوتية المباشرة الآن. حاول بعد لحظة."); return
                 }
                 guard call == nil else { _ = try? await api.request("POST", "v1/groups/\(gid)/voice/leave", body: [:]); return }
                 let c = ActiveCall(callId: cid, peer: ChatID.group(gid), outgoing: true, secret: secret, side: side, gid: gid)
@@ -157,7 +157,7 @@ extension AppModel {
             guard let s = p["secret"] as? String, let k = Data(base64Encoded: s), k.count == 32 else { return }
             if voiceKeys[id] == nil { voiceKeys[id] = k }
             if p["start"] as? Bool == true {
-                appendEvent(ChatID.group(gid), String(localized: "🎙️ بدأ \(displayName(peer)) غرفة صوتية"))
+                appendEvent(ChatID.group(gid), String(localized: "🎙️ بدأ \(displayName(peer)) مجموعة صوتية مباشرة"))
                 persist()
                 notifySpaceStarted(gid, by: peer)
             }
@@ -188,8 +188,8 @@ extension AppModel {
         let old = voiceChats[gid]
         voiceChats[gid] = st
         guard let c = call, c.gid == gid, !c.isEnded else { return }
-        if o["removed"] as? Bool == true { finishCall(.completed, reason: String(localized: "أزالك المضيف من الغرفة الصوتية")); return }
-        if !st.live { finishCall(.completed, reason: String(localized: "انتهت الغرفة الصوتية")); return }
+        if o["removed"] as? Bool == true { finishCall(.completed, reason: String(localized: "أزالك المضيف من المجموعة الصوتية المباشرة")); return }
+        if !st.live { finishCall(.completed, reason: String(localized: "انتهت المجموعة الصوتية المباشرة")); return }
         // new people get a side, people gone are dropped
         for (u, s) in st.sides where u != me && c.members[s] != u { c.members[s] = u; c.addedAt[s] = Date() }
         for (s, u) in c.members where st.sides[u] != s { memberGone(c, side: s) }
@@ -262,7 +262,7 @@ extension AppModel {
 
     /// «تنبيه الأعضاء»: a normal group message (the voice chat itself never rings anyone).
     func notifyVoiceChat(_ gid: String) {
-        Task { await send(String(localized: "🎙️ انضموا للغرفة الصوتية"), to: ChatID.group(gid)) }
+        Task { await send(String(localized: "🎙️ انضموا للمجموعة الصوتية المباشرة"), to: ChatID.group(gid)) }
     }
 
     /// «X بدأ مساحة في المجموعة» as a local notification while the app is in the background but still running
@@ -271,8 +271,8 @@ extension AppModel {
         let chat = ChatID.group(gid)
         guard chats[chat]?.isMuted != true, peer != me, UIApplication.shared.applicationState != .active else { return }
         let c = UNMutableNotificationContent()
-        c.title = groups[gid]?.name ?? String(localized: "غرفة صوتية")
-        c.body = String(localized: "\(displayName(peer)) بدأ غرفة صوتية في \(groups[gid]?.name ?? "")")
+        c.title = groups[gid]?.name ?? String(localized: "مجموعة صوتية مباشرة")
+        c.body = String(localized: "بدأ \(displayName(peer)) مجموعة صوتية مباشرة في \(groups[gid]?.name ?? "")")
         c.sound = .default
         c.threadIdentifier = chat
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "space-" + gid, content: c, trigger: nil))

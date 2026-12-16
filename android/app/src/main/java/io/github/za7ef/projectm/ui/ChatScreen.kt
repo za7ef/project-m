@@ -394,6 +394,15 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 }
             }
             if (conv?.keyChanged == true) KeyChangedBanner { core.acceptNewKey(peer) }
+            // 1.9.27: this group's live voice bar sits docked right above the composer (the list is pinned to the
+            // newest message, so the last bubble stays above both and slides back down when the room ends)
+            val callSt by core.calls.state.collectAsStateWithLifecycle()
+            val docked = callSt?.let { it.group != null && ChatID.group(it.group) == peer && it.minimized } == true
+            androidx.compose.animation.AnimatedVisibility(docked,
+                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+                callSt?.let { s -> s.group?.let { g -> SpaceMiniBar(core, s, g, docked = true) } }
+            }
             editing?.let { e ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L.s(R.string.s0507), color = PM.outBubble, fontSize = 13.sp, modifier = Modifier.weight(1f))

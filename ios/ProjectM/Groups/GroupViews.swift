@@ -506,7 +506,7 @@ struct GroupInfoView: View {
             Toggle("الإرسال للمشرفين فقط", isOn: Binding(get: { group?.adminsOnly ?? false },
                                                          set: { v in Task { await model.setAdminsOnly(gid, v) } }))
             // 2.10.26: spaces on/off for the whole group (the server refuses to start one when off)
-            Toggle("الغرف الصوتية", isOn: Binding(get: { group?.voiceOff != true }, set: { v in Task { await model.setVoiceOff(gid, !v) } }))
+            Toggle("المجموعات الصوتية المباشرة", isOn: Binding(get: { group?.voiceOff != true }, set: { v in Task { await model.setVoiceOff(gid, !v) } }))
             Button { addSel = []; adding = true } label: { Label("إضافة أعضاء", systemImage: "person.badge.plus") }
                 .disabled((group?.members.count ?? 0) >= GroupInfo.maxMembers)
         } header: { Text("المشرف") } footer: { Text("يمكن إضافة جهات الاتصال المقبولة فقط.") }

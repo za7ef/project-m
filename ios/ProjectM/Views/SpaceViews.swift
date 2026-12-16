@@ -66,7 +66,7 @@ struct SpaceView: View {
             SpacePersonSheet(gid: gid, user: u.id).presentationDetents([.medium])
         }
         .sheet(isPresented: $showHands) { SpaceHandsSheet(gid: gid).presentationDetents([.medium, .large]) }
-        .confirmationDialog("إنهاء الغرفة الصوتية للجميع؟", isPresented: $confirmEnd, titleVisibility: .visible) {
+        .confirmationDialog("إنهاء المجموعة الصوتية المباشرة للجميع؟", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("إنهاء", role: .destructive) { model.spaceAction(gid, "end") }
         }
     }
@@ -80,7 +80,7 @@ struct SpaceView: View {
             .accessibilityLabel("تصغير")
             Spacer()
             VStack(spacing: 3) {
-                Text(call.title ?? String(localized: "غرفة صوتية")).font(Theme.plex("SemiBold", 18)).lineLimit(1)
+                Text(call.title ?? String(localized: "مجموعة صوتية مباشرة")).font(Theme.plex("SemiBold", 18)).lineLimit(1)
                 HStack(spacing: 6) {
                     if ended { CallView.statusLine(call) } else {
                         SpaceLiveTag()
@@ -175,8 +175,8 @@ private struct SpaceAvatar: View {
                 PeerAvatar(peer: user, size: size)
                     .padding(4)
                     .overlay(Circle().stroke(Color.green, lineWidth: talking ? 3 : 0))
-                    .scaleEffect(talking ? 1.06 : 1)
-                    .animation(talking ? .easeInOut(duration: 0.45).repeatForever() : .default, value: talking)
+                    .scaleEffect(talking ? CGFloat(1.06) : CGFloat(1))
+                    .animation(talking ? Animation.easeInOut(duration: 0.45).repeatForever() : Animation.default, value: talking)
                 if sp.speakers.contains(user), sp.muted.contains(user) {
                     Image(systemName: "mic.slash.fill").font(.system(size: 11)).frame(width: 22, height: 22).background(.red, in: .circle)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -187,7 +187,7 @@ private struct SpaceAvatar: View {
                 }
                 if let r = call.reactions.last(where: { $0.user == user }) { FloatingEmoji(emoji: r.emoji).id(r.id) }
             }
-            .frame(width: size + 8, height: size + 8)
+            .frame(width: size + CGFloat(8), height: size + CGFloat(8))
             Text(user == model.me ? String(localized: "أنت") : model.displayName(user)).font(Theme.plex("Regular", 13)).lineLimit(1)
             if user == sp.host { Text("المضيف").font(Theme.plex("Regular", 11)).foregroundStyle(.white.opacity(0.6)) }
             else if sp.speakers.contains(user) { Text("متحدث").font(Theme.plex("Regular", 11)).foregroundStyle(.white.opacity(0.6)) }
@@ -197,10 +197,13 @@ private struct SpaceAvatar: View {
 
 private struct FloatingEmoji: View {
     let emoji: String
-    @State private var t: CGFloat = 0
+    @State private var t: Double = 0
     var body: some View {
-        Text(emoji).font(.system(size: 30))
-            .offset(y: -60 * t).opacity(1 - t * t).scaleEffect(0.8 + t * 0.4)
+        let y = CGFloat(t * -60.0)
+        let fade: Double = 1.0 - t * t
+        let grow = CGFloat(0.8 + t * 0.4)
+        return Text(emoji).font(.system(size: 30))
+            .offset(y: y).opacity(fade).scaleEffect(grow)
             .onAppear { withAnimation(.easeOut(duration: 2.4)) { t = 1 } }
     }
 }
@@ -241,7 +244,7 @@ private struct SpacePersonSheet: View {
                         if !sp.muted.contains(user) { Button("اكتم الصوت", systemImage: "mic.slash.fill") { act("mute") } }
                         Button("انقله للمستمعين", systemImage: "headphones") { act("role", ["role": "listener"]) }
                     }
-                    if user != sp.host { Button("أزِله من الغرفة الصوتية", systemImage: "person.badge.minus", role: .destructive) { act("remove") } }
+                    if user != sp.host { Button("أزِله من المجموعة الصوتية المباشرة", systemImage: "person.badge.minus", role: .destructive) { act("remove") } }
                 }
             }
         }
@@ -275,6 +278,8 @@ private struct SpaceHandsSheet: View {
 struct SpaceMiniBar: View {
     @Environment(AppModel.self) private var model
     let call: ActiveCall
+    /// docked above a chat's composer (same width as it, never floating) instead of above the tab bar
+    var docked = false
     var body: some View {
         let gid = call.gid ?? ""
         let sp = model.voiceChats[gid] ?? VoiceChatState()
@@ -283,12 +288,12 @@ struct SpaceMiniBar: View {
                 ForEach(Array(sp.speakers.prefix(3).enumerated()), id: \.offset) { i, u in
                     PeerAvatar(peer: u, size: 36)
                         .overlay(Circle().stroke(call.speaking.contains(u) ? Color.green : Color.clear, lineWidth: 2))
-                        .offset(x: CGFloat(i) * 18)
+                        .offset(x: CGFloat(i) * CGFloat(18))
                 }
             }
-            .frame(width: 36 + CGFloat(max(min(sp.speakers.count, 3) - 1, 0)) * 18, alignment: .leading)
+            .frame(width: stackWidth(sp.speakers.count), alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(call.title ?? String(localized: "غرفة صوتية")).font(Theme.plex("SemiBold", 15)).lineLimit(1)
+                Text(call.title ?? String(localized: "مجموعة صوتية مباشرة")).font(Theme.plex("SemiBold", 15)).lineLimit(1)
                 HStack(spacing: 6) { SpaceLiveTag(); Text("\(sp.people) شخص").font(Theme.plex("Regular", 12)).foregroundStyle(.white.opacity(0.75)) }
             }
             Spacer()
@@ -301,12 +306,17 @@ struct SpaceMiniBar: View {
                 .glassEffect(.regular.tint(.red).interactive(), in: .circle)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 10).frame(height: 60)
+        .padding(.horizontal, 10).frame(height: docked ? 52 : 60)
         .background(LinearGradient(colors: [Color(red: 0.29, green: 0.21, blue: 0.56), Color(red: 0.16, green: 0.12, blue: 0.29)], startPoint: .leading, endPoint: .trailing),
                     in: .capsule)
         .contentShape(.capsule)
         .onTapGesture { call.minimized = false }
-        .padding(.horizontal, 12).padding(.bottom, 64)
+        .padding(.horizontal, 12).padding(.bottom, docked ? 0 : 64)
+    }
+
+    func stackWidth(_ n: Int) -> CGFloat {
+        let extra = max(min(n, 3) - 1, 0)
+        return CGFloat(36 + extra * 18)
     }
 }
 
@@ -335,5 +345,74 @@ struct SpaceLiveChip: View {
             .buttonStyle(.borderless)
             .onAppear { withAnimation(.easeInOut(duration: 0.42).repeatForever()) { wave = true } }
         }
+    }
+}
+
+/// 2.10.32: chat header pill while a live voice group runs and we're not in it
+struct LivePill: View {
+    let action: () -> Void
+    @State private var dim = false
+    var body: some View {
+        Button(action: action) {
+            Text(verbatim: "LIVE").font(.system(size: 13, weight: .bold)).kerning(0.5).foregroundStyle(.white)
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(Color.red.opacity(dim ? 0.55 : 1), in: .rect(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("مجموعة صوتية مباشرة"))
+        .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true } }
+    }
+}
+
+/// 2.10.33: floating bubble for a live voice group we're in (outside its chat). Drag anywhere; on release it
+/// snaps to the nearest side edge inside the safe area and remembers the spot. Tap opens the full screen.
+struct SpaceBubble: View {
+    let call: ActiveCall
+    let gid: String
+    @AppStorage("spaceBubbleLeft") private var left = false
+    @AppStorage("spaceBubbleY") private var relY = 0.7
+    @State private var drag: CGSize = .zero
+    @State private var pulse = false
+    private let side: CGFloat = 64
+
+    var body: some View {
+        GeometryReader { g in
+            let maxX = max(g.size.width - side - 16, 0)
+            let maxY = max(g.size.height - side - 16, 0)
+            let baseX: CGFloat = left ? 0 : maxX
+            let baseY = CGFloat(relY) * maxY
+            let px = min(max(baseX + drag.width, 0), maxX) + 8 + side / 2
+            let py = min(max(baseY + drag.height, 0), maxY) + 8 + side / 2
+            bubble
+                .position(x: px, y: py)
+                .gesture(DragGesture()
+                    .onChanged { v in drag = v.translation }
+                    .onEnded { v in
+                        let endX = min(max(baseX + v.translation.width, 0), maxX)
+                        let endY = min(max(baseY + v.translation.height, 0), maxY)
+                        withAnimation(.spring(duration: 0.35, bounce: 0.25)) {
+                            left = endX < maxX / 2
+                            relY = maxY > 0 ? Double(endY / maxY) : 0
+                            drag = .zero
+                        }
+                    })
+        }
+    }
+
+    var bubble: some View {
+        let talking = !call.speaking.isEmpty
+        let ring: Color = talking ? .green : Color(red: 0.29, green: 0.21, blue: 0.56)
+        let grow: CGFloat = (talking && pulse) ? 1.12 : 1.0
+        return ZStack(alignment: .topTrailing) {
+            Circle().stroke(ring, lineWidth: 3).frame(width: side, height: side).scaleEffect(grow)
+            ChatAvatar(chat: ChatID.group(gid), size: 54).frame(width: side, height: side)
+            Circle().fill(Color.red).frame(width: 10, height: 10)
+                .overlay(Circle().stroke(Color.white, lineWidth: 2)).padding(4)
+        }
+        .frame(width: side, height: side)
+        .contentShape(Circle())
+        .onTapGesture { call.minimized = false }
+        .accessibilityLabel(Text("مجموعة صوتية مباشرة"))
+        .onAppear { withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { pulse = true } }
     }
 }

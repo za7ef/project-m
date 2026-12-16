@@ -309,7 +309,7 @@ extension AppModel {
         if case .ended = c.phase { CallTones.shared.finishBusyNow(); return }   // 2.10.3: end tapped during the busy tone
         if let gid = c.gid {      // 2.10.25 leaving a group voice chat
             Task { _ = try? await api?.request("POST", "v1/groups/\(gid)/voice/leave", body: [:]) }
-            finishCall(.completed, reason: String(localized: "غادرت الغرفة الصوتية")); return
+            finishCall(.completed, reason: String(localized: "غادرت المجموعة الصوتية المباشرة")); return
         }
         switch c.phase {
         case .calling:

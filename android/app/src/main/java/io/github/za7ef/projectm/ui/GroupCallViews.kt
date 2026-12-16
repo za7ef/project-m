@@ -41,6 +41,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.core.CallPhase
@@ -302,7 +309,26 @@ fun VoiceChatButton(core: Core, gid: String) {
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(gid) { core.refreshVoice(gid) }
     val live = vc[gid]?.get("live")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" } == true
-    GlassCircleButton(PMIcon.waveBubble, L.s(R.string.vc_title), tint = if (live) PM.green else PM.accent, size = 40.dp) { if (core.calls.state.value?.group == gid) core.calls.setMinimized(false) else open = true }
+    val callSt by core.calls.state.collectAsStateWithLifecycle()
+    val inside = callSt?.group == gid
+    if (live && !inside) {
+        // 1.9.28: a live voice group we're not in: a gently pulsing red «LIVE» pill; tap joins as a listener
+        val ctx = LocalContext.current
+        val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) core.calls.joinVoiceChat(gid, g.name)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
+            else Toast.makeText(ctx, L.s(R.string.s0218), Toast.LENGTH_LONG).show()
+        }
+        val a by rememberInfiniteTransition(label = "live").animateFloat(0.55f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "a")
+        Box(Modifier.height(30.dp).clip(RoundedCornerShape(8.dp)).background(PM.danger.copy(alpha = a)).clickable {
+            if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                core.calls.joinVoiceChat(gid, g.name)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
+            else perm.launch(android.Manifest.permission.RECORD_AUDIO)
+        }.semantics { contentDescription = L.s(R.string.vc_title) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text("LIVE", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+        }
+        return
+    }
+    GlassCircleButton(PMIcon.waveBubble, L.s(R.string.vc_title), tint = if (live) PM.green else PM.accent, size = 40.dp) { if (inside) core.calls.setMinimized(false) else open = true }
     if (open) VoiceChatSheet(core, gid) { open = false }
 }
 

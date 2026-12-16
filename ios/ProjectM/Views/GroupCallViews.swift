@@ -65,7 +65,8 @@ struct GroupCallStage: View {
         let cols = n <= 2 ? 1 : 2
         return GeometryReader { g in
             let rows = Int(ceil(Double(n) / Double(cols)))
-            let h = (g.size.height - CGFloat(rows - 1) * 8) / CGFloat(rows)
+            let gaps = CGFloat((rows - 1) * 8)
+            let h = max(CGFloat(60), (g.size.height - gaps) / CGFloat(rows))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: cols), spacing: 8) {
                 SelfTile(call: call).frame(height: h)
                 ForEach(call.participants) { p in PersonTile(call: call, p: p).frame(height: h) }

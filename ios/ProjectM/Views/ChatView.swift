@@ -91,13 +91,21 @@ struct ChatView: View {
 
     var conversation: Conversation { model.chats[peer] ?? Conversation(peer: peer) }
 
+    /// 2.10.31: true while this group's voice room is shown docked above the composer
+    var dockedRoom: Bool { if let c = model.call, let g = gid { return c.gid == g && c.minimized } else { return false } }
+
     var body: some View {
         messageScroller
             .safeAreaInset(edge: .bottom) {
                 // 2.10.6: the scroll-to-bottom button floats just above the composer
                 bottomBar
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerH = $0 }   // 2.10.12
+                    .animation(.smooth(duration: 0.3), value: dockedRoom)
             }
+            // 2.10.31: the docked voice room bar came or went: stay pinned to the newest message
+            .onChange(of: dockedRoom) { _, _ in if atBottom { withAnimation(.smooth(duration: 0.3)) { scrollToNewest() } } }
+            .onAppear { model.visibleChat = peer }
+            .onDisappear { if model.visibleChat == peer { model.visibleChat = nil } }
             // 2.10.11: the button is an overlay of the list itself (sits in the safe area, just above the composer),
             // not offset 52 pt outside the composer's inset, where the list could take the touch
             .overlay(alignment: .bottomTrailing) {
@@ -465,6 +473,12 @@ struct ChatView: View {
                 if let editing { EditingBar(message: editing) { self.editing = nil; draft = "" } }
                 if editing == nil, let r = replying { ReplyBar(ref: r) { replying = nil } }
                 if gid != nil { MentionSuggestions(chat: peer, draft: $draft) }
+                // 2.10.31: this group's voice room sits docked right above the composer (part of the inset, so the
+                // last message stays above both); it leaves with a smooth collapse when the room ends
+                if let c = model.call, let g = gid, c.gid == g, c.minimized {
+                    SpaceMiniBar(call: c, docked: true)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if model.canSend(in: peer) {
                     if let lp = linkPreview, lp.url == previewURL {
                         ComposerLinkPreview(preview: lp) { linkDismissed = lp.url; linkPreview = nil }
@@ -526,15 +540,21 @@ struct ChatView: View {
         } else if let gid = ChatID.gid(peer), let g = model.groups[gid], !g.left, g.voiceOff != true {
             // 2.10.26: start or join the group's space
             let live = model.voiceChats[gid]?.live == true
+            if live && model.call?.gid != gid {
+                // 2.10.32: a live voice group we're not in: a gently pulsing red «LIVE» pill; tap joins as a listener
+                LivePill { model.joinVoiceChat(gid) }
+                    .disabled(model.call != nil || !model.connected)
+            } else {
             Button {
                 if let c = model.call, c.gid == gid { c.minimized = false } else { showSpaceStart = true }
             } label: { Image(systemName: live ? "waveform.circle.fill" : "waveform") }
             .tint(live ? Color.green : nil)
-            .accessibilityLabel("غرفة صوتية")
+            .accessibilityLabel("مجموعة صوتية مباشرة")
             .disabled((model.call != nil && model.call?.gid != gid) || !model.connected)
-            .confirmationDialog(live ? "غرفة صوتية مباشرة الآن" : "ابدأ غرفة صوتية في هذه المجموعة", isPresented: $showSpaceStart, titleVisibility: .visible) {
-                Button(live ? "انضمام" : "بدء غرفة صوتية") { model.joinVoiceChat(gid) }
+            .confirmationDialog(live ? "مجموعة صوتية مباشرة الآن" : "ابدأ مجموعة صوتية مباشرة في هذه المجموعة", isPresented: $showSpaceStart, titleVisibility: .visible) {
+                Button(live ? "انضمام" : "بدء مجموعة صوتية مباشرة") { model.joinVoiceChat(gid) }
             } message: { Text("يدخل الأعضاء مستمعين، ويطلبون الكلام والمضيف يوافق. بدون رنين.") }
+            }
         }
     }
 

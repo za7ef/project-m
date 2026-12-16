@@ -138,9 +138,9 @@ struct RootView: View {
             .interactiveDismissDisabled()
             .onDisappear { Task { await model.checkAccountFlags() } }
         }
-        // 2.10.26: a minimized space is a bar above the tab bar
-        .overlay(alignment: .bottom) {
-            if let c = model.call, c.gid != nil, c.minimized { SpaceMiniBar(call: c).transition(.move(edge: .bottom).combined(with: .opacity)) }
+        // 2.10.33: outside its chat, a live voice group we're in floats as a draggable bubble
+        .overlay {
+            if let c = model.call, let g = c.gid, c.minimized, model.visibleChat != ChatID.group(g) { SpaceBubble(call: c, gid: g).transition(.scale.combined(with: .opacity)) }
         }
         .fullScreenCover(isPresented: Binding(get: { model.call.map { !($0.gid != nil && $0.minimized) } ?? false },
                                               set: { if !$0 { if let c = model.call, c.gid != nil { c.minimized = true } else { model.endFromUI() } } })) {

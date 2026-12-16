@@ -60,7 +60,8 @@ final class AppModel {
     var screenReceiver: ScreenReceiver?
     var tileReceivers: [Int: ScreenReceiver] = [:]     // 2.10.25 video of the others in a bigger call
     var voiceChats: [String: VoiceChatState] = [:]     // 2.10.25 gid → its voice chat
-    var voiceKeys: [String: Data] = [:]                // callId → room secret (memory only)
+    var voiceKeys: [String: Data] = [:]
+    var visibleChat: String?                            // 2.10.31 the chat on screen (its live bar docks there)
     var screenViewerHidden = false
     var openGame: GameRef?                 // 2.7: the game shown full screen
     var downloading: Set<String> = []

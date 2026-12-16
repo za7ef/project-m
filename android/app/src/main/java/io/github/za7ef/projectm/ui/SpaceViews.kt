@@ -35,6 +35,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.za7ef.projectm.core.CallPhase
 import io.github.za7ef.projectm.core.CallState
@@ -57,7 +62,12 @@ private fun canHost(core: Core, gid: String, sp: SpaceState, me: String) =
 @Composable
 fun SpaceOverlay(core: Core, s: CallState) {
     val gid = s.group ?: return
-    if (s.minimized) { SpaceMiniBar(core, s, gid); return }
+    if (s.minimized) {
+        // inside this group's chat the bar is docked above the composer instead
+        val open by core.visibleChat.collectAsStateWithLifecycle()
+        if (open != io.github.za7ef.projectm.data.ChatID.group(gid)) SpaceBubble(core, s, gid)
+        return
+    }
     BackHandler { core.calls.setMinimized(true) }
     SpaceStage(core, s, gid)
 }
@@ -281,13 +291,14 @@ private fun HandsSheet(core: Core, gid: String, sp: SpaceState, onDismiss: () ->
 // MARK: minimized bar
 
 @Composable
-private fun SpaceMiniBar(core: Core, s: CallState, gid: String) {
+fun SpaceMiniBar(core: Core, s: CallState, gid: String, docked: Boolean = false) {
     val groups by core.groups.collectAsStateWithLifecycle()
     val me by core.me.collectAsStateWithLifecycle()
     val sp = s.space ?: SpaceState()
     val mine = me ?: ""
-    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 86.dp, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {
-        Row(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF4B3690), Color(0xFF2A1F4A))))
+    Box(if (docked) Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp)
+        else Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 86.dp, start = 12.dp, end = 12.dp), contentAlignment = Alignment.BottomCenter) {
+        Row(Modifier.fillMaxWidth().height(if (docked) 52.dp else 60.dp).clip(RoundedCornerShape(30.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF4B3690), Color(0xFF2A1F4A))))
             .clickable { core.calls.setMinimized(false) }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box { sp.speakers.take(3).forEachIndexed { i, u ->
                 Box(Modifier.padding(start = (i * 18).dp).border(2.dp, if (u in sp.speaking) PM.green else Color(0xFF2A1F4A), CircleShape)) { Avatar(core, u, 36.dp) } } }
@@ -335,5 +346,41 @@ fun SpaceLiveChip(core: Core, gid: String) {
             }
         }
         Text("  " + L.s(R.string.sp_live) + " · " + L.s(R.string.sp_count, n), color = PM.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+
+/** 1.9.29: outside the group's chat, a live voice group we're in floats as a draggable bubble (group avatar,
+ *  speaking pulse, red live dot). It snaps to the nearest side edge, stays inside the safe area and keeps its spot. */
+@Composable
+fun SpaceBubble(core: Core, s: CallState, gid: String) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("space_bubble", android.content.Context.MODE_PRIVATE) }
+    val sp = s.space ?: SpaceState()
+    val talking = sp.speaking.isNotEmpty()
+    val pulse by rememberInfiniteTransition(label = "b").animateFloat(1f, 1.12f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
+        val dens = androidx.compose.ui.platform.LocalDensity.current
+        val sizePx = with(dens) { 64.dp.toPx() }
+        val maxX = (constraints.maxWidth - sizePx).coerceAtLeast(0f)
+        val maxY = (constraints.maxHeight - sizePx).coerceAtLeast(0f)
+        val x = remember { Animatable(if (prefs.getBoolean("left", false)) 0f else maxX) }
+        val y = remember { Animatable(prefs.getFloat("y", 0.7f) * maxY) }
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), y.value.toInt()) }.size(64.dp)
+            .pointerInput(maxX, maxY) {
+                detectDragGestures(onDragEnd = {
+                    val left = x.value < maxX / 2
+                    prefs.edit().putBoolean("left", left).putFloat("y", if (maxY > 0) y.value / maxY else 0f).apply()
+                    scope.launch { x.animateTo(if (left) 0f else maxX, spring(dampingRatio = 0.7f)) }
+                }) { ch, d -> ch.consume()
+                    scope.launch { x.snapTo((x.value + d.x).coerceIn(0f, maxX)); y.snapTo((y.value + d.y).coerceIn(0f, maxY)) } }
+            }
+            .clickable { core.calls.setMinimized(false) }
+            .semantics { contentDescription = L.s(R.string.vc_title) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(64.dp).scale(if (talking) pulse else 1f).border(3.dp, if (talking) PM.green else Color(0xFF4B3690), CircleShape))
+            ChatAvatar(core, io.github.za7ef.projectm.data.ChatID.group(gid), 54.dp)
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp).clip(CircleShape).background(Color.White).padding(2.dp).clip(CircleShape).background(PM.danger))
+        }
     }
 }
