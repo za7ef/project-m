@@ -483,7 +483,7 @@ extension AppModel {
         callSink.audio = nil; callSink.connected = false
         screenSender?.close(); screenSender = nil
         callSink.screenTx = nil; callSink.screenRx = nil; screenReceiver = nil
-        for r in callSink.resetMembers() { r.close() }
+        _ = callSink.resetMembers()
         tileReceivers = [:]
         // 2.8.2: every local end (button, CallKit, failure, timeout) tells the peer over the relay too
         if c.phase == .active || c.phase == .connecting { callRelay?.byeAndStop() } else { callRelay?.stop() }

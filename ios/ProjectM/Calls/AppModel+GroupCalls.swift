@@ -33,7 +33,7 @@ extension AppModel {
             }
             rxs[s] = rx
         }
-        for s in rxs.keys where c.members[s] == nil || s == c.primarySide { rxs[s]?.close(); rxs[s] = nil }
+        for s in rxs.keys where c.members[s] == nil || s == c.primarySide { rxs[s] = nil }
         tileReceivers = rxs
         callSink.setRoster(Set(c.members.keys), primary: c.primarySide, multi: multi, receivers: rxs)
     }
