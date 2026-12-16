@@ -14,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.draw.clipToBounds
@@ -97,6 +98,8 @@ fun CallOverlay(core: Core) {
     val s = st ?: return
     // 1.9.24: a space has its own screen, and shrinks to a bar while browsing the app
     if (s.group != null) { SpaceOverlay(core, s); return }
+    // 1.9.30: a minimized call floats while the app stays usable (docked inside the caller's chat instead)
+    if (s.minimized && s.phase != CallPhase.incoming) { MinimizedCall(core, s); return }
     val ctx = LocalContext.current
     val act = ctx.activity()
     val level by core.calls.level.collectAsStateWithLifecycle()
@@ -555,5 +558,134 @@ internal fun AudioButton(core: Core, s: io.github.za7ef.projectm.core.CallState,
         GlassMenu(menu && ext, { menu = false }, alignLeft = true, preferAbove = true, items = list.map { r ->
             GlassMenuItem(r.name, routeIcon(r.kind), checked = r.id == curId) { core.calls.selectRoute(r) }
         })
+    }
+}
+
+
+/** 1.9.30: the call timer / status as one short line (bubble, PiP window, docked bar). */
+@Composable
+fun callStatusLine(s: io.github.za7ef.projectm.core.CallState): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(s.phase) { while (s.phase == CallPhase.active) { now = System.currentTimeMillis(); delay(500) } }
+    return when (s.phase) {
+        CallPhase.calling -> if (s.peerRinging) L.s(R.string.s1057) else L.s(R.string.s0634)
+        CallPhase.incoming -> L.s(R.string.s0977)
+        CallPhase.connecting -> L.s(R.string.s0638)
+        CallPhase.active -> s.connectedAt?.let { dur((now - it) / 1000) } ?: ""
+        CallPhase.ended -> s.endedReason ?: L.s(R.string.s0446)
+    }
+}
+
+/** How a minimized voice call is reached outside its chat (pending Mohammed's choice); the bubble stays ready here. */
+const val VOICE_BUBBLE = true
+
+fun callShowsVideo(s: io.github.za7ef.projectm.core.CallState) = showsVideo(s)
+
+private fun showsVideo(s: io.github.za7ef.projectm.core.CallState) = !s.multi && (s.video || s.cameraOn || (s.remoteCamera && s.remoteSharing))
+
+/** 1.9.30: outside the caller's chat, a voice call is a draggable bubble (snaps to a side edge) and a video
+ *  call a draggable window with their video (snaps to a corner). Both keep their spot; tap returns. */
+@Composable
+private fun MinimizedCall(core: Core, s: io.github.za7ef.projectm.core.CallState) {
+    val open by core.visibleChat.collectAsStateWithLifecycle()
+    val video0 = showsVideo(s)
+    if (!video0 && (!VOICE_BUBBLE || (!s.multi && open == s.peer))) return   // voice: reached from the chat header pill
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("call_float", Context.MODE_PRIVATE) }
+    val video = showsVideo(s)
+    val status = callStatusLine(s)
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
+        val dens = androidx.compose.ui.platform.LocalDensity.current
+        val wDp = if (video) 112.dp else 76.dp
+        val hDp = if (video) 168.dp else 92.dp
+        val wPx = with(dens) { wDp.toPx() }; val hPx = with(dens) { hDp.toPx() }
+        val maxX = (constraints.maxWidth - wPx).coerceAtLeast(0f)
+        val maxY = (constraints.maxHeight - hPx).coerceAtLeast(0f)
+        val k = if (video) "v" else "a"
+        val x = remember(video) { androidx.compose.animation.core.Animatable(if (prefs.getBoolean(k + "left", false)) 0f else maxX) }
+        val y = remember(video) { androidx.compose.animation.core.Animatable(prefs.getFloat(k + "y", if (video) 0f else 0.3f) * maxY) }
+        Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), y.value.toInt()) }.size(wDp, hDp)
+            .pointerInput(maxX, maxY, video) {
+                detectDragGestures(onDragEnd = {
+                    val left = x.value < maxX / 2
+                    val ty = if (video) (if (y.value < maxY / 2) 0f else maxY) else y.value
+                    prefs.edit().putBoolean(k + "left", left).putFloat(k + "y", if (maxY > 0) ty / maxY else 0f).apply()
+                    scope.launch { x.animateTo(if (left) 0f else maxX, androidx.compose.animation.core.spring(dampingRatio = 0.7f)) }
+                    scope.launch { y.animateTo(ty, androidx.compose.animation.core.spring(dampingRatio = 0.7f)) }
+                }) { ch, d -> ch.consume()
+                    scope.launch { x.snapTo((x.value + d.x).coerceIn(0f, maxX)); y.snapTo((y.value + d.y).coerceIn(0f, maxY)) } }
+            }
+            .clickable { core.calls.setMinimized(false) }
+            .semantics { contentDescription = L.s(R.string.call_back) }, contentAlignment = Alignment.Center) {
+            if (video) {
+                Box(Modifier.fillMaxSize().shadow(10.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(Color.Black)
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                    if (s.remoteCamera && s.remoteSharing) RemoteVideo(core, s, Modifier.fillMaxSize()) else Avatar(core, s.peer, 56.dp)
+                    Text(status, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            } else {
+                val active = s.phase == CallPhase.active
+                val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "c").animateFloat(1f, 1.12f,
+                    androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse), label = "p")
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(64.dp).scale(if (active) pulse else 1f).border(3.dp, if (active) Color(0xFF30D158) else Color.White.copy(alpha = 0.5f), CircleShape))
+                        Avatar(core, s.peer, 54.dp)
+                    }
+                    Text(status, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50))
+                            .background(if (active) Color(0xE630D158) else Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 1.9.30: inside the caller's chat, the minimized call docks above the composer («في مكالمة · 03:12»). */
+@Composable
+fun CallDockBar(core: Core, s: io.github.za7ef.projectm.core.CallState) {
+    val status = callStatusLine(s)
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp).height(52.dp)
+        .clip(RoundedCornerShape(26.dp)).background(Color(0xD930D158)).clickable { core.calls.setMinimized(false) }
+        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(core, s.peer, 34.dp)
+        Text(L.s(R.string.call_in) + " · " + status, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).clickable { core.calls.setMinimized(false) }
+            .semantics { contentDescription = L.s(R.string.call_back) }, contentAlignment = Alignment.Center) {
+            Glyph(PMIcon.chevronDown, Color.White, Modifier.size(16.dp).graphicsLayer { rotationZ = 180f })
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(36.dp).clip(CircleShape).background(PM.danger).clickable { core.calls.hangUp() }
+            .semantics { contentDescription = L.s(R.string.call_end) }, contentAlignment = Alignment.Center) {
+            Glyph(PMIcon.phone, Color.White, Modifier.size(16.dp).graphicsLayer { rotationZ = 135f })
+        }
+    }
+}
+
+/** 1.9.30: the collapse button over a 1:1 / group call screen (a live voice group has its own). */
+@Composable
+fun CallMinimizeButton(core: Core) {
+    val st by core.calls.state.collectAsStateWithLifecycle()
+    val s = st ?: return
+    if (s.group != null || s.minimized || s.phase == CallPhase.incoming || s.phase == CallPhase.ended) return
+    Box(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), contentAlignment = Alignment.TopEnd) {
+        GlassCircleButton(PMIcon.chevronDown, L.s(R.string.call_min), tint = Color.White, size = 42.dp) { core.calls.setMinimized(true) }
+    }
+}
+
+
+/** 1.9.30: chat header pill during a call with this person: yellow + phone (voice), green + video, blinking gently. */
+@Composable
+fun InCallPill(video: Boolean, onClick: () -> Unit) {
+    val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "ic").animateFloat(0.55f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
+    val bg = if (video) Color(0xFF30D158) else Color(0xFFFFD60A)
+    Box(Modifier.height(36.dp).clip(RoundedCornerShape(50)).background(bg.copy(alpha = a)).clickable(onClick = onClick)
+        .semantics { contentDescription = L.s(R.string.call_back) }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+        Glyph(if (video) PMIcon.video else PMIcon.phone, if (video) Color.White else Color.Black, Modifier.size(18.dp))
     }
 }

@@ -360,14 +360,14 @@ fun SpaceBubble(core: Core, s: CallState, gid: String) {
     val talking = sp.speaking.isNotEmpty()
     val pulse by rememberInfiniteTransition(label = "b").animateFloat(1f, 1.12f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "p")
     val scope = rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp), contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft) {
         val dens = androidx.compose.ui.platform.LocalDensity.current
         val sizePx = with(dens) { 64.dp.toPx() }
         val maxX = (constraints.maxWidth - sizePx).coerceAtLeast(0f)
         val maxY = (constraints.maxHeight - sizePx).coerceAtLeast(0f)
         val x = remember { Animatable(if (prefs.getBoolean("left", false)) 0f else maxX) }
         val y = remember { Animatable(prefs.getFloat("y", 0.7f) * maxY) }
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), y.value.toInt()) }.size(64.dp)
+        Box(Modifier.absoluteOffset { androidx.compose.ui.unit.IntOffset(x.value.toInt(), y.value.toInt()) }.size(64.dp)
             .pointerInput(maxX, maxY) {
                 detectDragGestures(onDragEnd = {
                     val left = x.value < maxX / 2

@@ -93,9 +93,15 @@ class VoiceRecorder(private val ctx: Context) {
             val f: File = if (w != null && wf != null) wf else File(ctx.cacheDir, UUID.randomUUID().toString() + ".m4a")
             var r: MediaRecorder? = null
             try {
-                val rec = if (w != null && wf != null) w else build(f)
+                var rec = if (w != null && wf != null) w else build(f)
                 r = rec
-                rec.start()
+                try { rec.start() } catch (e: Exception) {
+                    // 1.9.30: a recorder prepared earlier (app just opened, or the mic was held by a call) can fail to
+                    // start on the first press; retry once with a fresh one instead of dropping the press
+                    runCatching { rec.release() }
+                    rec = build(f); r = rec
+                    rec.start()
+                }
                 started = System.currentTimeMillis()
                 file = f; recorder = rec
             } catch (e: Exception) {

@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                 if (signedIn) androidx.compose.foundation.layout.Box {
                     MainScreen(core, pendingChat)
                     CallOverlay(core)
+                    CallMinimizeButton(core)
                     // 1.9.17: «رمز QR الخاص بي» and the add preview (from a scan or a projectm:// link)
                     val myQR by core.showMyQR.collectAsStateWithLifecycle()
                     if (myQR) FullScreen({ core.showMyQR.value = false }) { MyQRScreen(core) { core.showMyQR.value = false } }

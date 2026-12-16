@@ -438,6 +438,17 @@ final class ScreenReceiver: @unchecked Sendable {
         }
     }
 
+    /// 2.10.34: a video call's media path just opened: ask for a keyframe every 300 ms until the first picture
+    /// shows (up to ~5 s), instead of waiting for the sender's «started» or a stray fragment to trigger the first ask.
+    func expectVideo() {
+        for i in 1...16 {
+            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + .milliseconds(300 * i)) { [weak self] in
+                guard let self, !self.firstShown else { return }
+                self.pli(force: true)
+            }
+        }
+    }
+
     private func pli(force: Bool = false) {
         // 2.10.13: until the first picture shows, ask every 300 ms (was every 500 ms at best)
         guard force || Date().timeIntervalSince(lastPLI) > (firstShown ? 0.5 : 0.3) else { return }

@@ -11,6 +11,14 @@ struct CallView: View {
     var isVideo: Bool { call.video || call.cameraOn || (call.remoteCamera && call.remoteSharing) }
 
     var body: some View {
+        stage
+            .overlay(alignment: .topLeading) {
+                // 2.10.34: collapse the call and keep using the app (a live voice group has its own)
+                if call.gid == nil && !call.isIncoming && !call.isEnded { CallMinimizeButton(call: call) }
+            }
+    }
+
+    @ViewBuilder var stage: some View {
         if call.gid != nil {
             SpaceView(call: call)           // 2.10.26 a group's space
         } else if call.multi {

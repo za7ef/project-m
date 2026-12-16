@@ -403,6 +403,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                 exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
                 callSt?.let { s -> s.group?.let { g -> SpaceMiniBar(core, s, g, docked = true) } }
             }
+
             editing?.let { e ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L.s(R.string.s0507), color = PM.outBubble, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -576,7 +577,12 @@ private fun ChatHeader(core: Core, peer: String, connected: Boolean, @Suppress("
                 }
             }
             Spacer(Modifier.width(8.dp))
-            if (ChatID.isDirect(peer) && core.isContact(peer)) {
+            val hdrCall by core.calls.state.collectAsStateWithLifecycle()
+            val inCall = hdrCall?.takeIf { ChatID.isDirect(peer) && it.group == null && !it.multi && it.peer == peer && it.phase != io.github.za7ef.projectm.core.CallPhase.incoming }
+            if (inCall != null) {
+                // 1.9.30: in a call with this person: yellow (voice) / green (video) blinking pill; tap returns
+                InCallPill(callShowsVideo(inCall)) { core.calls.setMinimized(false) }
+            } else if (ChatID.isDirect(peer) && core.isContact(peer)) {
                 GlassCapsule(Triple<PMIcon, String, () -> Unit>(PMIcon.video, L.s(R.string.s0979)) { onCall(true) }, Triple<PMIcon, String, () -> Unit>(PMIcon.phone, L.s(R.string.s0178)) { onCall(false) })
             } else if (ChatID.gid(peer)?.let { core.groups.value[it] }?.let { !it.left && !it.voiceOff } == true) {
                 VoiceChatButton(core, ChatID.gid(peer)!!)   // 1.9.23 group voice chat

@@ -946,4 +946,8 @@
     <string name="sp_minimize">Minimize</string>
     <string name="sp_react">React</string>
     <string name="sp_count">%1$s people</string>
+    <string name="call_in">In call</string>
+    <string name="call_back">Return to call</string>
+    <string name="call_min">Minimize</string>
+    <string name="call_end">End call</string>
 </resources>

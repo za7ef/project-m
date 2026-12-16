@@ -92,7 +92,11 @@ struct ChatView: View {
     var conversation: Conversation { model.chats[peer] ?? Conversation(peer: peer) }
 
     /// 2.10.31: true while this group's voice room is shown docked above the composer
-    var dockedRoom: Bool { if let c = model.call, let g = gid { return c.gid == g && c.minimized } else { return false } }
+    var dockedRoom: Bool {
+        guard let c = model.call, c.minimized else { return false }
+        if let g = gid { return c.gid == g }
+        return false
+    }
 
     var body: some View {
         messageScroller
@@ -528,7 +532,10 @@ struct ChatView: View {
     }
 
     @ViewBuilder var callButton: some View {
-        if isDirect && model.isContact(peer) {
+        if isDirect, let c = model.call, c.gid == nil, !c.multi, c.peer == peer, !c.isIncoming {
+            // 2.10.34: in a call with this person: the pill turns yellow (voice) / green (video) and blinks; tap returns
+            InCallPill(video: CallFloat.showsVideo(c)) { withAnimation(.smooth) { c.minimized = false } }
+        } else if isDirect && model.isContact(peer) {
             HStack(spacing: 2) {
                 // 2.8: video call next to the voice call, like WhatsApp
                 Button { model.startCall(to: peer, video: true) } label: { Image(systemName: "video.fill") }

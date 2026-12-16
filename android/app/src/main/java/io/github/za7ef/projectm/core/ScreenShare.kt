@@ -212,6 +212,12 @@ class ScreenReceiver {
         if (partial.size > 64) { partial.clear(); needKey = true; pli() }
     }
 
+    /** 1.9.30: a video call's media path just opened: ask for a keyframe every 300 ms until the first picture shows. */
+    fun expectVideo() {
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        for (i in 1..16) h.postDelayed({ q.execute { if (!firstShown) pli(true) } }, 300L * i)
+    }
+
     private fun pli(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastPLI < (if (firstShown) 500 else 300)) return

@@ -490,6 +490,10 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 update { it.copy(phase = CallPhase.connecting) }
                 CallTones.stop(ctx, restoreMode = false)   // call media takes over the audio mode
                 startMedia()
+                // 1.9.30: the ringing preview goes live at «accept» (the callee's relay is open by then), not at the
+                // first remote audio packet (iOS does this since 2.10.13); and we start asking for their keyframe
+                if (state.value?.cameraOn == true) tx?.goLive()
+                if (state.value?.video == true) rx?.expectVideo()
                 if (mediaConnected) { mediaArrived(c); return }   // packets raced ahead of the accept message
                 arm(CONNECT_TIMEOUT_MS) { if (cur === c && state.value?.phase == CallPhase.connecting) { signal(c, "end"); finish(CallOutcome.failed, L.s(R.string.s0516)) } }
             }
@@ -517,7 +521,7 @@ class Calls(private val ctx: Context, private val scope: CoroutineScope,
                 openRelay(c, c.side)
                 // 1.7.4: answered a video call: the camera and encoder warm up while the media connects, so the first
                 // keyframe goes out as soon as it does (it used to start cold only after media arrived: 1–2 s of black)
-                if (state.value?.video == true && cur === c) startCamera()
+                if (state.value?.video == true && cur === c) { startCamera(); rx?.expectVideo() }   // 1.9.30 ask for their keyframe
                 signalTo(c.peer, c, "accept")
                 startMedia()
             } catch (e: Exception) {

@@ -397,6 +397,8 @@ struct SpaceBubble: View {
                         }
                     })
         }
+        // 2.10.34: drag and snap in screen coordinates, never mirrored in RTL
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     var bubble: some View {

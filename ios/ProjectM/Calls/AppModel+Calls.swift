@@ -215,6 +215,7 @@ extension AppModel {
             // 2.10.13: the caller's ringing preview goes live at «accept» (the callee's relay is open by then),
             // not at the first remote audio packet, so the callee's first keyframe isn't held back by audio start-up
             if c.cameraOn { screenSender?.cameraGoLive() }
+            if c.video { screenReceiver?.expectVideo() }   // 2.10.34
             if callSink.connected { mediaArrived(c); return }   // packets raced ahead of the accept message
             armTimer(Self.connectTimeout) { [weak self] in
                 guard let self, let cur = self.call, cur === c, cur.phase == .connecting else { return }
@@ -268,7 +269,7 @@ extension AppModel {
                 try await openRelay(c, side: UInt8(c.side))
                 // 2.8.7: answered a video call: the camera and encoder warm up while the media connects (preview only),
                 // so the first keyframe goes out as soon as it does; it used to start cold only after media arrived
-                if c.video, call === c { startCamera(live: true) }   // 2.10.13: live right away (the caller's relay is already open)
+                if c.video, call === c { startCamera(live: true); screenReceiver?.expectVideo() }   // 2.10.13 live right away; 2.10.34 ask for their keyframe
                 await signal(c.peer, "accept", c)
                 startMediaIfReady()
             } catch {

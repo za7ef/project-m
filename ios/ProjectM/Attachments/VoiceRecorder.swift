@@ -49,6 +49,8 @@ final class VoiceRecorder {
     @discardableResult
     func startNow() -> Bool {
         guard !recording else { return true }
+        // 2.10.34: right after launch prewarm() may not have returned yet; trust the system's answer directly
+        if !permitted, AVAudioApplication.shared.recordPermission == .granted { permitted = true }
         guard permitted else { Task { await prewarm() }; return false }
         recording = true; paused = false; levels = []; elapsed = 0; ticks = 0; windowPeak = 0
         ChatSounds.shared.suppressed = true      // never switch the session to .ambient mid-recording
@@ -58,20 +60,36 @@ final class VoiceRecorder {
             let s = AVAudioSession.sharedInstance()
             try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
             try? s.setActive(true)
-            guard case let (r, u)? = pair ?? Self.makeRecorder() else {
+            // 2.10.34: a recorder prepared before the session became .playAndRecord (the first press after launch)
+            // could start and stop at once with nothing recorded; reuse it only once the category is right
+            var fresh: (AVAudioRecorder, URL)? = nil
+            if let p = pair {
+                if s.category == .playAndRecord && p.0.prepareToRecord() { fresh = p }
+                else { try? FileManager.default.removeItem(at: p.1) }
+            }
+            guard let made = fresh ?? Self.makeRecorder() else {
                 Task { @MainActor in self?.recording = false; ChatSounds.shared.suppressed = false }
                 return
             }
-            let ok = r.record(forDuration: Self.maxDuration)
+            let r = made.0, u = made.1
+            var ok = r.record(forDuration: Self.maxDuration)
+            // 2.10.34: if the first start didn't hold (session still settling), retry once with a fresh recorder
+            if ok { usleep(120_000); if !r.isRecording { ok = false } }
+            var chosen = made
+            if !ok, let again = Self.makeRecorder() {
+                r.stop(); try? FileManager.default.removeItem(at: u)
+                chosen = again; ok = again.0.record(forDuration: Self.maxDuration)
+            }
+            let rec = chosen.0, recURL = chosen.1
             Task { @MainActor in
                 guard let self else { return }
                 guard ok, self.recording else {
                     // released/cancelled before the mic came up
-                    r.stop(); try? FileManager.default.removeItem(at: u)
+                    rec.stop(); try? FileManager.default.removeItem(at: recURL)
                     if !ok { self.recording = false; ChatSounds.shared.suppressed = false }
                     return
                 }
-                self.recorder = r; self.url = u
+                self.recorder = rec; self.url = recURL
                 let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
                     Task { @MainActor in self?.tick() }
                 }

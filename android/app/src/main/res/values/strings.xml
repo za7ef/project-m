@@ -946,4 +946,8 @@
     <string name="sp_minimize">تصغير</string>
     <string name="sp_react">تفاعل</string>
     <string name="sp_count">%1$s شخص</string>
+    <string name="call_in">في مكالمة</string>
+    <string name="call_back">العودة للمكالمة</string>
+    <string name="call_min">تصغير</string>
+    <string name="call_end">إنهاء المكالمة</string>
 </resources>

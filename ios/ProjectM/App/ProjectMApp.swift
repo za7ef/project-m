@@ -32,6 +32,13 @@ struct ProjectMApp: App {
                 covered = p != .active && model.settings.hideInSwitcher
                 if p == .background, model.settings.appLock, model.call == nil { model.locked = true }
                 if p == .active { model.connect(); model.autoLocalBackupIfDue() }
+                // 2.10.34: coming back from outside the app (the Dynamic Island call pill, the status bar, the app
+                // switcher) while a call is minimized opens its full screen right away, like WhatsApp
+                if p == .background, let c = model.call, c.minimized { model.reopenCallOnReturn = true }
+                if p == .active, model.reopenCallOnReturn {
+                    model.reopenCallOnReturn = false
+                    if let c = model.call, c.minimized, !c.isEnded { c.minimized = false }
+                }
                 else if p == .background, model.call == nil {
                     // final encrypted backup before iOS suspends the app
                     model.autoLocalBackupIfDue()
@@ -138,12 +145,10 @@ struct RootView: View {
             .interactiveDismissDisabled()
             .onDisappear { Task { await model.checkAccountFlags() } }
         }
-        // 2.10.33: outside its chat, a live voice group we're in floats as a draggable bubble
-        .overlay {
-            if let c = model.call, let g = c.gid, c.minimized, model.visibleChat != ChatID.group(g) { SpaceBubble(call: c, gid: g).transition(.scale.combined(with: .opacity)) }
-        }
-        .fullScreenCover(isPresented: Binding(get: { model.call.map { !($0.gid != nil && $0.minimized) } ?? false },
-                                              set: { if !$0 { if let c = model.call, c.gid != nil { c.minimized = true } else { model.endFromUI() } } })) {
+        // 2.10.33/34: a minimized call floats (bubble / video window / live voice group bubble) outside its own chat
+        .overlay { MinimizedCallLayer() }
+        .fullScreenCover(isPresented: Binding(get: { model.call.map { !$0.minimized } ?? false },
+                                              set: { if !$0 { if let c = model.call, !c.isIncoming { c.minimized = true } else { model.endFromUI() } } })) {
             if let c = model.call { CallView(call: c) }
         }
     }
