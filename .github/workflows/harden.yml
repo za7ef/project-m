@@ -1,0 +1,29 @@
+# Copyright © 2026 za7ef
+# تشغيل سكربت التحصين على الخادم مرة واحدة (يدوي فقط).
+name: Harden server
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  harden:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run harden.sh over SSH
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          ssh -i ~/.ssh/id -o StrictHostKeyChecking=accept-new "$HOST" '
+            set -e
+            test -f ~/project-m/deploy/harden.sh || { echo "harden.sh غير موجود: ارفع الحزمة وشغّل Deploy server أولاً"; exit 1; }
+            sudo bash ~/project-m/deploy/harden.sh
+            sudo fail2ban-client status sshd
+            echo "--- backup jobs ---"
+            sudo grep -rli backup /etc/cron* /var/spool/cron 2>/dev/null || true
+            ls -la /usr/local/bin ~ 2>/dev/null | grep -i backup || true
+            sleep 5
+            curl -fsS
