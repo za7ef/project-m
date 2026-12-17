@@ -1,0 +1,23 @@
+# Copyright © 2026 za7ef
+# 2.13: نفس سلوك "caddy reverse-proxy --from $DOMAIN --to api:8080" السابق (HTTPS تلقائي، تحويل HTTP، WebSocket)
+# مع ترويسات أمان. لا سجل وصول (access log) ولا عناوين IP.
+{
+	admin off
+}
+
+{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	@pages path /privacy /privacy.html /delete-account
+	header @pages {
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Frame-Options "DENY"
+	}
+
+	reverse_proxy api:8080
+}

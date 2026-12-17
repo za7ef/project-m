@@ -6,22 +6,43 @@ services:
     restart: unless-stopped
     volumes: [ "pmdata:/data" ]
     # client address from Caddy's X-Forwarded-For
-    environment: [ "TRUST_PROXY=1" ]
+    environment: [ "TRUST_PROXY=1", "BUN_RUNTIME_TRANSPILER_CACHE_PATH=0" ]
+    # 2.13: read-only root, no Linux capabilities, no privilege gain; writes only /data and a small /tmp
+    read_only: true
+    tmpfs: [ "/tmp:size=16m" ]
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
     # Phase 2: UDP media relay for calls (encrypted packets only)
     ports: [ "3478:3478/udp" ]
-  # 2.9: read-only view of the host's backup jobs for the admin app (no network, host mounted read-only)
+    # 2.12: small local logs only (the server never logs IP addresses; Caddy writes no access log)
+    logging: { driver: local, options: { max-size: "1m", max-file: "2" } }
+  # 2.9: backup status for the admin app. 2.13: no longer mounts the host's "/"; it only copies the one status
+  # file that the host cron job (deploy/harden.sh) writes to /var/lib/projectm-hostinfo
   hostinfo:
     image: alpine:3.20
     restart: unless-stopped
     network_mode: none
-    volumes: [ "pmdata:/data", "/:/host:ro", "./hostinfo.sh:/hostinfo.sh:ro" ]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
+    volumes: [ "pmdata:/data", "/var/lib/projectm-hostinfo:/in:ro", "./hostinfo.sh:/hostinfo.sh:ro" ]
     command: [ "sh", "/hostinfo.sh" ]
+    # 2.12: small local logs only (the server never logs IP addresses; Caddy writes no access log)
+    logging: { driver: local, options: { max-size: "1m", max-file: "2" } }
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     ports: [ "80:80", "443:443" ]
-    command: caddy reverse-proxy --from ${DOMAIN} --to api:8080
-    volumes: [ "caddydata:/data" ]
+    # 2.13: Caddyfile (same proxy as before + security headers)
+    environment: [ "DOMAIN=${DOMAIN}" ]
+    volumes: [ "caddydata:/data", "caddyconfig:/config", "./Caddyfile:/etc/caddy/Caddyfile:ro" ]
+    cap_drop: [ ALL ]
+    cap_add: [ NET_BIND_SERVICE ]
+    security_opt: [ "no-new-privileges:true" ]
+    # 2.12: small local logs only (the server never logs IP addresses; Caddy writes no access log)
+    logging: { driver: local, options: { max-size: "1m", max-file: "2" } }
 volumes:
   pmdata: {}
   caddydata: {}
+  caddyconfig: {}

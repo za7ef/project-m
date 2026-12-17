@@ -11,6 +11,7 @@ export const REPORT_STATUSES = ["new", "progress", "solved", "rejected", "closed
 export const MAX_REPORT_B64 = 2 * 1024 * 1024;   // sealed report incl. an optional screenshot
 export const MAX_NOTICE_TEXT = 2000;
 const SIG_WINDOW_MS = 5 * 60_000;
+export const RESOLVED_TTL_MS = 30 * 24 * 3600 * 1000;
 
 const b64 = /^[A-Za-z0-9+/=]+$/;
 export const isB64 = (s: unknown, max: number): s is string => typeof s === "string" && s.length > 0 && s.length <= max && b64.test(s);
@@ -220,6 +221,18 @@ export class Admin {
   deleteReport(id: string) { return this.db.query("DELETE FROM reports WHERE id = ?").run(id).changes > 0; }
   reportCounts() {
     return Object.fromEntries((this.db.query("SELECT status, COUNT(*) AS c FROM reports GROUP BY status").all() as { status: string; c: number }[]).map((r) => [r.status, r.c]));
+  }
+
+  /** 2.12 data minimization: resolved reports (solved/rejected/closed) and their replies are deleted 30 days after the
+   *  last status change; personal notices after 30 days; used invite codes after 30 days. Open reports stay. */
+  purge(now = Date.now()) {
+    const cut = now - RESOLVED_TTL_MS;
+    this.db.transaction(() => {
+      this.db.query(`DELETE FROM notices WHERE report_id IN (SELECT id FROM reports WHERE status IN ('solved','rejected','closed') AND updated < ?)`).run(cut);
+      this.db.query("DELETE FROM reports WHERE status IN ('solved','rejected','closed') AND updated < ?").run(cut);
+      this.db.query("DELETE FROM notices WHERE recipient IS NOT NULL AND ts < ?").run(cut);
+      this.db.query("DELETE FROM invites WHERE used_by IS NOT NULL AND used_at < ?").run(cut);
+    })();
   }
 
   // ---- notices (announcements to everyone, sealed replies to one reporter) ----

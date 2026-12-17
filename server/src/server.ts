@@ -479,7 +479,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     return json({ error: "not_found" }, 404);
   }
 
-  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); statuses.purge(); }, 3600_000);
+  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); statuses.purge(); admin.purge(); store.compact(); }, 3600_000);
 
   const server = Bun.serve<WsData, {}>({
     port: opts.port,

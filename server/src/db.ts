@@ -10,6 +10,13 @@ export class Store {
 
   constructor(path: string) {
     this.db = new Database(path, { create: true });
+    // 2.12: deleted rows are overwritten with zeros, and free pages are returned to the OS (see compact())
+    this.db.exec("PRAGMA secure_delete = ON;");
+    if ((this.db.query("PRAGMA auto_vacuum").get() as { auto_vacuum: number }).auto_vacuum !== 2) {
+      // one-time switch to incremental auto-vacuum (needs a full VACUUM, before WAL; fast on a small database)
+      this.db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
+      this.db.exec("VACUUM;");
+    }
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.db.exec(`
@@ -349,6 +356,15 @@ export class Store {
 
   purgeOlderThan(ms: number) {
     this.db.query("DELETE FROM messages WHERE ts < ?").run(Date.now() - ms);
+  }
+
+  /** 2.12: after the hourly purge, free a bounded number of pages and empty the WAL file (non-blocking:
+   *  a busy checkpoint just retries next hour). */
+  compact() {
+    try {
+      this.db.exec("PRAGMA incremental_vacuum(2000);");
+      this.db.query("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    } catch {}
   }
 
   close() {
