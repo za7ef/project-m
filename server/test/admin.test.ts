@@ -32,6 +32,8 @@ function reg(username: string, token: string, invite?: string, device?: string) 
   });
 }
 const H = (t: string) => ({ authorization: "Bearer " + t });
+// 2.11: a ban ends sessions; tests sign the user back in after an unban
+const relogin = (u: string, t: string) => srv.store.addSession(new Bun.CryptoHasher("sha256").update(t).digest("hex"), u);
 
 beforeAll(async () => {
   srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000, allowLegacyRegister: true });
@@ -97,6 +99,7 @@ test("suspend blocks the account without logging it out; unsuspend restores", as
   await adm("POST", "/users/bob/ban");
   expect((await (await fetch(base + "/v1/contacts", { headers: H(tok("b")) })).json()).error).toBe("banned");
   await adm("POST", "/users/bob/unban");
+  relogin("bob", tok("b"));
 });
 
 test("force rename skips the cooldown once", async () => {
@@ -186,7 +189,10 @@ test("bans: reason and list, temporary ban expires, device ban blocks new sign-u
   expect(r.state).toBe("banned");
   expect(r.stateReason).toBe("سبام");
   const x = await (await fetch(base + "/v1/contacts", { headers: H(tok("e")) })).json();
-  expect(x).toMatchObject({ error: "banned", reason: "سبام", until: null });
+  expect(x).toMatchObject({ error: "banned", reason: "سبام", until: null, loggedOut: true });
+  // 2.11: the ban ended the session; the old token still answers "banned" (not a plain 401) for the app
+  expect(await srv.store.db.query("SELECT COUNT(*) AS c FROM sessions WHERE username='erin'").get()).toMatchObject({ c: 0 });
+  expect((await (await fetch(base + "/v1/account", { headers: H(tok("e")) })).json()).error).toBe("banned");
   const list = await (await adm("GET", "/banned")).json();
   expect(list.banned[0]).toMatchObject({ username: "erin", reason: "سبام" });
   expect((await (await reg("erin2", tok("f"), undefined, dev)).json()).error).toBe("device_banned");
@@ -194,12 +200,14 @@ test("bans: reason and list, temporary ban expires, device ban blocks new sign-u
   // the handle stays taken while banned
   expect((await reg("erin", tok("h"))).status).toBe(409);
   await adm("POST", "/users/erin/unban");
+  relogin("erin", tok("e"));
   expect((await reg("erin4", tok("i"), undefined, dev)).status).toBe(200);
   // temporary ban with an end time in the past lifts itself
   await adm("POST", "/users/erin/ban", { hours: 1 });
   expect((await (await fetch(base + "/v1/contacts", { headers: H(tok("e")) })).json()).until).toBeGreaterThan(Date.now());
   srv.admin.setState("erin", "banned", Date.now() - 1);
-  expect((await fetch(base + "/v1/contacts", { headers: H(tok("e")) })).status).toBe(200);
+  // 2.11: once the ban is over the old session is gone: sign in again
+  expect((await fetch(base + "/v1/contacts", { headers: H(tok("e")) })).status).toBe(401);
 });
 
 test("partial restrictions block only the chosen actions and expire", async () => {

@@ -198,7 +198,7 @@ function regPw(username: string, key: string) {
     body: JSON.stringify({
       username, registrationId: 0, identityKey: b64("id-" + username),
       signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [{ id: 1, pub: b64("pk") }],
-      auth: { key, salt: salt16, iterations: 600000 }, keyBlob: b64("sealed-identity"),
+      auth: { key, salt: salt16, iterations: 600000 }, keyBlob: b64("sealed-identity"), pwPolicy: 2,
     }),
   });
 }
@@ -256,7 +256,7 @@ test("password change requires old key, kills other sessions and backup", async 
   const s2 = (await (await login("dave", key32("d"))).json()).token;
   const s1 = (await (await login("dave", key32("d"))).json()).token;
   await authed(s1, "/v1/backup", "PUT", { blob: b64("old") });
-  const body = { auth: { key: key32("n"), salt: Buffer.alloc(16, 9).toString("base64"), iterations: 600000 }, keyBlob: b64("resealed") };
+  const body = { auth: { key: key32("n"), salt: Buffer.alloc(16, 9).toString("base64"), iterations: 600000 }, keyBlob: b64("resealed"), pwPolicy: 2 };
   expect((await authed(s1, "/v1/account/password", "PUT", { ...body, oldAuthKey: key32("x") })).status).toBe(401);
   expect((await authed(s1, "/v1/account/password", "PUT", { ...body, oldAuthKey: key32("d") })).status).toBe(200);
   expect((await authed(s1, "/v1/contacts")).status).toBe(200);
@@ -270,7 +270,7 @@ test("legacy 1.1 token accounts still work and can set a password", async () => 
   const tok = "e".repeat(43);
   expect((await reg("erin", tok)).status).toBe(200);
   expect((await authed(tok, "/v1/contacts")).status).toBe(200);
-  const body = { auth: { key: key32("e"), salt: salt16, iterations: 600000 }, keyBlob: b64("k") };
+  const body = { auth: { key: key32("e"), salt: salt16, iterations: 600000 }, keyBlob: b64("k"), pwPolicy: 2 };
   const pr = await authed(tok, "/v1/account/password", "PUT", body);
   expect(pr.status).toBe(200);
   expect((await login("erin", key32("e"))).status).toBe(200);
@@ -373,7 +373,7 @@ function regLogin(handle: string, loginName: string, key: string) {
   return fetch(base + "/v1/register", { method: "POST", body: JSON.stringify({
     username: handle, login: loginName, registrationId: 1, identityKey: b64("id-" + handle),
     signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [{ id: 1, pub: b64("pk") }],
-    auth: { key, salt: salt16, iterations: 600000 }, keyBlob: b64("kb-" + handle) }) });
+    auth: { key, salt: salt16, iterations: 600000 }, keyBlob: b64("kb-" + handle), pwPolicy: 2 }) });
 }
 const loginBy = (loginName: string, authKey: string) =>
   fetch(base + "/v1/login", { method: "POST", body: JSON.stringify({ login: loginName, authKey }) });
@@ -614,7 +614,7 @@ test("2.8 presence: contacts only, online/last seen, reciprocal hiding", async (
 test("logout closes that token's live socket", async () => {
   const sign = await fetch(base + "/v1/register", { method: "POST", body: JSON.stringify({ username: "sockclose1", login: "sockclose1", registrationId: 1,
     identityKey: b64("id"), signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [],
-    auth: { key: b64("k".repeat(32)), salt: b64("s".repeat(16)), iterations: 600000 }, keyBlob: b64("blob") }) }).then((r) => r.json());
+    auth: { key: b64("k".repeat(32)), salt: b64("s".repeat(16)), iterations: 600000 }, keyBlob: b64("blob"), pwPolicy: 2 }) }).then((r) => r.json());
   expect(sign.token).toBeTruthy();
   const c = await ws(sign.token);
   const closed = new Promise<number>((r) => (c.sock.onclose = (e) => r(e.code)));
@@ -716,4 +716,21 @@ test("1.9.23 multi-party calls: add a person, 8 max; group voice chat join/leave
   expect(vs.host).toBe("mara");
   expect((await V(tk[0], "end")).status).toBe(200);
   expect((await (await api(tk[0], "GET", `/v1/groups/${g.gid}/voice`)).json()).live).toBe(false);
+});
+
+test("2.11: weak password flag, offensive and reserved handles", async () => {
+  const body = (username: string, extra: any = {}) => JSON.stringify({ username, login: username + "x", registrationId: 0,
+    identityKey: b64("id-" + username), signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [{ id: 1, pub: b64("pk") }],
+    auth: { key: b64("k".repeat(32)), salt: b64("s".repeat(16)), iterations: 600000 }, keyBlob: b64("blob"), ...extra });
+  const post = (b: string) => fetch(base + "/v1/register", { method: "POST", body: b });
+  let r = await post(body("goodname211"));
+  expect(r.status).toBe(400); expect((await r.json()).error).toBe("weak_password");
+  r = await post(body("sh1t_lord", { pwPolicy: 2 }));
+  expect((await r.json()).error).toBe("name_not_allowed");
+  r = await post(body("wasm_admin", { pwPolicy: 2 }));
+  expect((await r.json()).error).toBe("name_reserved");
+  const h = await fetch(base + "/v1/handle/kosomak").then((x) => x.json());
+  expect(h.available).toBe(false);
+  r = await post(body("grape_essex", { pwPolicy: 2 }));
+  expect(r.status).toBe(200);
 });

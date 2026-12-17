@@ -190,10 +190,22 @@ extension AppModel {
         if text != restrictionsNote { restrictionsNote = text; restrictionsAlert = text != nil }
     }
 
+    /// 2.11: the account was banned and its sessions are gone on the server. Sign out here, keeping the encrypted
+    /// device copy (as for a revoked session) so a lifted ban + new sign-in brings the chats back.
+    func banLogout(_ message: String) async {
+        disconnect()
+        if secrets != nil { resetLocal(rescue: true) }
+        if secrets != nil { resetLocal() }   // no verified copy could be written: the session is dead anyway
+        accountBlocked = message + "\n" + String(localized: "تم تسجيل الخروج من هذا الجهاز.")
+    }
+
     /// Asks the server why the socket was closed (reason, end time) after a 4003.
     func refreshBlocked() async {
         guard let api else { return }
         do { _ = try await api.request("GET", "v1/account"); accountBlocked = nil }
+        catch let e as APIError where e.code == "banned" {
+            await banLogout(Self.blockedMessage(e.code, until: e.until, reason: e.info["reason"] as? String) ?? "")
+        }
         catch let e as APIError { accountBlocked = Self.blockedMessage(e.code, until: e.until, reason: e.info["reason"] as? String) ?? accountBlocked }
         catch {}
     }
@@ -210,7 +222,8 @@ extension AppModel {
         let left = until.map { String(localized: "\nينتهي \(String(describing: $0.formatted(.relative(presentation: .named)))) (\(String(describing: $0.formatted(date: .abbreviated, time: .shortened)))).") } ?? ""
         switch code {
         case "suspended": return String(localized: "حسابك موقوف مؤقتًا.") + left + why
-        case "banned": return until == nil ? String(localized: "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام.") + why : String(localized: "تم حظر هذا الحساب مؤقتًا.") + left + why
+        case "banned": return (until == nil ? String(localized: "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام.") + why : String(localized: "تم حظر هذا الحساب مؤقتًا.") + left + why)
+            + String(localized: "\nللاعتراض على الحظر: github.com/za7ef")
         default: return nil
         }
     }

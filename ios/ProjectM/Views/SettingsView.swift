@@ -127,7 +127,7 @@ struct PasswordSheet: View {
     @State private var busy = false
     @State private var error: String?
 
-    var valid: Bool { (!hasPassword || !old.isEmpty) && new.count >= AppModel.minPasswordLength && new == confirm }
+    var valid: Bool { (!hasPassword || !old.isEmpty) && PasswordPolicy.acceptable(new) && new == confirm }
 
     var body: some View {
         NavigationStack {
@@ -140,7 +140,7 @@ struct PasswordSheet: View {
                     SecureField("تأكيد كلمة المرور", text: $confirm).textContentType(.newPassword)
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        if !new.isEmpty && new.count < AppModel.minPasswordLength { Text("\(AppModel.minPasswordLength) أحرف على الأقل.").foregroundStyle(.red) }
+                        PasswordStrengthView(password: new)   // 2.11, as on Android
                         if !confirm.isEmpty && confirm != new { Text("كلمتا المرور غير متطابقتين.").foregroundStyle(.red) }
                         if let error { Text(error).foregroundStyle(.red) }
                         Label("لا يمكن استعادة كلمة المرور إذا نُسيت؛ نسيانها يعني فقدان الحساب والمحادثات نهائيًا. تُسجَّل الأجهزة الأخرى خارج الحساب بعد التغيير.",

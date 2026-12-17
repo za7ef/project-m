@@ -239,6 +239,7 @@ final class AppModel {
                 "signedPreKey": try spkJSON(s), "preKeys": pks,
                 "auth": ["key": keys.auth.base64EncodedString(), "salt": salt.base64EncodedString(), "iterations": PM1Vault.iterations],
                 "keyBlob": try PM1Vault.sealIdentity(identity, key: keys.vault, username: user).base64EncodedString(),
+                "pwPolicy": PasswordPolicy.version,
             ]
             let code = invite.trimmingCharacters(in: .whitespaces).uppercased()
             if !code.isEmpty { regBody["invite"] = code }
@@ -354,6 +355,8 @@ final class AppModel {
             for peer in contacts.contacts where s.sessions[peer] == nil { await resync(peer) }
         } catch let e as APIError where e.code == "bad_credentials" {
             lastError = String(localized: "اسم الدخول أو كلمة المرور غير صحيحة.")
+        } catch let e as APIError where e.code == "banned" {
+            accountBlocked = e.localizedDescription   // 2.11: same ban alert as a live ban
         } catch is CryptoKitError {
             lastError = String(localized: "تعذّر فك مفاتيح الحساب.")
         } catch {
@@ -428,6 +431,7 @@ final class AppModel {
             var body: [String: Any] = [
                 "auth": ["key": keys.auth.base64EncodedString(), "salt": salt.base64EncodedString(), "iterations": PM1Vault.iterations],
                 "keyBlob": try PM1Vault.sealIdentity(s.identity, key: keys.vault, username: s.username).base64EncodedString(),
+                "pwPolicy": PasswordPolicy.version,
             ]
             if let oldAuth { body["oldAuthKey"] = oldAuth }
             _ = try await api.request("PUT", "v1/account/password", body: body)

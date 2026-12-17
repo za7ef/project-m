@@ -85,7 +85,7 @@ object SupportText {
         val end = until?.let { L.s(R.string.s0001, left(it), fmt(it)) } ?: ""
         return when (code) {
             "suspended" -> L.s(R.string.s0671, end, why)
-            "banned" -> if (until == null) L.s(R.string.s0604, why) else L.s(R.string.s0602, end, why)
+            "banned" -> (if (until == null) L.s(R.string.s0604, why) else L.s(R.string.s0602, end, why)) + L.s(R.string.ban_appeal)
             else -> null
         }
     }
@@ -170,6 +170,8 @@ class Support(private val ctx: Context, private val store: Store, private val ap
     val seen = MutableStateFlow(0L)
     val blocked = MutableStateFlow<String?>(null)
     val blockedBanned = MutableStateFlow(false)
+    /** 2.11: set by Core; signs out and shows the ban message. */
+    var onBanned: ((String) -> Unit)? = null
     val restrictions = MutableStateFlow<String?>(null)
     val restrictionsAlert = MutableStateFlow(false)
     val mustRename = MutableStateFlow(false)
@@ -302,6 +304,7 @@ class Support(private val ctx: Context, private val store: Store, private val ap
     }
     fun setBlocked(e: ApiException) {
         val msg = SupportText.blocked(e.code, e.until, e.reason) ?: return
+        if (e.code == "banned") { onBanned?.invoke(msg); return }   // 2.11: a ban signs this device out
         blockedBanned.value = e.code == "banned"
         blocked.value = msg
     }

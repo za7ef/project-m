@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">En az 8 karakter</string>
+    <string name="pw_upper">Bir büyük harf (A-Z)</string>
+    <string name="pw_digit">Bir rakam (0-9)</string>
+    <string name="pw_symbol">! @ # $ gibi bir sembol</string>
+    <string name="pw_weak">Zayıf şifre: en az 8 karakter, bir büyük harf, bir rakam ve bir sembol gerekir.</string>
+    <string name="pw_s0">Zayıf</string>
+    <string name="pw_s1">Orta</string>
+    <string name="pw_s2">Güçlü</string>
+    <string name="pw_s3">Mükemmel</string>
+    <string name="pw_common">123 veya aaa gibi yaygın kelime ve tekrarlardan kaçının</string>
+    <string name="name_bad">Bu ad saldırgan bir kelime içerdiği için kullanılamaz.</string>
+    <string name="name_reserved">Bu kullanıcı adı ayrılmış, kullanılamaz.</string>
+    <string name="text_bad">Ad veya durum izin verilmeyen bir kelime içeriyor.</string>
+    <string name="ban_appeal">\nYasağa itiraz için: github.com/za7ef</string>
+    <string name="ban_title">Hesap yasaklandı</string>
+    <string name="ban_logged_out">Bu cihazda oturumunuz kapatıldı.</string>
 </resources>

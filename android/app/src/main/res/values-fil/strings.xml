@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">Hindi bababa sa 8 character</string>
+    <string name="pw_upper">Isang malaking titik (A-Z)</string>
+    <string name="pw_digit">Isang numero (0-9)</string>
+    <string name="pw_symbol">Isang simbolo gaya ng ! @ # $</string>
+    <string name="pw_weak">Mahinang password: kailangan ng hindi bababa sa 8 character, malaking titik, numero at simbolo.</string>
+    <string name="pw_s0">Mahina</string>
+    <string name="pw_s1">Katamtaman</string>
+    <string name="pw_s2">Malakas</string>
+    <string name="pw_s3">Napakahusay</string>
+    <string name="pw_common">Iwasan ang karaniwang salita at ulit gaya ng 123 o aaa</string>
+    <string name="name_bad">Hindi pinapayagan ang pangalang ito dahil may nakakasakit na salita.</string>
+    <string name="name_reserved">Nakareserba ang username na ito at hindi magagamit.</string>
+    <string name="text_bad">May salitang hindi pinapayagan sa pangalan o status.</string>
+    <string name="ban_appeal">\nPara mag-apela: github.com/za7ef</string>
+    <string name="ban_title">Naka-ban ang account</string>
+    <string name="ban_logged_out">Na-sign out ka sa device na ito.</string>
 </resources>

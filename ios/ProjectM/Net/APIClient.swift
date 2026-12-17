@@ -32,6 +32,9 @@ struct APIError: Error, LocalizedError {
         case "registration_closed": return String(localized: "التسجيل مغلق حاليًا.")
         case "invite_required": return String(localized: "التسجيل حاليًا برمز دعوة فقط. أدخل رمز الدعوة.")
         case "bad_invite": return String(localized: "رمز الدعوة غير صحيح أو مستخدم.")
+        case "weak_password": return String(localized: "كلمة المرور ضعيفة: يلزم 8 أحرف على الأقل، وحرف إنجليزي كبير، ورقم، ورمز.")
+        case "name_not_allowed": return String(localized: "هذا الاسم غير مسموح لأنه يحتوي على كلمة مسيئة.")
+        case "name_reserved": return String(localized: "هذا المعرّف محجوز ولا يمكن استخدامه.")
         default: return String(localized: "تعذّر الاتصال بالخادم (\(String(describing: code))).")
         }
     }

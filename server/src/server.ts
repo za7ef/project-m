@@ -8,6 +8,7 @@ import { Statuses, MAX_STATUS, MAX_ACTIVE, MAX_AUDIENCE, STATUS_ID_RE } from "./
 import { BlobStore, MAX_BLOB, MAX_RECIPIENTS, USER_QUOTA } from "./blobs";
 import { Admin, hostInfo, dirSize, REPORT_KINDS, REPORT_STATUSES, MAX_REPORT_B64, MAX_NOTICE_TEXT, RESTRICTIONS, type Restriction } from "./admin";
 import { statSync, statfsSync } from "node:fs";
+import { checkHandle, setExtraFile } from "./names";
 import { loadavg, totalmem, freemem } from "node:os";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -90,6 +91,8 @@ type WsData = { username: string; watching?: Set<string>; tokenHash?: string };
 export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string; dataDir?: string; trustProxy?: boolean; allowLegacyRegister?: boolean }) {
   const store = new Store(opts.dbPath);
   // 2.2 profiles: one encrypted blob per user, readable by the owner and accepted contacts only
+  // 2.11: sessions ended by a ban, kept only to tell the app "banned" (instead of a plain 401) until the ban ends
+  store.db.exec("CREATE TABLE IF NOT EXISTS revoked_sessions (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, at INTEGER NOT NULL)");
   store.db.exec("CREATE TABLE IF NOT EXISTS profiles (username TEXT PRIMARY KEY, blob BLOB NOT NULL, updated INTEGER NOT NULL)");
   const MAX_PROFILE = 1_500_000;
   const blobs = new BlobStore(store.db, opts.blobDir ??
@@ -99,6 +102,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   const accounts = new Accounts(store.db, store.secret());
   const admin = new Admin(store.db);
   const dataDir = opts.dataDir ?? (opts.dbPath === ":memory:" ? join(tmpdir(), "pm-data-" + crypto.randomUUID()) : dirname(opts.dbPath));
+  setExtraFile(join(dataDir, "blocked-words.txt"));   // 2.11: extra blocked/reserved words, editable on the server
   const blobDir = opts.blobDir ?? (opts.dbPath === ":memory:" ? null : join(dirname(opts.dbPath), "blobs"));
   const startedAt = Date.now();
   const adminLimiter = new RateLimiter(120, 60_000);
@@ -254,7 +258,21 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
   function kick(username: string, code: number, reason: string) {
     for (const ws of [...(sockets.get(username) ?? [])]) { try { ws.close(code, reason); } catch {} }
   }
+  /** 2.11: a ban ends every session at once; the app logs out and shows the ban message. */
+  function revokeAll(u: string) {
+    store.db.query("INSERT OR REPLACE INTO revoked_sessions (token_hash, username, at) SELECT token_hash, username, ? FROM sessions WHERE username = ?").run(Date.now(), u);
+    store.db.query("DELETE FROM sessions WHERE username = ?").run(u);
+  }
+  /** A revoked token of a still-banned account answers with the ban (reason, end), otherwise null. */
+  function bannedByToken(tokenHash: string): Response | null {
+    const r = store.db.query("SELECT username FROM revoked_sessions WHERE token_hash = ?").get(tokenHash) as { username: string } | null;
+    if (!r) return null;
+    const st = admin.stateOf(r.username);
+    if (st?.state !== "banned") { store.db.query("DELETE FROM revoked_sessions WHERE username = ?").run(r.username); return null; }
+    return json({ error: "banned", until: st.until, reason: st.reason, loggedOut: true }, 403);
+  }
   function deleteAccount(u: string) {
+    store.db.query("DELETE FROM revoked_sessions WHERE username = ?").run(u);
     blobs.deleteOwner(u);
     statuses.deleteOwner(u);
     store.db.query("DELETE FROM profiles WHERE username=?").run(u);
@@ -372,11 +390,16 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           if (um[2] === "suspend" && hours === null) return json({ error: "bad_request" }, 400);
           const reason = typeof b?.reason === "string" ? b.reason.trim().slice(0, 500) || null : null;
           admin.setState(u, um[2] === "ban" ? "banned" : "suspended", hours === null ? null : Date.now() + Math.round(hours * 3600_000), reason);
-          // sessions are kept (so a lifted ban needs no re-login), but every socket closes now and every request gets 403
+          // every socket closes now; a suspension keeps its sessions (every request gets 403),
+          // 2.11: a ban also ends every session, so the app logs out (a lifted ban needs a new sign-in)
           kick(u, 4003, um[2] === "ban" ? "banned" : "suspended");
+          if (um[2] === "ban") revokeAll(u);
           break;
         }
-        case "unsuspend": case "unban": admin.setState(u, null, null); break;
+        case "unsuspend": case "unban":
+          admin.setState(u, null, null);
+          store.db.query("DELETE FROM revoked_sessions WHERE username = ?").run(u);
+          break;
         case "restrict": {
           const flags = Array.isArray(b?.flags) ? b.flags.filter((f: unknown) => (RESTRICTIONS as readonly unknown[]).includes(f)) : null;
           const hours = b?.hours != null ? Number(b.hours) : null;
@@ -493,6 +516,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         }
         const username = typeof b.username === "string" ? b.username.toLowerCase() : "";
         if (!USERNAME_RE.test(username)) return json({ error: "bad_username" }, 400);
+        const nameBad = checkHandle(username);   // 2.11: offensive or reserved handles
+        if (nameBad) return json({ error: nameBad }, 400);
         if (!isId(b.registrationId) || !isB64(b.identityKey) || !validSpk(b.signedPreKey) || !validPreKeys(b.preKeys))
           return json({ error: "bad_keys" }, 400);
         // 2.9: the admin can close sign-ups or require an invite code
@@ -506,6 +531,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (b.auth !== undefined) {
           // الإصدار 1.2+: كلمة مرور. 2.3+: اسم دخول خاص (login) منفصل عن المعرّف العام (username)
           if (!validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
+          // 2.11: the password never reaches the server (zero-knowledge), so the app checks the rules and
+          // declares it; older apps without the checklist are refused
+          if (b.pwPolicy !== 2) return json({ error: "weak_password" }, 400);
           const login = typeof b.login === "string" ? b.login.toLowerCase() : username;
           if (!LOGIN_RE.test(login)) return json({ error: "bad_login" }, 400);
           if (!accounts.handleAvailable(username)) return json({ error: "username_taken" }, 409);
@@ -555,6 +583,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (!handleLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
         const mine = await auth(req);
         const uid = mine ? accounts.row(mine)?.uid ?? null : null;
+        if (hm[1] !== mine) { const r = checkHandle(hm[1]); if (r) return json({ available: false, reason: r }); }
         return json({ available: hm[1] === mine || accounts.handleAvailable(hm[1], uid) });
       }
 
@@ -583,7 +612,12 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       const me = await auth(req);
       // 2.9: suspended or banned accounts keep their session (so they are not logged out) but can do nothing
       const meState = me ? admin.stateOf(me) : null;
-      if (meState) return json({ error: meState.state, until: meState.until, reason: meState.reason }, 403);
+      if (meState) {
+        // 2.11: accounts banned before this version still had sessions: end them now
+        if (meState.state === "banned") { revokeAll(me!); kick(me!, 4003, "banned"); }
+        return json({ error: meState.state, until: meState.until, reason: meState.reason, loggedOut: meState.state === "banned" }, 403);
+      }
+      if (!me) { const t = bearer(req); if (t) { const r = bannedByToken(await sha256Hex(t)); if (r) return r; } }
       const restrictedTo = (f: Restriction) => me && admin.restricted(me, f) ? json({ error: "restricted", action: f, until: admin.restrictionsOf(me)?.until ?? null }, 403) : null;
 
       if (url.pathname === "/v1/ws") {
@@ -594,7 +628,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           if (!tok) return json({ error: "unauthorized" }, 401);
           const tokenHash = await sha256Hex(tok.slice(4));
           const u = store.userByTokenHash(tokenHash);
-          if (!u) return json({ error: "unauthorized" }, 401);
+          if (!u) return bannedByToken(tokenHash) ?? json({ error: "unauthorized" }, 401);
           const st = admin.stateOf(u);
           if (st) return json({ error: st.state, until: st.until, reason: st.reason }, 403);
           return srv.upgrade(req, { data: { username: u, tokenHash }, headers: { "sec-websocket-protocol": tok } })
@@ -616,6 +650,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       if (url.pathname === "/v1/account/password" && req.method === "PUT") {
         const b: any = await req.json().catch(() => null);
         if (!b || !validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
+        if (b.pwPolicy !== 2) return json({ error: "weak_password" }, 400);   // 2.11, see register
         const a = store.authOf(me);
         if (a?.auth_hash) {
           if (!loginUserLimiter.allow(me)) return json({ error: "rate_limited" }, 429);
@@ -642,6 +677,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         const b: any = await req.json().catch(() => null);
         const handle = typeof b?.handle === "string" ? b.handle.toLowerCase() : "";
         if (!USERNAME_RE.test(handle)) return json({ error: "bad_username" }, 400);
+        if (handle !== me) { const nb = checkHandle(handle); if (nb) return json({ error: nb }, 400); }
         if (!isB64(b?.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);   // identity re-sealed for the new handle
         if (handle === me) return json({ ok: true, username: me });
         const r = accounts.row(me)!;

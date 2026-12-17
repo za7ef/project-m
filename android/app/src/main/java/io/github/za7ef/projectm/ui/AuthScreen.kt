@@ -6,6 +6,8 @@ package io.github.za7ef.projectm.ui
 
 import io.github.za7ef.projectm.R
 import io.github.za7ef.projectm.core.L
+import io.github.za7ef.projectm.core.NameFilter
+import io.github.za7ef.projectm.core.PasswordPolicy
 
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -98,19 +100,31 @@ fun AuthScreen(core: Core) {
     val handleHint: Pair<String, Boolean> = when {
         handle.isEmpty() -> L.s(R.string.s1000) to false
         !handleOk -> L.s(R.string.s0392) to true
+        // 2.11 / 1.10: offensive or reserved handles (the server enforces the same list)
+        NameFilter.checkHandle(handle) == NameFilter.Problem.RESERVED -> L.s(R.string.name_reserved) to true
+        NameFilter.checkHandle(handle) == NameFilter.Problem.OFFENSIVE -> L.s(R.string.name_bad) to true
         handleFree == false -> L.s(R.string.s1022) to true
         handle == login -> L.s(R.string.s1090) to false
         handleFree == true -> L.s(R.string.s0391) to false
         else -> "" to false
     }
     val passwordHint: String? = if (!signUp) null else when {
-        password.isNotEmpty() && password.length < Core.MIN_PASSWORD -> L.s(R.string.s0821, Core.MIN_PASSWORD)
         confirm.isNotEmpty() && confirm != password -> L.s(R.string.s0825)
         else -> null
     }
     val valid = if (signUp) {
-        if (step == 1) nameOk && password.length >= Core.MIN_PASSWORD && confirm == password && accepted else handleOk && handleFree != false
+        if (step == 1) nameOk && PasswordPolicy.acceptable(password) && confirm == password && accepted
+        else handleOk && handleFree != false && NameFilter.checkHandle(handle) == null && !NameFilter.textBad(nickname)
     } else nameOk && password.isNotEmpty()
+
+    // 2.11: ban message (live ban, reconnect or sign-in attempt), as the iOS alert
+    val bannedNotice by core.bannedNotice.collectAsStateWithLifecycle()
+    bannedNotice?.let { msg ->
+        GlassAlertDialog(onDismissRequest = { core.bannedNotice.value = null },
+            title = { Text(L.s(R.string.ban_title)) },
+            text = { Text(msg, color = PM.secondary) },
+            confirmButton = { androidx.compose.material3.TextButton({ core.bannedNotice.value = null }) { Text(L.s(R.string.s0672)) } })
+    }
 
     Column(Modifier.fillMaxSize().background(PM.bg).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -138,6 +152,7 @@ fun AuthScreen(core: Core) {
                 Text(L.s(R.string.s0394, handle.ifEmpty { L.s(R.string.a0060) }),
                     fontSize = 12.sp, color = PM.secondary, modifier = Modifier.fillMaxWidth())
                 Field(L.s(R.string.s0367), nickname, L.s(R.string.s0910), ascii = false) { nickname = it.take(32) }
+                if (NameFilter.textBad(nickname)) Hint(L.s(R.string.text_bad), true)
                 // 1.8: only needed when the developer limits sign-ups to invite codes
                 Field(io.github.za7ef.projectm.core.SupportText.invite + L.s(R.string.s0003), invite, "XXXXXXXX") { v -> invite = v.uppercase().filter { it.isLetterOrDigit() }.take(8) }
                 Text(L.s(R.string.s1064), fontSize = 12.sp, color = PM.secondary, modifier = Modifier.fillMaxWidth())
@@ -149,6 +164,7 @@ fun AuthScreen(core: Core) {
                 if (signUp) Hint(nameHint ?: L.s(R.string.s0209), nameHint != null)
                 Field(L.s(R.string.s0820), password, "••••••••", secret = true) { password = it }
                 if (signUp) {
+                    PasswordStrength(password)
                     Field(L.s(R.string.s0475), confirm, "••••••••", secret = true) { confirm = it }
                     passwordHint?.let { Hint(it, true) }
                 }

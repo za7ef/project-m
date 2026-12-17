@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">কমপক্ষে ৮টি অক্ষর</string>
+    <string name="pw_upper">একটি বড় হাতের ইংরেজি অক্ষর (A-Z)</string>
+    <string name="pw_digit">একটি সংখ্যা (0-9)</string>
+    <string name="pw_symbol">একটি চিহ্ন যেমন ! @ # $</string>
+    <string name="pw_weak">দুর্বল পাসওয়ার্ড: কমপক্ষে ৮টি অক্ষর, একটি বড় হাতের অক্ষর, একটি সংখ্যা ও একটি চিহ্ন লাগবে।</string>
+    <string name="pw_s0">দুর্বল</string>
+    <string name="pw_s1">মাঝারি</string>
+    <string name="pw_s2">শক্তিশালী</string>
+    <string name="pw_s3">চমৎকার</string>
+    <string name="pw_common">সাধারণ শব্দ ও পুনরাবৃত্তি যেমন 123 বা aaa এড়িয়ে চলুন</string>
+    <string name="name_bad">এই নামটি অনুমোদিত নয় কারণ এতে আপত্তিকর শব্দ আছে।</string>
+    <string name="name_reserved">এই ইউজারনেমটি সংরক্ষিত, ব্যবহার করা যাবে না।</string>
+    <string name="text_bad">নাম বা স্ট্যাটাসে অননুমোদিত শব্দ আছে।</string>
+    <string name="ban_appeal">\nনিষেধাজ্ঞার বিরুদ্ধে আপিল: github.com/za7ef</string>
+    <string name="ban_title">অ্যাকাউন্ট নিষিদ্ধ</string>
+    <string name="ban_logged_out">এই ডিভাইস থেকে সাইন আউট করা হয়েছে।</string>
 </resources>

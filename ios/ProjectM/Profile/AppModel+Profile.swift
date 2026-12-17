@@ -25,6 +25,7 @@ extension AppModel {
         guard var s = secrets, let api else { return String(localized: "غير متصل.") }
         var clean = p
         clean.name = p.trimmedName; clean.status = p.trimmedStatus
+        if NameFilter.textBad(clean.name ?? "") || NameFilter.textBad(clean.status ?? "") { return String(localized: "الاسم أو الحالة تحتوي على كلمة غير مسموحة.") }   // 2.11
         if s.profileKey == nil { s.profileKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }; s.profileKeySentTo = []; secrets = s; persist() }
         do {
             let blob = try ProfileCrypto.seal(clean, key: s.profileKey!, username: s.username)

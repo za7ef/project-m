@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">कम से कम 8 अक्षर</string>
+    <string name="pw_upper">एक बड़ा अंग्रेज़ी अक्षर (A-Z)</string>
+    <string name="pw_digit">एक अंक (0-9)</string>
+    <string name="pw_symbol">एक चिह्न जैसे ! @ # $</string>
+    <string name="pw_weak">कमज़ोर पासवर्ड: कम से कम 8 अक्षर, एक बड़ा अक्षर, एक अंक और एक चिह्न ज़रूरी है।</string>
+    <string name="pw_s0">कमज़ोर</string>
+    <string name="pw_s1">मध्यम</string>
+    <string name="pw_s2">मज़बूत</string>
+    <string name="pw_s3">उत्कृष्ट</string>
+    <string name="pw_common">आम शब्द और दोहराव जैसे 123 या aaa से बचें</string>
+    <string name="name_bad">यह नाम अनुमति नहीं है क्योंकि इसमें अपमानजनक शब्द है।</string>
+    <string name="name_reserved">यह यूज़रनेम आरक्षित है और इस्तेमाल नहीं किया जा सकता।</string>
+    <string name="text_bad">नाम या स्टेटस में अनुमति न दिया गया शब्द है।</string>
+    <string name="ban_appeal">\nप्रतिबंध पर अपील के लिए: github.com/za7ef</string>
+    <string name="ban_title">खाता प्रतिबंधित</string>
+    <string name="ban_logged_out">इस डिवाइस से साइन आउट कर दिया गया।</string>
 </resources>

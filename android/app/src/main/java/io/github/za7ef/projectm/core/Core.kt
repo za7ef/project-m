@@ -52,7 +52,10 @@ class Core(private val context: Context) {
     val tools by lazy { MessageTools(this) }
     private val store = Store(context)
     /** 1.8: reports, official notices, account state (see Support.kt) */
-    val support: Support by lazy { Support(context, store, { api }, { me.value }, { connected.value }, { onCellular() }) }
+    val support: Support by lazy {
+        Support(context, store, { api }, { me.value }, { connected.value }, { onCellular() })
+            .also { it.onBanned = { m -> scope.launch { banLogout(m) } } }
+    }
 
     // MARK: observable state
     val signedIn = MutableStateFlow(false)
@@ -62,6 +65,8 @@ class Core(private val context: Context) {
     val profiles = MutableStateFlow<Map<String, Profile>>(emptyMap())
     val connected = MutableStateFlow(false)
     val lastError = MutableStateFlow<String?>(null)
+    /** 2.11: ban message shown as a dialog (after a live ban, a reconnect or a sign-in attempt). */
+    val bannedNotice = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
     val backupStatus = MutableStateFlow<String?>(null)
     /** message ids whose attachment is downloading */
@@ -358,6 +363,7 @@ class Core(private val context: Context) {
                 put("signedPreKey", spkJson(s)); put("preKeys", pks)
                 put("auth", buildJsonObject { put("key", Prim.b64(keys.auth)); put("salt", Prim.b64(salt)); put("iterations", PM1Vault.ITERATIONS) })
                 put("keyBlob", Prim.b64(PM1Vault.sealIdentity(identity, keys.vault, user)))
+                put("pwPolicy", PasswordPolicy.VERSION)
                 if (invite.isNotBlank()) put("invite", invite.trim())
             })
             s.token = rj["token"]?.jsonPrimitive?.content ?: throw ApiException("bad_response", 0)
@@ -462,7 +468,8 @@ class Core(private val context: Context) {
             refreshContacts()
             for (peer in contacts.value.contacts) if (s.sessions[peer] == null) resync(peer)
         } catch (e: ApiException) {
-            lastError.value = if (e.code == "bad_credentials") L.s(R.string.s0200) else e.arabic
+            if (e.code == "banned") bannedNotice.value = e.arabic   // 2.11: same ban dialog as a live ban
+            else lastError.value = if (e.code == "bad_credentials") L.s(R.string.s0200) else e.arabic
         } catch (e: Exception) {
             lastError.value = L.s(R.string.s0650)
         } finally { busy.value = false }
@@ -489,6 +496,14 @@ class Core(private val context: Context) {
         if (!tmp.readBytes().contentEquals(data) || !tmp.renameTo(rescueFile())) { tmp.delete(); return false }
         true
     }.getOrDefault(false)
+
+    /** 2.11: the account was banned: its sessions are gone on the server. Sign out here, keeping the encrypted
+     *  device copy (as for a revoked session) so a lifted ban + new sign-in brings the chats back. */
+    private suspend fun banLogout(msg: String) {
+        stopped = true; disconnect()
+        if (secrets != null) { writeRescue(); resetLocal(keepMedia = true) }
+        bannedNotice.value = msg + "\n" + L.s(R.string.ban_logged_out)
+    }
 
     private fun resetLocal(keepMedia: Boolean = false) {
         if (persistJob?.isActive == true && stateLoaded) persistNow()   // pending changes first (they go into the device copy)
@@ -659,6 +674,7 @@ class Core(private val context: Context) {
         val s = secrets ?: return L.s(R.string.s0773)
         val a = api ?: return L.s(R.string.s0773)
         val clean = Profile(p.name.trim().take(32), p.status.trim().take(140), p.photo)
+        if (NameFilter.textBad(clean.name) || NameFilter.textBad(clean.status)) return L.s(R.string.text_bad)   // 1.10
         if (s.profileKey == null) { s.profileKey = Prim.random(32); s.profileKeySentTo.clear(); persist(false) }
         try {
             a.putRaw("v1/profile", ProfileSeal.seal(s.profileKey!!, s.username, clean.toJson().toString().toByteArray()))
@@ -2233,6 +2249,7 @@ class Core(private val context: Context) {
                 put("auth", buildJsonObject { put("key", Prim.b64(keys.auth)); put("salt", Prim.b64(salt)); put("iterations", PM1Vault.ITERATIONS) })
                 put("keyBlob", Prim.b64(PM1Vault.sealIdentity(s.identity, keys.vault, s.username)))
                 oldAuth?.let { put("oldAuthKey", it) }
+                put("pwPolicy", PasswordPolicy.VERSION)
             })
             s.vaultKey = keys.vault
             persist(false)

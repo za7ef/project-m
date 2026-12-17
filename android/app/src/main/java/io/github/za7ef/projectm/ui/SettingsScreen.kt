@@ -407,7 +407,7 @@ private fun PasswordSheet(core: Core, hasPassword: Boolean, dismiss: () -> Unit)
     var err by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    val valid = (!hasPassword || old.isNotEmpty()) && new.length >= 8 && new == confirm
+    val valid = (!hasPassword || old.isNotEmpty()) && io.github.za7ef.projectm.core.PasswordPolicy.acceptable(new) && new == confirm
     ModalBottomSheet(dismiss, containerColor = GlassSheet.color, shape = GlassSheet.shape) {
         Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -426,6 +426,9 @@ private fun PasswordSheet(core: Core, hasPassword: Boolean, dismiss: () -> Unit)
                 Box(Modifier.padding(start = 20.dp).fillMaxWidth().height(0.5.dp).background(PM.separator))
                 PwField(confirm, L.s(R.string.s0475)) { confirm = it }
             }
+            // 1.10: strength meter + checklist, as in iOS
+            PasswordStrength(new, Modifier.padding(horizontal = 36.dp, vertical = 6.dp))
+            if (confirm.isNotEmpty() && confirm != new) Text(L.s(R.string.s0825), color = PM.danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 36.dp))
             IOSFooter(L.s(R.string.s0021))
             err?.let { Text(it, color = PM.danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 36.dp, vertical = 6.dp)) }
         }

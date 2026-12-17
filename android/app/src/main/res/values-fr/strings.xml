@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">Au moins 8 caractères</string>
+    <string name="pw_upper">Une lettre majuscule (A-Z)</string>
+    <string name="pw_digit">Un chiffre (0-9)</string>
+    <string name="pw_symbol">Un symbole comme ! @ # $</string>
+    <string name="pw_weak">Mot de passe faible : au moins 8 caractères, une majuscule, un chiffre et un symbole sont requis.</string>
+    <string name="pw_s0">Faible</string>
+    <string name="pw_s1">Moyen</string>
+    <string name="pw_s2">Fort</string>
+    <string name="pw_s3">Excellent</string>
+    <string name="pw_common">Évitez les mots courants et répétitions comme 123 ou aaa</string>
+    <string name="name_bad">Ce nom n\'est pas autorisé car il contient un mot offensant.</string>
+    <string name="name_reserved">Ce nom d\'utilisateur est réservé et ne peut pas être utilisé.</string>
+    <string name="text_bad">Le nom ou le statut contient un mot non autorisé.</string>
+    <string name="ban_appeal">\nPour contester le bannissement : github.com/za7ef</string>
+    <string name="ban_title">Compte banni</string>
+    <string name="ban_logged_out">Vous avez été déconnecté de cet appareil.</string>
 </resources>

@@ -35,6 +35,12 @@ struct OnboardingView: View {
     var handleHint: (String, Bool) {
         if handle.isEmpty { return (String(localized: "من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _"), false) }
         if !handleOK { return (String(localized: "المعرّف من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _ فقط."), true) }
+        // 2.11: offensive or reserved handles (the server enforces the same list)
+        switch NameFilter.checkHandle(handle) {
+        case .reserved: return (String(localized: "هذا المعرّف محجوز ولا يمكن استخدامه."), true)
+        case .offensive: return (String(localized: "هذا الاسم غير مسموح لأنه يحتوي على كلمة مسيئة."), true)
+        case nil: break
+        }
         if handleFree == false { return (String(localized: "هذا المعرّف محجوز أو مستخدم."), true) }
         if handle == username { return (String(localized: "يُفضَّل أن يختلف المعرّف عن اسم الدخول، حتى لا يعرف أحد نصف بيانات دخولك."), false) }
         if handleFree == true { return (String(localized: "المعرّف متاح ✓"), false) }
@@ -42,15 +48,14 @@ struct OnboardingView: View {
     }
     var passwordHint: String? {
         guard mode == .signUp else { return nil }
-        if !password.isEmpty && password.count < AppModel.minPasswordLength { return String(localized: "كلمة المرور \(String(describing: AppModel.minPasswordLength)) أحرف على الأقل.") }
         if !confirm.isEmpty && confirm != password { return String(localized: "كلمتا المرور غير متطابقتين.") }
         return nil
     }
     var valid: Bool {
         switch mode {
         case .signUp: step == 1
-            ? nameOK && password.count >= AppModel.minPasswordLength && confirm == password && accepted
-            : handleOK && handleFree != false
+            ? nameOK && PasswordPolicy.acceptable(password) && confirm == password && accepted
+            : handleOK && handleFree != false && NameFilter.checkHandle(handle) == nil && !NameFilter.textBad(nickname)
         case .login: nameOK && !password.isEmpty
         }
     }
@@ -99,6 +104,7 @@ struct OnboardingView: View {
                                     .onChange(of: nickname) { _, v in if v.count > Profile.maxName { nickname = String(v.prefix(Profile.maxName)) } }
                                     .padding(14)
                                     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
+                                if NameFilter.textBad(nickname) { hint(String(localized: "الاسم أو الحالة تحتوي على كلمة غير مسموحة."), error: true) }
                                 Text("يظهر لجهات اتصالك فقط. الصورة والحالة من الإعدادات بعد إنشاء الحساب.")
                                     .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary)
                             }
@@ -120,6 +126,7 @@ struct OnboardingView: View {
                         field(String(localized: "كلمة المرور"), text: $password, placeholder: "••••••••", secure: true,
                               content: mode == .signUp ? .newPassword : .password)
                         if mode == .signUp {
+                            PasswordStrengthView(password: password)
                             field(String(localized: "تأكيد كلمة المرور"), text: $confirm, placeholder: "••••••••", secure: true, content: .newPassword)
                             if let h = passwordHint { hint(h, error: true) }
                         }

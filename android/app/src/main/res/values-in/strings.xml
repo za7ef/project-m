@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">Minimal 8 karakter</string>
+    <string name="pw_upper">Satu huruf kapital (A-Z)</string>
+    <string name="pw_digit">Satu angka (0-9)</string>
+    <string name="pw_symbol">Satu simbol seperti ! @ # $</string>
+    <string name="pw_weak">Kata sandi lemah: wajib minimal 8 karakter, huruf kapital, angka, dan simbol.</string>
+    <string name="pw_s0">Lemah</string>
+    <string name="pw_s1">Sedang</string>
+    <string name="pw_s2">Kuat</string>
+    <string name="pw_s3">Sangat kuat</string>
+    <string name="pw_common">Hindari kata umum dan pengulangan seperti 123 atau aaa</string>
+    <string name="name_bad">Nama ini tidak diizinkan karena mengandung kata yang menyinggung.</string>
+    <string name="name_reserved">Nama pengguna ini dicadangkan dan tidak dapat digunakan.</string>
+    <string name="text_bad">Nama atau status berisi kata yang tidak diizinkan.</string>
+    <string name="ban_appeal">\nUntuk banding: github.com/za7ef</string>
+    <string name="ban_title">Akun diblokir</string>
+    <string name="ban_logged_out">Anda telah keluar dari perangkat ini.</string>
 </resources>

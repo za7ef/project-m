@@ -950,4 +950,20 @@
     <string name="call_back">Return to call</string>
     <string name="call_min">Minimize</string>
     <string name="call_end">End call</string>
+    <string name="pw_len">At least 8 characters</string>
+    <string name="pw_upper">An uppercase letter (A-Z)</string>
+    <string name="pw_digit">A number (0-9)</string>
+    <string name="pw_symbol">A symbol like ! @ # $</string>
+    <string name="pw_weak">Weak password: at least 8 characters, an uppercase letter, a number and a symbol are required.</string>
+    <string name="pw_s0">Weak</string>
+    <string name="pw_s1">Fair</string>
+    <string name="pw_s2">Strong</string>
+    <string name="pw_s3">Excellent</string>
+    <string name="pw_common">Avoid common words and repeats like 123 or aaa</string>
+    <string name="name_bad">This name isn\'t allowed because it contains an offensive word.</string>
+    <string name="name_reserved">This username is reserved and can\'t be used.</string>
+    <string name="text_bad">The name or status contains a word that isn\'t allowed.</string>
+    <string name="ban_appeal">\nTo appeal the ban: github.com/za7ef</string>
+    <string name="ban_title">Account banned</string>
+    <string name="ban_logged_out">You have been signed out on this device.</string>
 </resources>

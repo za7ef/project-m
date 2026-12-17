@@ -950,4 +950,20 @@
     <string name="call_back">العودة للمكالمة</string>
     <string name="call_min">تصغير</string>
     <string name="call_end">إنهاء المكالمة</string>
+    <string name="pw_len">8 أحرف على الأقل</string>
+    <string name="pw_upper">حرف إنجليزي كبير (A-Z)</string>
+    <string name="pw_digit">رقم (0-9)</string>
+    <string name="pw_symbol">رمز مثل ! @ # $</string>
+    <string name="pw_weak">كلمة المرور ضعيفة: يلزم 8 أحرف على الأقل، وحرف إنجليزي كبير، ورقم، ورمز.</string>
+    <string name="pw_s0">ضعيف</string>
+    <string name="pw_s1">متوسط</string>
+    <string name="pw_s2">قوي</string>
+    <string name="pw_s3">ممتاز</string>
+    <string name="pw_common">تجنّب الكلمات الشائعة والتكرار مثل 123 أو aaa</string>
+    <string name="name_bad">هذا الاسم غير مسموح لأنه يحتوي على كلمة مسيئة.</string>
+    <string name="name_reserved">هذا المعرّف محجوز ولا يمكن استخدامه.</string>
+    <string name="text_bad">الاسم أو الحالة تحتوي على كلمة غير مسموحة.</string>
+    <string name="ban_appeal">\nللاعتراض على الحظر: github.com/za7ef</string>
+    <string name="ban_title">الحساب محظور</string>
+    <string name="ban_logged_out">تم تسجيل الخروج من هذا الجهاز.</string>
 </resources>
