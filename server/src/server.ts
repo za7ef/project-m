@@ -51,6 +51,8 @@ function validAuth(a: any): a is { key: string; salt: string; iterations: number
 // argon2id فوق مفتاح المصادقة المشتق على الجهاز (الخادم لا يرى كلمة المرور ولا مفتاح التشفير)
 const hashAuth = (key: string) => Bun.password.hash(key, { algorithm: "argon2id", memoryCost: 19456, timeCost: 2 });
 
+const PUBLIC_PAGES: Record<string, string> = { "/privacy": "privacy.html", "/privacy.html": "privacy.html", "/delete-account": "delete-account.html" };
+
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
@@ -466,6 +468,13 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       const fwd = opts.trustProxy ? (req.headers.get("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop() : undefined;
       const ip = fwd ?? srv.requestIP(req)?.address ?? "?";
       if (!apiLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
+
+      // public store pages (AppGallery needs a reachable privacy policy URL)
+      if (req.method === "GET" && PUBLIC_PAGES[url.pathname]) {
+        return new Response(Bun.file(join(import.meta.dir, "public", PUBLIC_PAGES[url.pathname])), {
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" },
+        });
+      }
 
       if (url.pathname === "/v1/health") {
         // 2.9: coarse backup health only (age in hours); details are for the signed admin app
