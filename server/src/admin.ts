@@ -52,10 +52,10 @@ export class Admin {
     if (cur) db.query("UPDATE reports SET box = ? WHERE box IS NULL").run(cur);
   }
 
-  private meta(k: string): string | null {
+  meta(k: string): string | null {
     return (this.db.query("SELECT v FROM meta WHERE k = ?").get(k) as { v: string } | null)?.v ?? null;
   }
-  private setMeta(k: string, v: string) { this.db.query("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run(k, v); }
+  setMeta(k: string, v: string) { this.db.query("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").run(k, v); }
 
   // ---- keys ----
   enrolled() { return !!this.meta("admin_sign_pub"); }
@@ -145,6 +145,15 @@ export class Admin {
       !!this.db.query("SELECT 1 FROM invites WHERE code = ? AND used_by IS NULL").get(code.toUpperCase());
   }
   useInvite(code: string, by: string) { this.db.query("UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?").run(by, Date.now(), code.toUpperCase()); }
+  /** 2.14: take an unused code in one atomic step (two sign-ups can never share a code) */
+  claimInvite(code: unknown, by: string): boolean {
+    return typeof code === "string" && /^[A-Z0-9]{8}$/.test(code.toUpperCase()) &&
+      this.db.query("UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL").run(by, Date.now(), code.toUpperCase()).changes === 1;
+  }
+  /** give a claimed code back when the sign-up failed after claiming it */
+  releaseInvite(code: unknown, by: string) {
+    if (typeof code === "string") this.db.query("UPDATE invites SET used_by = NULL, used_at = NULL WHERE code = ? AND used_by = ?").run(code.toUpperCase(), by);
+  }
 
   // ---- account state ----
   /** null = active. Expired suspensions are lifted on read. */
@@ -175,6 +184,8 @@ export class Admin {
     if (typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash)) this.db.query("UPDATE users SET device = ? WHERE username = ?").run(hash, username);
   }
   deviceOf(username: string) { return (this.db.query("SELECT device FROM users WHERE username = ?").get(username) as { device: string | null } | null)?.device ?? null; }
+  /** 2.14: true when at least one device is banned (then sign-ups must say which device they come from) */
+  anyDeviceBanned() { return !!this.db.query("SELECT 1 FROM banned_devices LIMIT 1").get(); }
   deviceBanned(hash: unknown) { return typeof hash === "string" && !!this.db.query("SELECT 1 FROM banned_devices WHERE hash = ?").get(hash); }
 
   // ---- partial restrictions ----

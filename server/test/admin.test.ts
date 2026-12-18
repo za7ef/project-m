@@ -1,5 +1,6 @@
 // Copyright © 2026 za7ef
 import { test, expect, beforeAll, afterAll } from "bun:test";
+import { enrollTokenValid } from "../src/enroll";
 import { createServer } from "../src/server";
 import { Admin } from "../src/admin";
 
@@ -24,19 +25,25 @@ async function adm(method: string, path: string, body?: unknown, k = keys.privat
   return fetch(u, { method, body: raw || undefined, headers: { "x-admin-ts": String(ts), "x-admin-nonce": nonce, "x-admin-sig": sig } });
 }
 
+// 2.14: like the apps, every sign-up sends a device id (a stable fake per username); "" sends none
+const devFor = (u: string) => new Bun.CryptoHasher("sha256").update("dev|" + u).digest("hex");
 function reg(username: string, token: string, invite?: string, device?: string) {
+  const d = device === undefined ? devFor(username) : device;
   return fetch(base + "/v1/register", {
-    method: "POST", headers: device ? { "x-device": device } : {},
+    method: "POST", headers: d ? { "x-device": d } : {},
     body: JSON.stringify({ username, token, invite, registrationId: 1, identityKey: b64("id" + username),
       signedPreKey: { id: 1, pub: b64("spk"), sig: b64("sig") }, preKeys: [{ id: 1, pub: b64("pk") }] }),
   });
 }
+// 2.14: the first enrollment needs the owner's one-time token (here a test token)
+const TEST_ENROLL = Buffer.from(new Bun.CryptoHasher("sha256").update("test-enroll").digest());
 const H = (t: string) => ({ authorization: "Bearer " + t });
 // 2.11: a ban ends sessions; tests sign the user back in after an unban
 const relogin = (u: string, t: string) => srv.store.addSession(new Bun.CryptoHasher("sha256").update(t).digest("hex"), u);
 
 beforeAll(async () => {
-  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000, allowLegacyRegister: true });
+  srv = createServer({ port: 0, dbPath: ":memory:", hostname: "127.0.0.1", relayPort: 0, registerLimit: 100, loginIpLimit: 1000, allowLegacyRegister: true,
+    enrollCheck: (t) => enrollTokenValid(t, TEST_ENROLL) });
   base = `http://127.0.0.1:${srv.server.port}`;
   keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
   signPub = Buffer.from(await crypto.subtle.exportKey("raw", keys.publicKey)).toString("base64");
@@ -48,7 +55,13 @@ test("enroll: proof required, first key wins, info is public", async () => {
   expect((await fetch(base + "/v1/reports", { method: "POST", headers: H(tok("a")), body: "{}" })).status).toBe(401);
   let r = await fetch(base + "/v1/admin/enroll", { method: "POST", body: JSON.stringify({ signPub, boxPub, proof: await sign(keys.privateKey, "wrong") }) });
   expect(r.status).toBe(400);
+  // 2.14: a valid proof alone is not enough any more (no trust on first use)
   r = await fetch(base + "/v1/admin/enroll", { method: "POST", body: JSON.stringify({ signPub, boxPub, proof: await sign(keys.privateKey, "enroll\n" + boxPub) }) });
+  expect(r.status).toBe(403);
+  expect((await r.json()).error).toBe("enroll_token_required");
+  r = await fetch(base + "/v1/admin/enroll", { method: "POST", headers: { "x-enroll-token": "wrong" }, body: JSON.stringify({ signPub, boxPub, proof: await sign(keys.privateKey, "enroll\n" + boxPub) }) });
+  expect(r.status).toBe(403);
+  r = await fetch(base + "/v1/admin/enroll", { method: "POST", headers: { "x-enroll-token": "test-enroll" }, body: JSON.stringify({ signPub, boxPub, proof: await sign(keys.privateKey, "enroll\n" + boxPub) }) });
   expect(r.status).toBe(200);
   r = await fetch(base + "/v1/admin/enroll", { method: "POST", body: JSON.stringify({ signPub, boxPub, proof: await sign(keys.privateKey, "enroll\n" + boxPub) }) });
   expect(r.status).toBe(409);
@@ -197,6 +210,8 @@ test("bans: reason and list, temporary ban expires, device ban blocks new sign-u
   expect(list.banned[0]).toMatchObject({ username: "erin", reason: "سبام" });
   expect((await (await reg("erin2", tok("f"), undefined, dev)).json()).error).toBe("device_banned");
   expect((await reg("erin3", tok("g"), undefined, "cd".repeat(32))).status).toBe(200);
+  // 2.14: leaving the device header out can't dodge a device ban
+  expect((await (await reg("erin5", tok("z"), undefined, "")).json()).error).toBe("device_required");
   // the handle stays taken while banned
   expect((await reg("erin", tok("h"))).status).toBe(409);
   await adm("POST", "/users/erin/unban");

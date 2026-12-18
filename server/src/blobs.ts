@@ -33,14 +33,19 @@ export class BlobStore {
     return (this.db.query("SELECT COALESCE(SUM(size),0) AS s FROM blobs WHERE owner=?").get(owner) as any).s;
   }
 
-  async put(owner: string, recipients: string[], data: Uint8Array): Promise<string> {
+  /** 2.14: the quota check and the row are one transaction (parallel uploads can't overshoot the quota).
+   *  Returns null when the upload would pass `quota`. The file is written after the row is reserved. */
+  async put(owner: string, recipients: string[], data: Uint8Array, quota = USER_QUOTA): Promise<string | null> {
     const id = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
-    await Bun.write(this.path(id), data);
-    const tx = this.db.transaction(() => {
+    const ok = this.db.transaction(() => {
+      const used = (this.db.query("SELECT COALESCE(SUM(size),0) AS s FROM blobs WHERE owner=?").get(owner) as any).s as number;
+      if (used + data.length > quota) return false;
       this.db.query("INSERT INTO blobs (id, owner, size, created) VALUES (?,?,?,?)").run(id, owner, data.length, Date.now());
       for (const r of recipients) this.db.query("INSERT OR IGNORE INTO blob_access (blob, username) VALUES (?,?)").run(id, r);
-    });
-    tx();
+      return true;
+    }).immediate();
+    if (!ok) return null;
+    try { await Bun.write(this.path(id), data); } catch (e) { this.remove(id); throw e; }
     return id;
   }
 

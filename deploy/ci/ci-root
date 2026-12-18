@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Copyright © 2026 za7ef
+# 2.14: the only thing the "ci" user may run with sudo (see /etc/sudoers.d/projectm-ci).
+# Installed root-owned at /usr/local/sbin/ci-root. Runs only root-owned copies approved by deploy/ci-setup.sh;
+# nothing from the git checkout is executed as root.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+. /etc/projectm/ci.conf            # OWNER, REPO, DOMAIN (root-owned, written by ci-setup.sh)
+LIB=/usr/local/lib/projectm
+APPROVED=/etc/projectm/deploy
+VERB="${1:-}"
+exec 9>/run/projectm-ci.lock
+flock -w 600 9 || { echo "busy"; exit 75; }
+logger -t projectm-ci "run: $VERB"
+
+health() { curl -fsS --max-time 15 "https://$DOMAIN/v1/health"; echo; }
+
+case "$VERB" in
+  deploy)
+    # pull as the normal owner user (the checkout stays owned by them)
+    sudo -u "$OWNER" -H git -C "$REPO" fetch --depth 1 origin main
+    sudo -u "$OWNER" -H git -C "$REPO" reset --hard origin/main
+    echo "commit: $(sudo -u "$OWNER" -H git -C "$REPO" log -1 --format='%h %s')"
+    # compose file, Caddyfile and hostinfo.sh come from the approved root-owned copy;
+    # a changed version in the repo is reported, not used, until the owner approves it
+    for f in Caddyfile hostinfo.sh; do
+      cmp -s "$REPO/deploy/$f" "$APPROVED/$f" || echo "::warning::deploy/$f تغيّر في المستودع ولم يُعتمد بعد (شغّل Harden server للاعتماد)"
+    done
+    sed "s#build: \.\./server#build: $REPO/server#" "$REPO/deploy/docker-compose.yml" | cmp -s - "$APPROVED/docker-compose.yml" ||
+      echo "::warning::deploy/docker-compose.yml تغيّر في المستودع ولم يُعتمد بعد (شغّل Harden server للاعتماد)"
+    DOMAIN="$DOMAIN" docker compose -p deploy -f "$APPROVED/docker-compose.yml" --project-directory "$APPROVED" up -d --build
+    echo "$(date -u +%FT%TZ) $(sudo -u "$OWNER" -H git -C "$REPO" log -1 --format='%h %s' | cut -c1-120)" > /var/lib/projectm-hostinfo/last-deploy
+    sleep 15
+    health
+    ;;
+  harden)
+    # root-owned copy approved by the owner (no ci user setup from here)
+    CI_ROOT=1 bash "$LIB/harden.sh"
+    ;;
+  health)
+    health
+    ;;
+  *)
+    echo "refused"; exit 64 ;;
+esac

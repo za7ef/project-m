@@ -17,7 +17,8 @@ done
 find /home /root /opt /var/log /usr/local/bin -maxdepth 4 -type f -iname '*backup*' ! -path '*/node_modules/*' ! -path '*/project-m/*' 2>/dev/null | head -60 |
 while read -r f; do echo "FILE|$f|$(stat -c %Y "$f")|$(stat -c %s "$f")" >> "$T"; done
 L=$(find /home /root /var/log -maxdepth 4 -type f -iname '*backup*.log' 2>/dev/null | xargs -r ls -t 2>/dev/null | head -1)
-[ -n "$L" ] && tail -n 30 "$L" | tr '|' '/' | sed "s#^#LOG|$L|#" >> "$T"
+# 2.14: the file name is data, not part of a sed script (a name with # or & could inject commands)
+[ -n "$L" ] && tail -n 30 -- "$L" | tr '|' '/' | LOGF="$(printf '%s' "$L" | tr -d '|\n')" awk '{ print "LOG|" ENVIRON["LOGF"] "|" $0 }' >> "$T"
 df -kP / | awk 'NR==2 { gsub("%","",$5); print "DISK|" $5 "|" $4 }' >> "$T"
 chmod 644 "$T"
 mv "$T" "$OUT/hostinfo.txt"

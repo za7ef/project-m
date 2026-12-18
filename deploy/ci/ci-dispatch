@@ -1,0 +1,10 @@
+#!/bin/sh
+# Copyright © 2026 za7ef
+# 2.14: forced command for the restricted "ci" SSH user (GitHub Actions).
+# Installed root-owned at /usr/local/sbin/ci-dispatch. Accepts one fixed word only; no shell, no arguments.
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  deploy|harden|health) exec sudo -n /usr/local/sbin/ci-root "$SSH_ORIGINAL_COMMAND" ;;
+  *) echo "refused: allowed commands are deploy, harden, health" >&2
+     logger -t projectm-ci "refused command from ci: $(printf '%.80s' "${SSH_ORIGINAL_COMMAND:-<none>}")"
+     exit 64 ;;
+esac

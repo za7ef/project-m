@@ -19,7 +19,7 @@ services:
   # 2.9: backup status for the admin app. 2.13: no longer mounts the host's "/"; it only copies the one status
   # file that the host cron job (deploy/harden.sh) writes to /var/lib/projectm-hostinfo
   hostinfo:
-    image: alpine:3.20
+    image: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e   # 2.14: supported release, pinned
     restart: unless-stopped
     network_mode: none
     user: "1000:1000"
@@ -31,7 +31,7 @@ services:
     # 2.12: small local logs only (the server never logs IP addresses; Caddy writes no access log)
     logging: { driver: local, options: { max-size: "1m", max-file: "2" } }
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0   # 2.14: pinned
     restart: unless-stopped
     ports: [ "80:80", "443:443" ]
     # 2.13: Caddyfile (same proxy as before + security headers)

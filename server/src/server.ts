@@ -9,6 +9,8 @@ import { BlobStore, MAX_BLOB, MAX_RECIPIENTS, USER_QUOTA } from "./blobs";
 import { Admin, hostInfo, dirSize, REPORT_KINDS, REPORT_STATUSES, MAX_REPORT_B64, MAX_NOTICE_TEXT, RESTRICTIONS, type Restriction } from "./admin";
 import { statSync, statfsSync } from "node:fs";
 import { checkHandle, setExtraFile } from "./names";
+import { enrollTokenOf, enrollTokenValid } from "./enroll";
+import { secReportAuthorized, readSecReport } from "./secreport";
 import { loadavg, totalmem, freemem } from "node:os";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -57,6 +59,32 @@ const PUBLIC_PAGES: Record<string, string> = { "/privacy": "privacy.html", "/pri
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
+/** 2.14: a JSON body that is a plain object, else null (null, arrays, numbers and broken JSON never reach a handler) */
+/** 2.14: user input as text without calling its toString (objects like {"toString":null} would throw) */
+export const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "");
+export function asObj(v: unknown): Record<string, any> | null {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : null;
+}
+async function readObj(req: Request): Promise<Record<string, any> | null> {
+  try { return asObj(await req.json()); } catch { return null; }
+}
+/** 2.14: per-user token bucket (WebSocket sends); refills `rate` per second up to `burst` */
+export class TokenBucket {
+  private b = new Map<string, { t: number; at: number }>();
+  constructor(public burst: number, public rate: number) {}
+  take(key: string, n = 1): boolean {
+    const now = Date.now();
+    const e = this.b.get(key) ?? { t: this.burst, at: now };
+    e.t = Math.min(this.burst, e.t + ((now - e.at) / 1000) * this.rate); e.at = now;
+    if (this.b.size > 50_000) for (const [k, v] of this.b) if (now - v.at > 60_000) this.b.delete(k);
+    if (e.t < n) { this.b.set(key, e); return false; }
+    e.t -= n; this.b.set(key, e); return true;
+  }
+}
+export const WS_MAX_SOCKETS = 4;                       // per account (one device; extra sockets are stale reconnects)
+export const QUEUE_MAX_BYTES = 200 * 1024 * 1024;      // undelivered ciphertext waiting for one recipient
+export const QUEUE_MAX_MSGS = 20_000;
+export const MAX_PREKEYS_STORED = 1000;
 
 // محدِّد معدل بسيط لكل IP
 export class RateLimiter {
@@ -88,7 +116,7 @@ export class RateLimiter {
 
 type WsData = { username: string; watching?: Set<string>; tokenHash?: string };
 
-export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string; dataDir?: string; trustProxy?: boolean; allowLegacyRegister?: boolean }) {
+export function createServer(opts: { port: number; dbPath: string; hostname?: string; relayPort?: number; relayHost?: string; registerLimit?: number; loginIpLimit?: number; blobDir?: string; dataDir?: string; trustProxy?: boolean; allowLegacyRegister?: boolean; enrollCheck?: (token: string | null) => boolean }) {
   const store = new Store(opts.dbPath);
   // 2.2 profiles: one encrypted blob per user, readable by the owner and accepted contacts only
   // 2.11: sessions ended by a ban, kept only to tell the app "banned" (instead of a plain 401) until the ban ends
@@ -342,22 +370,25 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     if (!adminLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
     const raw = req.method === "GET" || req.method === "DELETE" ? "" : await req.text();
     let b: any = null;
-    if (raw) { try { b = JSON.parse(raw); } catch { return json({ error: "bad_json" }, 400); } }
+    if (raw) { try { b = asObj(JSON.parse(raw)); } catch { b = null; } if (!b) return json({ error: "bad_json" }, 400); }
     const path = url.pathname.slice("/v1/admin".length);
 
-    // first enrollment: trust on first use, proof of possession of the signing key
+    // first enrollment: proof of possession of the signing key, and (2.14) the owner's one-time enroll token
     if (path === "/enroll" && req.method === "POST") {
       if (admin.enrolled()) return json({ error: "already_enrolled" }, 409);
-      if (!Admin.validKeys(b?.signPub, b?.boxPub) || !(await Admin.verify(b.signPub, "enroll\n" + b.boxPub, String(b?.proof ?? ""))))
+      if (!Admin.validKeys(b?.signPub, b?.boxPub) || !(await Admin.verify(b.signPub, "enroll\n" + b.boxPub, str(b?.proof))))
         return json({ error: "bad_keys" }, 400);
+      const et = enrollTokenOf(req, url, b);
+      if (!(opts.enrollCheck ?? enrollTokenValid)(et) || admin.meta("enroll_token_spent")) return json({ error: "enroll_token_required" }, 403);
       admin.setKeys(b.signPub, b.boxPub, "enroll");
+      admin.setMeta("enroll_token_spent", String(Date.now()));
       return json({ ok: true });
     }
     if (!(await admin.check(req, url, raw))) return json({ error: "unauthorized" }, 401);
 
     // 2.9.1 phone transfer, signed by the current (old) phone; staged re-sealed reports move with it
     if (path === "/rekey" && req.method === "POST") {
-      if (!Admin.validKeys(b?.signPub, b?.boxPub) || !(await Admin.verify(b.signPub, "enroll\n" + b.boxPub, String(b?.proof ?? ""))))
+      if (!Admin.validKeys(b?.signPub, b?.boxPub) || !(await Admin.verify(b.signPub, "enroll\n" + b.boxPub, str(b?.proof))))
         return json({ error: "bad_keys" }, 400);
       if (b.signPub === admin.signPubRaw()) return json({ error: "same_key" }, 400);
       return json({ ok: true, ...admin.rekey(b.signPub, b.boxPub) });
@@ -479,12 +510,18 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
     return json({ error: "not_found" }, 404);
   }
 
-  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); blobs.purge(); accounts.purge(); statuses.purge(); admin.purge(); store.compact(); }, 3600_000);
+  const purgeTimer = setInterval(() => { store.purgeOlderThan(MESSAGE_TTL_MS); store.purgeIdleSessions(); blobs.purge(); accounts.purge(); statuses.purge(); admin.purge(); store.compact(); }, 3600_000);
 
   const server = Bun.serve<WsData, {}>({
     port: opts.port,
     hostname: opts.hostname ?? "0.0.0.0",
     maxRequestBodySize: Math.max(MAX_BACKUP_B64, MAX_BLOB) + 64 * 1024,
+    // 2.14: never show Bun's developer error page (source and stack) to clients
+    development: false,
+    error(e) {
+      console.error("http handler error:", e?.name ?? "error");
+      return json({ error: "server_error" }, 500);
+    },
     async fetch(req, srv) {
       const url = new URL(req.url);
       // behind Caddy: client address from X-Forwarded-For
@@ -506,14 +543,18 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         return json({ ok: true, protocol: PROTOCOL_VERSION, backupAgeH });
       }
 
+      if (url.pathname === "/v1/secreport" && req.method === "GET") {
+        // 2.14: owner-only security report; anything without the right token looks like an unknown path
+        if (!secReportAuthorized(req.headers.get("x-report-token"))) return json({ error: "not_found" }, 404);
+        const r = readSecReport(dataDir);
+        if (!r) return json({ error: "no_report" }, 503);
+        return new Response(r.text, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-report-at": new Date(r.at).toISOString(), "x-content-type-options": "nosniff" } });
+      }
+
       if (url.pathname === "/v1/register" && req.method === "POST") {
         if (!registerLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
-        let b: any;
-        try {
-          b = await req.json();
-        } catch {
-          return json({ error: "bad_json" }, 400);
-        }
+        const b: any = await readObj(req);
+        if (!b) return json({ error: "bad_json" }, 400);
         const username = typeof b.username === "string" ? b.username.toLowerCase() : "";
         if (!USERNAME_RE.test(username)) return json({ error: "bad_username" }, 400);
         const nameBad = checkHandle(username);   // 2.11: offensive or reserved handles
@@ -527,7 +568,12 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         // 2.9: a device whose account was banned permanently can't make a new one
         const device = req.headers.get("x-device");
         if (admin.deviceBanned(device)) return json({ error: "device_banned" }, 403);
-        const useInvite = () => { if (mode === "invite") admin.useInvite(b.invite, username); admin.setDevice(username, device); };
+        // 2.14: both apps always send x-device; leaving it out only served to dodge a device ban
+        if ((typeof device !== "string" || !/^[a-f0-9]{64}$/.test(device)) && admin.anyDeviceBanned()) return json({ error: "device_required" }, 403);
+        // 2.14: the invite is claimed atomically before any await, and given back if the sign-up fails
+        const claim = () => mode !== "invite" || admin.claimInvite(b.invite, username);
+        const release = () => { if (mode === "invite") admin.releaseInvite(b.invite, username); };
+        const useInvite = () => { admin.setDevice(username, device); };
         if (b.auth !== undefined) {
           // الإصدار 1.2+: كلمة مرور. 2.3+: اسم دخول خاص (login) منفصل عن المعرّف العام (username)
           if (!validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
@@ -538,10 +584,14 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           if (!LOGIN_RE.test(login)) return json({ error: "bad_login" }, 400);
           if (!accounts.handleAvailable(username)) return json({ error: "username_taken" }, 409);
           if (accounts.loginTaken(login)) return json({ error: "login_taken" }, 409);
-          const h = await hashAuth(b.auth.key);
+          if (!claim()) return json({ error: "bad_invite" }, 403);
+          let h: string;
+          try { h = await hashAuth(b.auth.key); } catch (e) { release(); throw e; }
+          if (!accounts.handleAvailable(username) || accounts.loginTaken(login)) { release(); return json({ error: "username_taken" }, 409); }
           try {
             store.createUser(username, "", b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
           } catch {
+            release();
             return json({ error: "username_taken" }, 409);
           }
           store.setAuth(username, h, b.auth.salt, b.auth.iterations, b.keyBlob);
@@ -554,8 +604,10 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (typeof b.token !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(b.token))
           return json({ error: "bad_token" }, 400);
         if (!accounts.handleAvailable(username) || accounts.loginTaken(username)) return json({ error: "username_taken" }, 409);
+        if (!claim()) return json({ error: "bad_invite" }, 403);
         const th = await sha256Hex(b.token);
-        store.createUser(username, th, b.registrationId, b.identityKey, b.signedPreKey, b.preKeys);
+        try { store.createUser(username, th, b.registrationId, b.identityKey, b.signedPreKey, b.preKeys); }
+        catch { release(); return json({ error: "username_taken" }, 409); }
         accounts.setIdentity(username, username);
         useInvite();
         store.addSession(th, username);
@@ -574,7 +626,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       const pm = /^\/v1\/login\/params\/([A-Za-z0-9_.]{1,32})$/.exec(url.pathname);
       if (pm && req.method === "GET") return loginParams(pm[1]);
       if (url.pathname === "/v1/login/params" && req.method === "POST") {
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         return loginParams(typeof b?.login === "string" ? b.login.slice(0, 32) : "");
       }
 
@@ -588,7 +640,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       }
 
       if (url.pathname === "/v1/login" && req.method === "POST") {
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         // "login" (2.3); older clients send "username", which equals the login name of migrated accounts
         const login = (typeof b?.login === "string" ? b.login : typeof b?.username === "string" ? b.username : "").toLowerCase();
         if (!LOGIN_RE.test(login) || !isB64(b?.authKey, 64)) return json({ error: "bad_credentials" }, 401);
@@ -648,7 +700,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       }
 
       if (url.pathname === "/v1/account/password" && req.method === "PUT") {
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         if (!b || !validAuth(b.auth) || !isB64(b.keyBlob, 8192)) return json({ error: "bad_auth" }, 400);
         if (b.pwPolicy !== 2) return json({ error: "weak_password" }, 400);   // 2.11, see register
         const a = store.authOf(me);
@@ -674,7 +726,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
 
       if (url.pathname === "/v1/account/handle" && req.method === "PUT") {
         // change the public @handle; relations follow because the rename covers every table in one transaction
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         const handle = typeof b?.handle === "string" ? b.handle.toLowerCase() : "";
         if (!USERNAME_RE.test(handle)) return json({ error: "bad_username" }, 400);
         if (handle !== me) { const nb = checkHandle(handle); if (nb) return json({ error: nb }, 400); }
@@ -708,7 +760,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           return bk ? json({ blob: bk.blob, updatedAt: bk.updated_at }) : json({ error: "not_found" }, 404);
         }
         if (req.method === "PUT") {
-          const b: any = await req.json().catch(() => null);
+          const b: any = await readObj(req);
           if (!isB64(b?.blob, MAX_BACKUP_B64)) return json({ error: "too_large_or_bad" }, 413);
           store.putBackup(me, b.blob);
           return json({ ok: true });
@@ -720,13 +772,13 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       }
 
       if (url.pathname === "/v1/keys" && req.method === "PUT") {
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         if (!b) return json({ error: "bad_json" }, 400);
         if (b.preKeys !== undefined) {
           if (!validPreKeys(b.preKeys)) return json({ error: "bad_keys" }, 400);
           // replace: بعد تسجيل الدخول على جهاز جديد تُستبدل المفاتيح المسبقة القديمة
           if (b.replace === true) store.replacePreKeys(me, b.preKeys);
-          else store.addPreKeys(me, b.preKeys);
+          else store.addPreKeys(me, b.preKeys, MAX_PREKEYS_STORED);   // 2.14: capped
         }
         if (b.signedPreKey !== undefined) {
           if (!validSpk(b.signedPreKey)) return json({ error: "bad_keys" }, 400);
@@ -751,7 +803,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
 
       const cm = /^\/v1\/contacts\/(request|accept|reject|cancel|remove|block|unblock)$/.exec(url.pathname);
       if (cm && req.method === "POST") {
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         const peer = typeof b?.username === "string" ? b.username.toLowerCase() : "";
         if (!USERNAME_RE.test(peer)) return json({ error: "bad_username" }, 400);
         if (peer === me) return json({ error: "self" }, 400);
@@ -814,7 +866,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       if (url.pathname === "/v1/call/ticket" && req.method === "POST") {
         { const x = restrictedTo("calls"); if (x) return x; }
         // ticket for the UDP media relay; contacts only
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         const peer = typeof b?.peer === "string" ? b.peer.toLowerCase() : "";
         const callIdHex = typeof b?.callId === "string" ? b.callId : "";
         const inv = callInvites.get(callIdHex);
@@ -843,7 +895,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       // 1.9.23: add a person to a call you are in (a contact of yours); returns the side they will use
       if (url.pathname === "/v1/call/add" && req.method === "POST") {
         { const x = restrictedTo("calls"); if (x) return x; }
-        const b: any = await req.json().catch(() => null);
+        const b: any = await readObj(req);
         const peer = typeof b?.peer === "string" ? b.peer.toLowerCase() : "";
         const callIdHex = typeof b?.callId === "string" ? b.callId : "";
         const inv = callInvites.get(callIdHex);
@@ -866,7 +918,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (!groups.member(gid, me)) return json({ error: "not_found" }, 404);
         if (req.method === "GET" && !vm[2]) return json({ ...(await voiceState(gid)), off: groups.voiceOff(gid) });
         if (req.method !== "POST" || !vm[2]) return json({ error: "not_found" }, 404);
-        const b: any = await req.json().catch(() => ({}));
+        const b: any = ((await readObj(req)) ?? {});
         if (vm[2] === "join") {
           { const x = restrictedTo("calls"); if (x) return x; }
           if (groups.voiceOff(gid)) return json({ error: "voice_off" }, 403);
@@ -1010,8 +1062,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       }) });
       if (url.pathname === "/v1/groups" && req.method === "POST") {
         { const x = restrictedTo("create_groups"); if (x) return x; }
-        const b: any = await req.json().catch(() => null);
-        const ms = Array.isArray(b?.members) ? [...new Set(b.members.map((x: unknown) => String(x).toLowerCase()))] as string[] : null;
+        const b: any = await readObj(req);
+        const ms = Array.isArray(b?.members) ? [...new Set(b.members.map((x: unknown) => str(x).toLowerCase()))] as string[] : null;
         if (!ms || ms.length + 1 > MAX_MEMBERS) return json({ error: "too_many_members" }, 400);
         if (!ms.every((u) => USERNAME_RE.test(u) && u !== me && store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
         const gid = groups.create(me, ms);
@@ -1023,7 +1075,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         const gid = gm[1];
         const self = groups.member(gid, me);
         if (!self) return json({ error: "not_found" }, 404);
-        const b: any = req.method === "GET" ? null : await req.json().catch(() => null);
+        const b: any = req.method === "GET" ? null : await readObj(req);
         switch (gm[2] ?? "") {
           case "":
             if (req.method === "GET") return json({ gid, adminsOnly: groups.adminsOnly(gid), voiceOff: groups.voiceOff(gid), stateUpdated: groups.state(gid)?.state_updated ?? 0, members: groups.members(gid) });
@@ -1044,7 +1096,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           case "members":
             if (req.method === "POST") {
               if (!self.admin) return json({ error: "not_admin" }, 403);
-              const add = Array.isArray(b?.add) ? [...new Set(b.add.map((x: unknown) => String(x).toLowerCase()))] as string[] : [];
+              const add = Array.isArray(b?.add) ? [...new Set(b.add.map((x: unknown) => str(x).toLowerCase()))] as string[] : [];
               if (add.length === 0) return json({ error: "bad_request" }, 400);
               if (!add.every((u) => USERNAME_RE.test(u) && store.areContacts(me, u))) return json({ error: "not_contact" }, 403);
               const fresh = add.filter((u) => !groups.member(gid, u));
@@ -1057,7 +1109,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           case "remove":
             if (req.method === "POST") {
               if (!self.admin) return json({ error: "not_admin" }, 403);
-              const u = String(b?.username ?? "").toLowerCase();
+              const u = str(b?.username).toLowerCase();
               if (!groups.member(gid, u) || u === me) return json({ error: "bad_request" }, 400);
               groups.remove(gid, u);
               pushGroup(gid, { event: "removed", by: me, users: [u] }, [u]);
@@ -1075,7 +1127,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           case "admin":
             if (req.method === "POST") {
               if (!self.admin) return json({ error: "not_admin" }, 403);
-              const u = String(b?.username ?? "").toLowerCase();
+              const u = str(b?.username).toLowerCase();
               if (!groups.member(gid, u) || typeof b?.admin !== "boolean") return json({ error: "bad_request" }, 400);
               groups.setAdmin(gid, u, b.admin);
               if (!b.admin && !groups.members(gid).some((m) => m.admin)) groups.setAdmin(gid, u, true);   // never zero admins
@@ -1121,7 +1173,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (data.length === 0) return json({ error: "empty" }, 400);
         if (data.length > MAX_BLOB) return json({ error: "too_large" }, 413);
         if (blobs.usedBy(me) + data.length > USER_QUOTA) return json({ error: "quota" }, 507);
-        return json({ id: await blobs.put(me, to, data), size: data.length, maxAgeDays: 30 });
+        const bid = await blobs.put(me, to, data, USER_QUOTA);   // 2.14: re-checked atomically
+        if (!bid) return json({ error: "quota" }, 507);
+        return json({ id: bid, size: data.length, maxAgeDays: 30 });
       }
       const blm = /^\/v1\/blobs\/([0-9a-f]{32})(\/done)?$/.exec(url.pathname);
       if (blm && !blm[2] && req.method === "DELETE") {
@@ -1149,8 +1203,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       if (url.pathname === "/v1/reports" && req.method === "POST") {
         if (!admin.enrolled()) return json({ error: "reports_unavailable" }, 503);
         if (!reportLimiter.allow(me)) return json({ error: "rate_limited" }, 429);
-        const b: any = await req.json().catch(() => null);
-        const kind = String(b?.kind ?? "");
+        const b: any = await readObj(req);
+        const kind = str(b?.kind);
         if (!(REPORT_KINDS as readonly string[]).includes(kind) || !isB64(b?.sealed, MAX_REPORT_B64)) return json({ error: "bad_report" }, 400);
         let target: string | null = null;
         if (kind === "user") {
@@ -1177,20 +1231,53 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
         if (!sockets.has(u)) sockets.set(u, new Set());
         const wasOffline = sockets.get(u)!.size === 0;
         sockets.get(u)!.add(ws);
+        // 2.14: at most WS_MAX_SOCKETS per account; the oldest (stale) ones are closed and the app simply reconnects
+        while (sockets.get(u)!.size > WS_MAX_SOCKETS) {
+          const old = sockets.get(u)!.values().next().value!;
+          sockets.get(u)!.delete(old);
+          try { old.close(1013, "too_many_sockets"); } catch {}
+        }
         if (wasOffline) pushPresence(u);
         const pending = store.pendingFor(u);
         ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL_VERSION, pending: pending.length }));
         for (const m of pending) ws.send(JSON.stringify({ t: "msg", ...m }));
       },
       message(ws, raw) {
+        // 2.14: one bad frame must never take the whole server down
+        try { wsMessage(ws, raw); } catch (e) {
+          console.error("ws handler error:", (e as Error)?.name ?? "error");
+          try { ws.send(JSON.stringify({ t: "error", error: "server_error" })); } catch {}
+        }
+      },
+      close(ws) {
+        const u = ws.data.username;
+        sockets.get(u)?.delete(ws);
+        unwatchAll(ws);
+        if ((sockets.get(u)?.size ?? 0) === 0) { store.setLastSeen(u, Date.now()); pushPresence(u); }
+      },
+    },
+  });
+
+  // 2.14 limits per account: stored messages, live signals (typing, calls), everything else
+  const wsStored = new TokenBucket(300, 20);   // room for an outbox flush after a reconnect
+  const wsSignal = new TokenBucket(400, 60);
+  const wsOther = new TokenBucket(600, 100);
+  const queueFull = (s: { n: number; bytes: number } | undefined, add: number) => !!s && (s.n + 1 > QUEUE_MAX_MSGS || s.bytes + add > QUEUE_MAX_BYTES);
+  function wsMessage(ws: import("bun").ServerWebSocket<WsData>, raw: string | Buffer) {
         const me = ws.data.username;
         let m: any;
         try {
-          m = JSON.parse(String(raw));
+          m = asObj(JSON.parse(String(raw)));
         } catch {
-          return ws.send(JSON.stringify({ t: "error", error: "bad_json" }));
+          m = null;
         }
+        if (!m) return ws.send(JSON.stringify({ t: "error", error: "bad_json" }));
         if (admin.stateOf(me)) { ws.close(4003, "suspended"); return; }
+        const kindOf = m.t === "send" || m.t === "gsend" ? wsStored : m.t === "relay" || m.t === "grelay" ? wsSignal : wsOther;
+        if (!kindOf.take(me)) {
+          if (m.ref !== undefined) ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "rate_limited" }));
+          return;
+        }
         switch (m.t) {
           case "ping":
             return ws.send(JSON.stringify({ t: "pong" }));
@@ -1205,6 +1292,8 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "restricted", action: "dm_strangers" }));
             if (!(m.type === 2 || m.type === 3) || !isB64(m.body, MAX_BODY_B64))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "bad_message" }));
+            if (queueFull(store.queueStats([to]).get(to), m.body.length))
+              return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "recipient_full" }));
             const id = crypto.randomUUID();
             const ts = Date.now();
             store.queueMessage(id, to, me, m.type, m.body, ts);
@@ -1220,7 +1309,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "admins_only" }));
             if (!isB64(m.body, MAX_BODY_B64)) return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "bad_message" }));
             const ts = Date.now();
-            const rows = groups.members(gid).filter((x) => x.username !== me).map((x) => ({ id: crypto.randomUUID(), recipient: x.username }));
+            const others = groups.members(gid).filter((x) => x.username !== me).map((x) => x.username);
+            const qs = store.queueStats(others);   // 2.14: members whose queue is full miss this copy
+            const rows = others.filter((u) => !queueFull(qs.get(u), m.body.length)).map((u) => ({ id: crypto.randomUUID(), recipient: u }));
             store.queueMany(rows, me, 4, m.body, ts);
             const ids = rows.map((r) => r.id);
             for (const r of rows) pushTo(r.recipient, { t: "msg", id: r.id, sender: me, type: 4, body: m.body, ts });
@@ -1237,7 +1328,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             const gid = typeof m.gid === "string" ? m.gid : "";
             if (!GID_RE.test(gid) || !groups.member(gid, me) || !isB64(m.body, 8 * 1024)) return;
             for (const mem of groups.members(gid)) if (mem.username !== me)
-              pushTo(mem.username, { t: "relay", sender: me, gid, kind: String(m.kind ?? "").slice(0, 32), body: m.body });
+              pushTo(mem.username, { t: "relay", sender: me, gid, kind: str(m.kind).slice(0, 32), body: m.body });
             return;
           }
           case "ack": {
@@ -1251,9 +1342,9 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
             if (!USERNAME_RE.test(to) || !isB64(m.body, 64 * 1024)) return;
             if (!store.areContacts(me, to))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "not_contact" }));
-            if (String(m.kind ?? "").startsWith("call") && admin.restricted(me, "calls"))
+            if (str(m.kind).startsWith("call") && admin.restricted(me, "calls"))
               return ws.send(JSON.stringify({ t: "error", ref: m.ref, error: "restricted", action: "calls" }));
-            const ok = pushTo(to, { t: "relay", sender: me, kind: String(m.kind ?? "").slice(0, 32), body: m.body });
+            const ok = pushTo(to, { t: "relay", sender: me, kind: str(m.kind).slice(0, 32), body: m.body });
             return ws.send(JSON.stringify({ t: "relayed", ref: m.ref, online: ok }));
           }
           case "presence": {
@@ -1281,15 +1372,7 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
           default:
             return ws.send(JSON.stringify({ t: "error", error: "unknown_type" }));
         }
-      },
-      close(ws) {
-        const u = ws.data.username;
-        sockets.get(u)?.delete(ws);
-        unwatchAll(ws);
-        if ((sockets.get(u)?.size ?? 0) === 0) { store.setLastSeen(u, Date.now()); pushPresence(u); }
-      },
-    },
-  });
+  }
 
   const relay = startRelay({ port: relayPort, secret: relaySecret, hostname: opts.hostname });
 

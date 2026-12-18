@@ -1,6 +1,7 @@
 // طبقة التخزين: SQLite عبر bun:sqlite.
 // الخادم لا يخزّن أي نص مقروء للرسائل؛ يخزّن فقط مفاتيح عامة ورسائل مشفّرة بانتظار التسليم.
 import { Database } from "bun:sqlite";
+export const SESSION_IDLE_MS = 90 * 24 * 3600 * 1000;   // 2.14: sign out a device unused for 90 days
 
 export type PreKey = { id: number; pub: string };
 export type SignedPreKey = { id: number; pub: string; sig: string };
@@ -88,6 +89,12 @@ export class Store {
     const cols = (this.db.query("PRAGMA table_info(users)").all() as { name: string }[]).map((c) => c.name);
     for (const [c, t] of [["auth_hash", "TEXT"], ["kdf_salt", "TEXT"], ["kdf_iter", "INTEGER"], ["key_blob", "TEXT"], ["last_seen", "INTEGER"], ["presence_hidden", "INTEGER"]])
       if (!cols.includes(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`);
+    // 2.14: sliding session expiry. Existing sessions start their clock now, so nobody is signed out by the update.
+    const scols = (this.db.query("PRAGMA table_info(sessions)").all() as { name: string }[]).map((c) => c.name);
+    if (!scols.includes("last_used")) {
+      this.db.exec("ALTER TABLE sessions ADD COLUMN last_used INTEGER");
+      this.db.query("UPDATE sessions SET last_used = ? WHERE last_used IS NULL").run(Date.now());
+    }
     // جلسات الإصدار 1.0/1.1 (رمز واحد لكل حساب) تُنقل إلى جدول الجلسات
     // once only
     if (!this.db.query("SELECT 1 FROM meta WHERE k = 'legacy_sessions_moved'").get()) {
@@ -136,7 +143,7 @@ export class Store {
   }
 
   addSession(tokenHash: string, username: string) {
-    this.db.query("INSERT INTO sessions (token_hash, username, created_at) VALUES (?, ?, ?)").run(tokenHash, username, Date.now());
+    this.db.query("INSERT INTO sessions (token_hash, username, created_at, last_used) VALUES (?, ?, ?, ?)").run(tokenHash, username, Date.now(), Date.now());
   }
 
   deleteSession(tokenHash: string) {
@@ -197,8 +204,16 @@ export class Store {
     for (const p of preKeys) q.run(username, p.id, p.pub);
   }
 
-  addPreKeys(username: string, preKeys: PreKey[]) {
-    this.db.transaction(() => this.insertPreKeys(username, preKeys))();
+  addPreKeys(username: string, preKeys: PreKey[], max = Infinity) {
+    this.db.transaction(() => { this.insertPreKeys(username, preKeys); this.capPreKeys(username, max); })();
+  }
+
+  /** 2.14: keep at most `max` one-time prekeys per account. The highest ids beyond the cap are dropped: they are
+   *  simply never handed out, which X3DH treats like any used prekey. */
+  private capPreKeys(username: string, max: number) {
+    if (!Number.isFinite(max)) return;
+    this.db.query(`DELETE FROM prekeys WHERE username = ? AND id IN
+      (SELECT id FROM prekeys WHERE username = ? ORDER BY id LIMIT -1 OFFSET ?)`).run(username, username, max);
   }
 
   preKeyCount(username: string): number {
@@ -212,11 +227,20 @@ export class Store {
       .run(spk.id, spk.pub, spk.sig, username);
   }
 
-  userByTokenHash(tokenHash: string): string | null {
-    const r = this.db.query("SELECT username FROM sessions WHERE token_hash = ?").get(tokenHash) as
-      | { username: string }
+  /** 2.14: a session unused for SESSION_IDLE_MS ends (sliding: every use renews it, written at most hourly) */
+  userByTokenHash(tokenHash: string, now = Date.now()): string | null {
+    const r = this.db.query("SELECT username, created_at, last_used FROM sessions WHERE token_hash = ?").get(tokenHash) as
+      | { username: string; created_at: number; last_used: number | null }
       | null;
-    return r ? r.username : null;
+    if (!r) return null;
+    const last = r.last_used ?? now;
+    if (now - last > SESSION_IDLE_MS) { this.deleteSession(tokenHash); return null; }
+    if (r.last_used === null || now - last > 3600_000) this.db.query("UPDATE sessions SET last_used = ? WHERE token_hash = ?").run(now, tokenHash);
+    return r.username;
+  }
+
+  purgeIdleSessions(now = Date.now()) {
+    this.db.query("DELETE FROM sessions WHERE last_used IS NOT NULL AND last_used < ?").run(now - SESSION_IDLE_MS);
   }
 
   // يرجع حزمة المفاتيح ويستهلك مفتاحاً مسبقاً واحداً (استخدام لمرة واحدة حسب X3DH).
@@ -257,6 +281,14 @@ export class Store {
     return this.db
       .query("SELECT id, sender, type, body, ts FROM messages WHERE recipient = ? ORDER BY ts LIMIT ?")
       .all(recipient, limit) as { id: string; sender: string; type: number; body: string; ts: number }[];
+  }
+
+  /** 2.14: undelivered messages and ciphertext bytes waiting per recipient (queue caps) */
+  queueStats(recipients: string[]): Map<string, { n: number; bytes: number }> {
+    const out = new Map<string, { n: number; bytes: number }>();
+    const q = this.db.query("SELECT COUNT(*) AS n, COALESCE(SUM(length(body)),0) AS bytes FROM messages WHERE recipient = ?");
+    for (const r of recipients) out.set(r, q.get(r) as { n: number; bytes: number });
+    return out;
   }
 
   pendingCount(recipient: string): number {
