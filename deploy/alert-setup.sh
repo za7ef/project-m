@@ -7,7 +7,8 @@ umask 077
 DIR="$(cd "$(dirname "$0")" && pwd)"
 read -r TOPIC || true
 [[ "$TOPIC" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "NTFY_TOPIC غير صالح"; exit 1; }
-sshd -T 2>/dev/null | grep -qi '^usepam yes' || { echo "UsePAM ليس yes: التنبيه لن يعمل"; exit 1; }
+SSHT=$(sshd -T 2>/dev/null || true)
+case "$SSHT" in *"usepam yes"*) ;; *) echo "UsePAM ليس yes: التنبيه لن يعمل"; exit 1 ;; esac
 install -d -o root -g root -m 755 /etc/projectm
 printf 'NTFY_TOPIC=%s\n' "$TOPIC" > /etc/projectm/alert.conf; chmod 600 /etc/projectm/alert.conf
 install -o root -g root -m 755 "$DIR/login-alert.sh" /usr/local/sbin/projectm-alert

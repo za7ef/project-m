@@ -39,8 +39,13 @@ else
   [ -f /root/99-projectm.conf.bak ] && mv /root/99-projectm.conf.bak "$D/99-projectm.conf"
   exit 1
 fi
-sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|usepam) '
-sshd -T | grep -qi '^passwordauthentication no' || { echo "PasswordAuthentication is still on"; exit 1; }
+# 2.17: read sshd -T once (grep -q in a pipe under pipefail gave a false failure in 2.16)
+SSHT=$(sshd -T)
+printf '%s\n' "$SSHT" | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|usepam) ' || true
+case "$(printf '%s\n' "$SSHT" | grep -i '^passwordauthentication ' | head -1)" in
+  "passwordauthentication no") ;;
+  *) echo "PasswordAuthentication is still on"; exit 1 ;;
+esac
 
 # --- host-side backup snapshot ---
 install -m 755 "$DIR/hostinfo-host.sh" /usr/local/sbin/projectm-hostinfo
