@@ -65,6 +65,18 @@ export const str = (v: unknown): string => (typeof v === "string" ? v : typeof v
 export function asObj(v: unknown): Record<string, any> | null {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : null;
 }
+/** 2.16: largest request body allowed per route (bytes), checked from Content-Length before the body is read.
+ *  Caddy enforces the same limits for chunked bodies (deploy/Caddyfile). */
+export function bodyCap(method: string, path: string): number {
+  const K = 64 * 1024;
+  if (method === "GET" || method === "HEAD" || method === "DELETE" || method === "OPTIONS") return K;
+  if (path === "/v1/blobs") return MAX_BLOB + K;
+  if (path === "/v1/statuses") return MAX_STATUS + K;
+  if (path === "/v1/backup") return MAX_BACKUP_B64 + K;
+  if (path === "/v1/profile" || path.startsWith("/v1/groups/") || path === "/v1/reports") return 2_200_000 + K;
+  if (path.startsWith("/v1/admin/")) return 2 * MAX_REPORT_B64 + K;
+  return 1024 * 1024;
+}
 async function readObj(req: Request): Promise<Record<string, any> | null> {
   try { return asObj(await req.json()); } catch { return null; }
 }
@@ -528,6 +540,10 @@ export function createServer(opts: { port: number; dbPath: string; hostname?: st
       const fwd = opts.trustProxy ? (req.headers.get("x-forwarded-for") ?? "").split(",").map((x) => x.trim()).filter(Boolean).pop() : undefined;
       const ip = fwd ?? srv.requestIP(req)?.address ?? "?";
       if (!apiLimiter.allow(ip)) return json({ error: "rate_limited" }, 429);
+      { // 2.16: refuse oversized bodies before reading them (no auth needed to send a body)
+        const cl = req.headers.get("content-length");
+        if (cl !== null && (!/^[0-9]{1,12}$/.test(cl) || Number(cl) > bodyCap(req.method, url.pathname))) return json({ error: "too_large" }, 413);
+      }
 
       // public store pages (AppGallery needs a reachable privacy policy URL)
       if (req.method === "GET" && PUBLIC_PAGES[url.pathname]) {

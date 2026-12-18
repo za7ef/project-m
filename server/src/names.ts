@@ -68,10 +68,24 @@ export function checkHandle(handle: string): null | "name_reserved" | "name_not_
   const plain = h.replace(/[^a-z]/g, "");
   const toks = tokensOf(h);
   const plainToks = toks.map((t) => t.replace(/[^a-z]/g, "")).filter(Boolean);
-  for (const r of [...RESERVED, ...extra.reserved]) {
-    if (plain === r || plainToks.includes(r) || plain.startsWith(r)) return "name_reserved";
+  // 2.16: also compare with digits kept (za7ef) and with leet normalized (adm1n, supp0rt, 0fficial);
+  // reserved words are normalized the same way, so "za7ef" and "zaef"/"zatef" forms all match
+  const alnum = h.replace(/[^a-z0-9]/g, "");
+  const leetOf = (x: string) => map(x.toLowerCase(), LEET).replace(/[^a-z]/g, "");   // no collapse: "stafford" stays fine
+  const leet = leetOf(h);
+  const alnumToks = toks.map((t) => t.replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  const leetToks = toks.map(leetOf).filter(Boolean);
+  const forms = [[plain, plainToks], [alnum, alnumToks], [leet, leetToks]] as const;
+  for (const r0 of [...RESERVED, ...extra.reserved]) {
+    for (const r of new Set([r0, r0.replace(/[^a-z0-9]/g, ""), leetOf(r0)])) {
+      if (!r) continue;
+      for (const [whole, tk] of forms) if (whole === r || tk.includes(r) || whole.startsWith(r)) return "name_reserved";
+    }
   }
-  for (const r of RESERVED_EXACT) if (plain === r) return "name_reserved";
+  for (const r0 of RESERVED_EXACT) {
+    const rn = leetOf(r0);
+    if (plain === r0 || alnum === r0 || leet === rn) return "name_reserved";
+  }
   const en = enNorm(h), az = azNorm(h);
   const enToks = new Set<string>([en, collapse(plain), ...toks.map(enNorm), ...plainToks.map(collapse)]);
   const azToks = new Set<string>([az, ...toks.map(azNorm), ...toks.map((t) => azNorm(t.replace(/\d+$/, "")))]);

@@ -19,5 +19,27 @@
 		X-Frame-Options "DENY"
 	}
 
+	# 2.16: body size caps (also for chunked bodies), the same limits as bodyCap() in server.ts
+	@b_blobs path /v1/blobs
+	request_body @b_blobs {
+		max_size 101MB
+	}
+	@b_status path /v1/statuses
+	request_body @b_status {
+		max_size 17MB
+	}
+	@b_backup path /v1/backup
+	request_body @b_backup {
+		max_size 13MB
+	}
+	@b_mid path /v1/profile /v1/groups/* /v1/reports /v1/admin/*
+	request_body @b_mid {
+		max_size 5MB
+	}
+	@b_other not path /v1/blobs /v1/statuses /v1/backup /v1/profile /v1/groups/* /v1/reports /v1/admin/*
+	request_body @b_other {
+		max_size 1MB
+	}
+
 	reverse_proxy api:8080
 }

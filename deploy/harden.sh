@@ -26,6 +26,22 @@ systemctl restart fail2ban
 sleep 2
 fail2ban-client status sshd || true
 
+# --- 2.16: sshd drop-in must be read first (sshd keeps the first value it sees, e.g. cloud-init's 50-*.conf) ---
+D=/etc/ssh/sshd_config.d
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' > "$D/00-projectm.conf.new"
+chmod 644 "$D/00-projectm.conf.new"
+mv "$D/00-projectm.conf.new" "$D/00-projectm.conf"
+[ -f "$D/99-projectm.conf" ] && mv "$D/99-projectm.conf" /root/99-projectm.conf.bak
+if sshd -t; then
+  systemctl try-reload-or-restart ssh
+else
+  echo "sshd -t failed: rolling back"; rm -f "$D/00-projectm.conf"
+  [ -f /root/99-projectm.conf.bak ] && mv /root/99-projectm.conf.bak "$D/99-projectm.conf"
+  exit 1
+fi
+sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|usepam) '
+sshd -T | grep -qi '^passwordauthentication no' || { echo "PasswordAuthentication is still on"; exit 1; }
+
 # --- host-side backup snapshot ---
 install -m 755 "$DIR/hostinfo-host.sh" /usr/local/sbin/projectm-hostinfo
 echo '*/10 * * * * root /usr/local/sbin/projectm-hostinfo >/dev/null 2>&1' > /etc/cron.d/projectm-hostinfo

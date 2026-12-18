@@ -22,8 +22,8 @@ APT::Periodic::Unattended-Upgrade "1";' | sudo tee /etc/apt/apt.conf.d/20auto-up
 sudo systemctl enable --now unattended-upgrades
 
 # إيقاف الدخول بكلمة المرور
-echo -e "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no" | sudo tee /etc/ssh/sshd_config.d/99-projectm.conf >/dev/null
-sudo systemctl reload ssh
+echo -e "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no" | sudo tee /etc/ssh/sshd_config.d/00-projectm.conf >/dev/null   # 2.16: 00- so it wins (sshd keeps the first value)
+sudo sshd -t && sudo systemctl reload ssh
 
 # الخادم
 sudo systemctl enable --now docker
