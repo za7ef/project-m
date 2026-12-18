@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -194,8 +195,8 @@ fun PhotoStack(core: Core, peer: String, items: List<ChatMessage>, modifier: Mod
             Box(Modifier.fillMaxSize().background(Color.Black)
                 .graphicsLayer { translationY = pull.value }
                 .pointerInput(Unit) {
-                    androidx.compose.foundation.gestures.detectVerticalDragGestures(
-                        onDragEnd = { if (pull.value > 120f * density) gallery = null else scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.8f)) } },
+                    detectVerticalDragGestures(
+                        onDragEnd = { if (pull.value > 120f * density) { gallery = null } else { scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.8f)) } } },
                         onDragCancel = { scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.8f)) } },
                     ) { _, dy -> scope.launch { pull.snapTo(maxOf(0f, pull.value + dy)) } }
                 }) {

@@ -1920,6 +1920,20 @@ struct PhotoStackRow: View {
 
     /// position in the deck: 0 = top, n-1 = very back
     func slot(_ i: Int) -> Int { (i - top + n) % n }
+    /// 2.12: one card's place in the deck (kept out of the view builder so the type checker stays fast)
+    func deckPose(_ i: Int, dir: CGFloat) -> (x: CGFloat, y: CGFloat, angle: Double, scale: CGFloat, z: Double) {
+        let s: Int = slot(i)
+        var extra: CGFloat = 0
+        if i == top { extra += drag }
+        if let f = fly, f.index == i { extra += f.x }
+        let d: CGFloat = CGFloat(min(s, 3))
+        let sign: Double = s % 2 == 0 ? -1 : 1
+        let base: Double = s == 0 ? 0 : Double(d) * 4 * sign
+        let angle: Double = base + Double(extra / 14)
+        let x: CGFloat = d * 6 * dir + extra
+        let y: CGFloat = -4 * d - abs(extra) * 0.06
+        return (x, y, angle, 1 - d * 0.035, Double(n - s))
+    }
     /// the cards drawn: top 4 plus whichever card is flying
     var deckIndices: [Int] { (0..<n).filter { slot($0) < 4 || $0 == fly?.index } }
 
@@ -1995,14 +2009,12 @@ struct PhotoStackRow: View {
             // with the deck's tilt, while the remaining cards step forward. Swiping the other way reverses it.
             ZStack {
                 ForEach(deckIndices, id: \.self) { i in
-                    let s = slot(i)
-                    let extra = (i == top ? drag : 0) + (fly?.index == i ? fly!.x : 0)
-                    let d = CGFloat(min(s, 3))
+                    let p = deckPose(i, dir: dir)
                     card(items[i], w: 200, h: 250)
-                        .scaleEffect(1 - d * 0.035)
-                        .rotationEffect(.degrees(Double(d) * 4 * (s % 2 == 0 ? -1 : 1) * (s == 0 ? 0 : 1) + Double(extra / 14)))
-                        .offset(x: d * 6 * dir + extra, y: d * -4 - abs(extra) * 0.06)
-                        .zIndex(Double(n - s))
+                        .scaleEffect(p.scale)
+                        .rotationEffect(.degrees(p.angle))
+                        .offset(x: p.x, y: p.y)
+                        .zIndex(p.z)
                 }
             }
             .frame(width: 240, height: 280)

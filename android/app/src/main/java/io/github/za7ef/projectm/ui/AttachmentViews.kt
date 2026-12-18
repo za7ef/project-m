@@ -360,6 +360,7 @@ fun MediaViewer(file: File, video: Boolean, mime: String, allowExport: Boolean =
 
 /** 1.11: the viewer's content without its own window, so the album gallery shows it directly on each page (one layer, like iOS).
  *  paged = inside a pager: one-finger drags at normal zoom belong to the pages / swipe-down. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MediaPage(file: File, video: Boolean, mime: String, allowExport: Boolean = true, paged: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
