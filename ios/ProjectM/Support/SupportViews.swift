@@ -152,7 +152,7 @@ struct ReportPreviewView: View {
         .navigationTitle("مراجعة البلاغ")
         .alert("وصل البلاغ", isPresented: $sent) {
             Button("حسنًا") { dismiss() }
-        } message: { Text("يصلك رد المطوّر في «رسائل Project M» داخل الإعدادات.") }
+        } message: { Text("يصلك رد المطوّر في «رسائل Wasm Chat» داخل الإعدادات.") }
     }
 }
 
@@ -182,7 +182,7 @@ struct OfficialNoticesView: View {
             LazyVStack(spacing: 10) {
                 if items.isEmpty {
                     ContentUnavailableView("لا رسائل بعد", systemImage: "checkmark.seal",
-                                           description: Text("هنا تصلك إعلانات Project M الرسمية، وردود المطوّر على بلاغاتك."))
+                                           description: Text("هنا تصلك إعلانات Wasm Chat الرسمية، وردود المطوّر على بلاغاتك."))
                 }
                 ForEach(items) { it in
                     switch it {
@@ -195,12 +195,12 @@ struct OfficialNoticesView: View {
                         bubble(n.text, date: n.date, title: n.kind == "reply" ? String(localized: "رد على بلاغك") : String(localized: "إعلان"), mine: false,
                                quote: n.kind == "reply" ? quote(n.reportId) : nil)
                     case .report(let r):
-                        bubble(r.text, date: r.date, title: r.kind == "user" ? String(localized: "بلاغ عن @\(String(describing: r.target ?? ""))") : String(localized: "بلاغ مشكلة"), mine: true, status: r.status)
+                        bubble(r.text, date: r.date, title: r.kind == "user" ? String(localized: "بلاغ عن @\(r.target.orEmpty)") : String(localized: "بلاغ مشكلة"), mine: true, status: r.status)
                     }
                 }
             }.padding()
         }
-        .navigationTitle("رسائل Project M")
+        .navigationTitle("رسائل Wasm Chat")
         .onAppear { model.markNoticesSeen() }
         .onChange(of: model.notices.count) { model.markNoticesSeen() }
         .task { await model.fetchNotices(); await model.fetchReportStatuses() }
@@ -210,7 +210,7 @@ struct OfficialNoticesView: View {
     /// 2.9.2: which report a reply answers (its title and first line).
     func quote(_ reportId: String?) -> (String, String)? {
         guard let r = model.sentReports.first(where: { $0.id == reportId }) else { return nil }
-        return (r.kind == "user" ? String(localized: "بلاغك عن @\(String(describing: r.target ?? ""))") : String(localized: "بلاغك"), r.text.split(separator: "\n").first.map(String.init) ?? "")
+        return (r.kind == "user" ? String(localized: "بلاغك عن @\(r.target.orEmpty)") : String(localized: "بلاغك"), r.text.split(separator: "\n").first.map(String.init) ?? "")
     }
 
     static func statusColor(_ s: String?) -> Color {

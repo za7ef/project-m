@@ -32,14 +32,14 @@ fun MessageExtras(core: Core, peer: String, m: ChatMessage, ink: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
         if (m.isForwarded) Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(PMIcon.arrowOut, ink.copy(alpha = 0.6f), Modifier.size(11.dp))
-            Text(" تمت إعادة التوجيه", fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
+            Text(" " + L.s(R.string.x078), fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
         }
         m.replyRef?.let { r ->
             Row(Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(10.dp)).background(ink.copy(alpha = 0.08f))
                 .height(IntrinsicSize.Min).padding(8.dp)) {
                 Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(PM.accent))
                 Column(Modifier.padding(start = 8.dp)) {
-                    Text(if (r.sender == core.me.value) "أنت" else r.sender?.let { core.displayName(it) } ?: "",
+                    Text(if (r.sender == core.me.value) L.s(R.string.x079) else r.sender?.let { core.displayName(it) } ?: "",
                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PM.accent)
                     Text(r.text, fontSize = 12.sp, color = ink.copy(alpha = 0.75f), maxLines = 2)
                 }
@@ -48,8 +48,8 @@ fun MessageExtras(core: Core, peer: String, m: ChatMessage, ink: Color) {
         // 1.9.16: gray state + a blue action («إظهار الأصل» / «إظهار الترجمة»); light on sent bubbles
         if (m.translation != null && !m.hasAttachment) Row(verticalAlignment = Alignment.CenterVertically) {
             Glyph(PMIcon.textFormat, ink.copy(alpha = 0.6f), Modifier.size(11.dp))
-            Text(if (m.showOriginal) " النص الأصلي" else " تمت الترجمة", fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
-            Text(if (m.showOriginal) "إظهار الترجمة" else "إظهار الأصل", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            Text(if (m.showOriginal) " " + L.s(R.string.x080) else " " + L.s(R.string.x081), fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
+            Text(if (m.showOriginal) L.s(R.string.x082) else L.s(R.string.x083), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 color = if (m.outgoing) Color.White.copy(alpha = 0.95f) else Color(0xFF0A84FF),
                 modifier = Modifier.padding(start = 6.dp).clickable { core.tools.toggleOriginal(peer, m.id) })
         }
@@ -61,7 +61,7 @@ fun MessageExtras(core: Core, peer: String, m: ChatMessage, ink: Color) {
 fun TranscriptBlock(text: String, ink: Color) {
     var open by remember { mutableStateOf(true) }
     Column(Modifier.width(210.dp).animateContentSize().clickable { open = !open }.padding(horizontal = 8.dp, vertical = 4.dp)) {
-        Text(if (open) "إخفاء النص" else "عرض النص", fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
+        Text(if (open) L.s(R.string.x084) else L.s(R.string.x085), fontSize = 11.sp, color = ink.copy(alpha = 0.6f))
         if (open) Text(text, fontSize = 13.sp, color = ink.copy(alpha = 0.9f), style = TextStyle(textDirection = TextDirection.Content))
     }
 }
@@ -72,7 +72,7 @@ fun ReplyBar(core: Core, r: ReplyRef, cancel: () -> Unit) {
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(PMIcon.undo, PM.accent, Modifier.size(18.dp))
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(if (r.sender == core.me.value) "الرد على نفسك" else "الرد على " + (r.sender?.let { core.displayName(it) } ?: ""),
+            Text(if (r.sender == core.me.value) L.s(R.string.x086) else L.s(R.string.x087, r.sender?.let { core.displayName(it) } ?: ""),
                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
             Text(r.text, fontSize = 12.sp, color = PM.secondary, maxLines = 1)
         }
@@ -88,7 +88,7 @@ fun ForwardDialog(core: Core, m: ChatMessage, dismiss: () -> Unit) {
     val chats by core.chats.collectAsState()
     val list = remember(chats) { chats.values.filter { core.canSend(it.peer) }.sortedByDescending { it.lastDate } }
     val picked = remember { mutableStateListOf<String>() }
-    GlassAlertDialog(onDismissRequest = dismiss, title = { Text("إعادة توجيه") }, text = {
+    GlassAlertDialog(onDismissRequest = dismiss, title = { Text(L.s(R.string.x030)) }, text = {
         LazyColumn(Modifier.heightIn(max = 420.dp)) {
             items(list, key = { it.peer }) { c ->
                 Row(Modifier.fillMaxWidth().clickable { if (c.peer in picked) picked.remove(c.peer) else picked.add(c.peer) }.padding(vertical = 8.dp),
@@ -101,6 +101,6 @@ fun ForwardDialog(core: Core, m: ChatMessage, dismiss: () -> Unit) {
             }
         }
     }, confirmButton = {
-        TextButton({ core.tools.forward(m, picked.toList()); dismiss() }, enabled = picked.isNotEmpty()) { Text("إرسال") }
+        TextButton({ core.tools.forward(m, picked.toList()); dismiss() }, enabled = picked.isNotEmpty()) { Text(L.s(R.string.x088)) }
     }, dismissButton = { TextButton(dismiss) { Text(L.s(R.string.s0152)) } })
 }

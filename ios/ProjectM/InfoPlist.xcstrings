@@ -7,49 +7,55 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M uses the microphone only for encrypted calls and voice messages."
+            "value": "Wasm Chat uses the microphone only for encrypted calls and voice messages."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M مائیکروفون صرف خفیہ شدہ کالز اور صوتی پیغامات کے لیے استعمال کرتا ہے۔"
+            "value": "Wasm Chat مائیکروفون صرف خفیہ شدہ کالز اور صوتی پیغامات کے لیے استعمال کرتا ہے۔"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M মাইক্রোফোন শুধুমাত্র এনক্রিপ্টেড কল ও ভয়েস মেসেজের জন্য ব্যবহার করে।"
+            "value": "Wasm Chat মাইক্রোফোন শুধুমাত্র এনক্রিপ্টেড কল ও ভয়েস মেসেজের জন্য ব্যবহার করে।"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M माइक्रोफ़ोन का उपयोग केवल एन्क्रिप्टेड कॉल और वॉइस संदेशों के लिए करता है।"
+            "value": "Wasm Chat माइक्रोफ़ोन का उपयोग केवल एन्क्रिप्टेड कॉल और वॉइस संदेशों के लिए करता है।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M menggunakan mikrofon hanya untuk panggilan dan pesan suara terenkripsi."
+            "value": "Wasm Chat menggunakan mikrofon hanya untuk panggilan dan pesan suara terenkripsi."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ginagamit ng Project M ang mikropono para lamang sa mga naka-encrypt na tawag at voice message."
+            "value": "Ginagamit ng Wasm Chat ang mikropono para lamang sa mga naka-encrypt na tawag at voice message."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M mikrofonu yalnızca şifreli aramalar ve sesli mesajlar için kullanır."
+            "value": "Wasm Chat mikrofonu yalnızca şifreli aramalar ve sesli mesajlar için kullanır."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M utilise le micro uniquement pour les appels et messages vocaux chiffrés."
+            "value": "Wasm Chat utilise le micro uniquement pour les appels et messages vocaux chiffrés."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wasm Chat 仅将麦克风用于加密通话和语音消息。"
           }
         }
       }
@@ -60,49 +66,55 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M uses the camera to take photos and videos you send encrypted, for video calls, and to scan the security code."
+            "value": "Wasm Chat uses the camera to take photos and videos you send encrypted, for video calls, and to scan the security code."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M کیمرہ تصاویر اور ویڈیوز لینے کے لیے جو آپ خفیہ شدہ بھیجتے ہیں، ویڈیو کالز کے لیے، اور سیکیورٹی کوڈ اسکین کرنے کے لیے استعمال کرتا ہے۔"
+            "value": "Wasm Chat کیمرہ تصاویر اور ویڈیوز لینے کے لیے جو آپ خفیہ شدہ بھیجتے ہیں، ویڈیو کالز کے لیے، اور سیکیورٹی کوڈ اسکین کرنے کے لیے استعمال کرتا ہے۔"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M ক্যামেরা ব্যবহার করে এনক্রিপ্ট করে পাঠানোর জন্য ছবি ও ভিডিও তুলতে, ভিডিও কলের জন্য এবং নিরাপত্তা কোড স্ক্যান করতে।"
+            "value": "Wasm Chat ক্যামেরা ব্যবহার করে এনক্রিপ্ট করে পাঠানোর জন্য ছবি ও ভিডিও তুলতে, ভিডিও কলের জন্য এবং নিরাপত্তা কোড স্ক্যান করতে।"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M कैमरे का उपयोग एन्क्रिप्टेड रूप से भेजी जाने वाली फ़ोटो और वीडियो लेने, वीडियो कॉल और सुरक्षा कोड स्कैन करने के लिए करता है।"
+            "value": "Wasm Chat कैमरे का उपयोग एन्क्रिप्टेड रूप से भेजी जाने वाली फ़ोटो और वीडियो लेने, वीडियो कॉल और सुरक्षा कोड स्कैन करने के लिए करता है।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M menggunakan kamera untuk mengambil foto dan video yang Anda kirim secara terenkripsi, untuk panggilan video, dan untuk memindai kode keamanan."
+            "value": "Wasm Chat menggunakan kamera untuk mengambil foto dan video yang Anda kirim secara terenkripsi, untuk panggilan video, dan untuk memindai kode keamanan."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ginagamit ng Project M ang camera para kumuha ng mga larawan at video na ipinapadala mo nang naka-encrypt, para sa mga video call, at para i-scan ang security code."
+            "value": "Ginagamit ng Wasm Chat ang camera para kumuha ng mga larawan at video na ipinapadala mo nang naka-encrypt, para sa mga video call, at para i-scan ang security code."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M kamerayı şifreli olarak gönderdiğiniz fotoğraf ve videoları çekmek, görüntülü aramalar ve güvenlik kodunu taramak için kullanır."
+            "value": "Wasm Chat kamerayı şifreli olarak gönderdiğiniz fotoğraf ve videoları çekmek, görüntülü aramalar ve güvenlik kodunu taramak için kullanır."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M utilise l'appareil photo pour prendre des photos et vidéos envoyées chiffrées, pour les appels vidéo et pour scanner le code de sécurité."
+            "value": "Wasm Chat utilise l'appareil photo pour prendre des photos et vidéos envoyées chiffrées, pour les appels vidéo et pour scanner le code de sécurité."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wasm Chat 使用摄像头拍摄您加密发送的照片和视频、进行视频通话以及扫描安全码。"
           }
         }
       }
@@ -157,6 +169,12 @@
             "state": "translated",
             "value": "Votre position n'est utilisée qu'une seule fois, lorsque vous choisissez d'envoyer votre position actuelle, et elle est envoyée chiffrée."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当您选择发送当前位置时，您的位置仅使用一次，并且会加密发送。"
+          }
         }
       }
     },
@@ -210,6 +228,12 @@
             "state": "translated",
             "value": "Pour enregistrer les photos et vidéos reçues dans l'app Photos lorsque vous le demandez."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当您询问时，将收到的照片和视频保存到“照片”应用程序中。"
+          }
         }
       }
     },
@@ -219,49 +243,55 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID is used to lock Project M only when App Lock is turned on."
+            "value": "Face ID is used to lock Wasm Chat only when App Lock is turned on."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID صرف اس وقت Project M کو لاک کرنے کے لیے استعمال ہوتا ہے جب «ایپ لاک» آن ہو۔"
+            "value": "Face ID صرف اس وقت Wasm Chat کو لاک کرنے کے لیے استعمال ہوتا ہے جب «ایپ لاک» آن ہو۔"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID শুধুমাত্র «অ্যাপ লক» চালু থাকলে Project M লক করতে ব্যবহার করা হয়।"
+            "value": "Face ID শুধুমাত্র «অ্যাপ লক» চালু থাকলে Wasm Chat লক করতে ব্যবহার করা হয়।"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID का उपयोग केवल तब Project M को लॉक करने के लिए होता है जब «ऐप लॉक» चालू हो।"
+            "value": "Face ID का उपयोग केवल तब Wasm Chat को लॉक करने के लिए होता है जब «ऐप लॉक» चालू हो।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID digunakan untuk mengunci Project M hanya saat «Kunci Aplikasi» diaktifkan."
+            "value": "Face ID digunakan untuk mengunci Wasm Chat hanya saat «Kunci Aplikasi» diaktifkan."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ginagamit ang Face ID para i-lock ang Project M kapag naka-on lang ang «App Lock»."
+            "value": "Ginagamit ang Face ID para i-lock ang Wasm Chat kapag naka-on lang ang «App Lock»."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID, yalnızca «Uygulama Kilidi» açıkken Project M'yi kilitlemek için kullanılır."
+            "value": "Face ID, yalnızca «Uygulama Kilidi» açıkken Wasm Chat'yi kilitlemek için kullanılır."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Face ID sert à verrouiller Project M uniquement lorsque « Verrouillage de l'app » est activé."
+            "value": "Face ID sert à verrouiller Wasm Chat uniquement lorsque « Verrouillage de l'app » est activé."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅当应用程序锁定打开时，才使用面容 ID 锁定 Wasm Chat。"
           }
         }
       }
@@ -272,49 +302,61 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project M"
+            "value": "Wasm Chat"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wasm Chat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wasm Chat"
           }
         }
       }

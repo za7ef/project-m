@@ -20,7 +20,7 @@ enum DisappearTimer {
         case 604_800: return String(localized: "7 أيام")
         case 7_776_000: return String(localized: "90 يومًا")
         case 0: return String(localized: "متوقفة")
-        default: return String(localized: "\(Int(max(1, (s ?? 0) / 3600))) ساعة")
+        default: let h = Int(max(1, (s ?? 0) / 3600)); return String(localized: "\(h) ساعة")
         }
     }
 }

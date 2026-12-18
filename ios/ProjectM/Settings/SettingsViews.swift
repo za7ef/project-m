@@ -408,7 +408,7 @@ struct LockScreen: View {
             Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
             VStack(spacing: 18) {
                 Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(Theme.accent)
-                Text("Project M مقفل").font(Theme.plex("SemiBold", 20))
+                Text("Wasm Chat مقفل").font(Theme.plex("SemiBold", 20))
                 Button("فتح") { unlock() }.buttonStyle(.glassProminent).disabled(trying)
             }
         }
@@ -420,7 +420,7 @@ struct LockScreen: View {
         guard !trying else { return }
         trying = true
         Task {
-            if await AppLock.authenticate(reason: String(localized: "فتح Project M")) { model.locked = false }
+            if await AppLock.authenticate(reason: String(localized: "فتح Wasm Chat")) { model.locked = false }
             trying = false
         }
     }

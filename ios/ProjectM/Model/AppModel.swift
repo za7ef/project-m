@@ -303,7 +303,7 @@ final class AppModel {
                 DiagLog.add("restore: device copy after revoked session")
             } else if let file = restoreFile {
                 // a chosen local file wins over the server copy
-                guard let parsed = BackupFile.unwrap(file) else { lastError = String(localized: "الملف ليس نسخة احتياطية من Project M."); return }
+                guard let parsed = BackupFile.unwrap(file) else { lastError = String(localized: "الملف ليس نسخة احتياطية من Wasm Chat."); return }
                 let (fileUser, sealed) = parsed
                 // a file made before a handle change carries the old handle; the vault key still proves it's this account
                 guard let b = (try? Self.openBackup(sealed, key: keys.vault, username: user))

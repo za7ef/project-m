@@ -86,7 +86,7 @@ struct MyQRView: View {
                             .font(Theme.plex("Regular", 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         HStack(spacing: 12) {
                             if let img = ContactQR.card(link: link, username: model.secrets?.username ?? "") {
-                                ShareLink(item: Image(uiImage: img), preview: SharePreview("Project M", image: Image(uiImage: img))) {
+                                ShareLink(item: Image(uiImage: img), preview: SharePreview("Wasm Chat", image: Image(uiImage: img))) {
                                     Label("مشاركة", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                                 }.buttonStyle(.glass)
                                 Button {
@@ -126,7 +126,7 @@ struct MyQRView: View {
 
     func handle(_ code: String) {
         guard let p = ContactQR.parse(code) else {
-            note = String(localized: "هذا الرمز ليس رمز Project M.")
+            note = String(localized: "هذا الرمز ليس رمز Wasm Chat.")
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }
@@ -204,7 +204,7 @@ struct EncryptionView: View {
                     }
                     Text(verified ? String(localized: "تم التحقق من التشفير") : String(localized: "الرسائل والمكالمات مشفّرة تمامًا بين الطرفين"))
                         .font(Theme.plex("SemiBold", 17)).multilineTextAlignment(.center)
-                    Text("لا يستطيع أحد خارج هذه المحادثة، ولا حتى Project M، قراءة الرسائل أو الاستماع إلى المكالمات. للتحقق امسح رمز QR الخاص بـ\(model.displayName(peer)) أو قارنا العدد المكون من 60 رقمًا.")
+                    Text("لا يستطيع أحد خارج هذه المحادثة، ولا حتى Wasm Chat، قراءة الرسائل أو الاستماع إلى المكالمات. للتحقق امسح رمز QR الخاص بـ\(model.displayName(peer)) أو قارنا العدد المكون من 60 رقمًا.")
                         .font(Theme.plex("Regular", 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 12)

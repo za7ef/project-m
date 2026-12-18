@@ -9,6 +9,7 @@ struct ContactsView: View {
     @State private var error: String?
     @State private var sentTo: String?
     @State private var confirmBlock: String?
+    private var blockTitle: String { let n = confirmBlock ?? ""; return String(localized: "حظر \(n)؟") }
 
     /// A leading @ is accepted: «@deathgun» and «deathgun» search the same user.
     var query: String {
@@ -121,7 +122,7 @@ struct ContactsView: View {
             .navigationDestination(for: String.self) { peer in
                 ChatView(peer: peer).onAppear { if !tabBarHidden { withAnimation(.smooth(duration: 0.3)) { tabBarHidden = true } } }
             }
-            .confirmationDialog("حظر \(confirmBlock ?? "")؟", isPresented: Binding(get: { confirmBlock != nil }, set: { if !$0 { confirmBlock = nil } }),
+            .confirmationDialog(blockTitle, isPresented: Binding(get: { confirmBlock != nil }, set: { if !$0 { confirmBlock = nil } }),
                                 titleVisibility: .visible) {
                 Button("حظر", role: .destructive) { if let u = confirmBlock { act(.block, u) } }
             } message: {

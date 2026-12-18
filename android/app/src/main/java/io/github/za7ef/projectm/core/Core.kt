@@ -782,7 +782,7 @@ class Core(private val context: Context) {
                 // the local store is only cleared once a verified copy exists
                 if (writeRescue()) resetLocal(keepMedia = true)   // otherwise everything stays as it is
                 signedInElsewhere.value = true
-                lastError.value = "انتهت جلسة الدخول. سجّل دخولك من جديد وترجع محادثاتك."
+                lastError.value = L.s(R.string.x001)
             }
             return
         }
@@ -1114,7 +1114,7 @@ class Core(private val context: Context) {
     private fun addWaitingPlaceholder(peer: String, sid: String, date: Long) {
         val pid = "wait|$sid"
         if (chats.value[peer]?.messages?.any { it.id == pid } == true) return
-        updateChat(peer) { it.copy(messages = it.messages + ChatMessage(pid, "بانتظار هذه الرسالة…", false, date, ChatStatus.received, system = true)) }
+        updateChat(peer) { it.copy(messages = it.messages + ChatMessage(pid, L.s(R.string.x002), false, date, ChatStatus.received, system = true)) }
     }
 
     /** A resend («rt» = original server id) takes the placeholder's place. */
@@ -1149,7 +1149,7 @@ class Core(private val context: Context) {
             val open = pendingRetry[peer] ?: mutableMapOf()
             for (sid in open.filterValues { it >= 3 }.keys) {
                 open.remove(sid)
-                updateMessage(peer, "wait|$sid") { it.copy(text = "تعذّر استلام هذه الرسالة.") }
+                updateMessage(peer, "wait|$sid") { it.copy(text = L.s(R.string.x003)) }
                 Log.w("PMRepair", "gave up on one message after 3 asks")
             }
             if (open.isEmpty()) { persist(); return@launch }
@@ -2347,7 +2347,7 @@ class Core(private val context: Context) {
         updateChat(peer) { c ->
             c.copy(keyChanged = false, extra = c.extra.with("verified", if (ok) JsonPrimitive(true) else null),
                 messages = c.messages + ChatMessage(UUID.randomUUID().toString(),
-                    if (ok) "تم التحقق من التشفير عبر رمز QR." else "⚠︎ مفتاح التشفير لا يطابق رمز QR الذي مسحته. تحقّق من رمز الأمان.",
+                    if (ok) L.s(R.string.x004) else L.s(R.string.x005),
                     false, System.currentTimeMillis(), ChatStatus.read, system = true))
         }
         persist(false)

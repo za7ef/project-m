@@ -78,7 +78,7 @@ struct SettingsView: View {
                 // 2.9
                 Section("المساعدة") {
                     NavigationLink { OfficialNoticesView() } label: {
-                        Label("رسائل Project M", systemImage: "checkmark.seal").badge(model.unreadNotices)
+                        Label("رسائل Wasm Chat", systemImage: "checkmark.seal").badge(model.unreadNotices)
                     }
                     NavigationLink { ReportFormView(kind: "problem") } label: { Label("الإبلاغ عن مشكلة", systemImage: "ladybug") }
                 }
@@ -213,7 +213,7 @@ struct AboutView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "lock.shield.fill").font(.system(size: 54)).foregroundStyle(Theme.accent.gradient)
                         .padding(22).glassEffect(.regular, in: .circle)
-                    Text("Project M").font(Theme.plex("Bold", 26))
+                    Text("Wasm Chat").font(Theme.plex("Bold", 26))
                     Text("الإصدار \(AppInfo.version) (Build \(AppInfo.build))").foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity).padding(.vertical, 10)
             }

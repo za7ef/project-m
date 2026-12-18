@@ -138,7 +138,7 @@ private fun SettingsMain(core: Core, update: UpdateInfo?, go: (Page) -> Unit) {
                 IOSCard(top = 0) {
                     IOSRow(L.s(R.string.s0388), PMIcon.at, value = "@$user", chevron = true) { go(Page.handle) }
                     IOSRow(L.s(R.string.s0197), PMIcon.idCard, value = core.loginName ?: "")
-                    IOSRow("رمز QR الخاص بي", PMIcon.qr, chevron = true) { core.showMyQR.value = true }   // 1.9.17
+                    IOSRow(L.s(R.string.x042), PMIcon.qr, chevron = true) { core.showMyQR.value = true }   // 1.9.17
                 }
                 IOSFooter(L.s(R.string.s0395))
             }
@@ -248,8 +248,8 @@ private fun PrivacyPage(core: Core, back: () -> Unit) {
         item {
             // 1.9.6: tilt parallax on chat photos
             val ctx = androidx.compose.ui.platform.LocalContext.current
-            IOSCard { IOSToggleRow("حركة الصور مع الميلان", TiltState.enabled.value) { TiltState.setEnabled(ctx, it) } }
-            IOSFooter("تتحرك الصور في المحادثة قليلًا مع ميلان الجهاز، وتتوقف في وضع توفير الطاقة وعند إيقاف الرسوم المتحركة.")
+            IOSCard { IOSToggleRow(L.s(R.string.x089), TiltState.enabled.value) { TiltState.setEnabled(ctx, it) } }
+            IOSFooter(L.s(R.string.x090))
         }
         item {
             IOSCard {

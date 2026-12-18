@@ -17,8 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.pow
 
-enum class ThemeMode(val title: String) { system(L.s(R.string.s0583)), light(L.s(R.string.s0776)), dark(L.s(R.string.s0695)) }
-enum class ListDensity(val title: String) { regular(L.s(R.string.s0755)), compact(L.s(R.string.s0948)) }
+enum class ThemeMode(private val titleId: Int) { system(R.string.s0583), light(R.string.s0776), dark(R.string.s0695); val title: String get() = L.s(titleId) }
+enum class ListDensity(private val titleId: Int) { regular(R.string.s0755), compact(R.string.s0948); val title: String get() = L.s(titleId) }
 
 object Appearance {
     // iOS RGBA presets

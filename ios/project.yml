@@ -26,7 +26,7 @@ targets:
       properties:
         UIBackgroundModes: [audio, voip]
         # 2.10: languages shown in Settings → Project M → Language (Arabic is the source)
-        CFBundleLocalizations: [ar, en, ur, bn, hi, id, fil, tr, fr]
+        CFBundleLocalizations: [ar, en, ur, bn, hi, id, fil, tr, fr, zh-Hans]
         CFBundleAllowMixedLocalizations: true
         # 2.10.20: projectm://add?u=…&f=… opens the app (contact QR codes and shared links)
         CFBundleURLTypes:
@@ -41,12 +41,12 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "يستخدم Project M الميكروفون للمكالمات والرسائل الصوتية المشفّرة فقط."
-        INFOPLIST_KEY_NSCameraUsageDescription: "يستخدم Project M الكاميرا لالتقاط صور ومقاطع ترسلها مشفّرة، ولمكالمات الفيديو، ولمسح رمز الأمان."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "يستخدم Wasm Chat الميكروفون للمكالمات والرسائل الصوتية المشفّرة فقط."
+        INFOPLIST_KEY_NSCameraUsageDescription: "يستخدم Wasm Chat الكاميرا لالتقاط صور ومقاطع ترسلها مشفّرة، ولمكالمات الفيديو، ولمسح رمز الأمان."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "يُستخدم موقعك مرة واحدة فقط عند اختيار إرسال الموقع الحالي، ويُرسل مشفّرًا."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "لحفظ الصور والمقاطع المستلمة في تطبيق الصور عند طلبك."
-        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "يحوّل Project M الرسائل الصوتية إلى نص على جهازك فقط عند طلبك، ولا يُرسل الصوت إلى أي خادم."
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "يُستخدم Face ID لقفل Project M عند تفعيل «قفل التطبيق» فقط."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "يحوّل Wasm Chat الرسائل الصوتية إلى نص على جهازك فقط عند طلبك، ولا يُرسل الصوت إلى أي خادم."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "يُستخدم Face ID لقفل Wasm Chat عند تفعيل «قفل التطبيق» فقط."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
   ScreenShare:

@@ -282,9 +282,9 @@ private fun GroupInfoScreen(core: Core, gid: String, onDismiss: () -> Unit, onDe
                 val gchat = io.github.za7ef.projectm.data.ChatID.group(gid)
                 var autoTr by remember(gid) { mutableStateOf(core.tools.isAuto(gchat)) }
                 IOSCard {
-                    IOSRow("ترجمة تلقائية", PMIcon.textFormat, toggle = autoTr, onToggle = { autoTr = it; core.tools.setAuto(gchat, it) })
+                    IOSRow(L.s(R.string.x037), PMIcon.textFormat, toggle = autoTr, onToggle = { autoTr = it; core.tools.setAuto(gchat, it) })
                 }
-                IOSFooter("تُترجم الرسائل الواردة بلغة أخرى إلى لغة التطبيق على جهازك فقط، ولا يُرسل شيء للطرف الآخر.")
+                IOSFooter(L.s(R.string.x074))
             }
             item {
                 IOSHeader(L.s(R.string.s0241))

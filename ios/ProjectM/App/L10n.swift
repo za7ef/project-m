@@ -13,3 +13,8 @@ enum L10n {
     static var latnLocale: Locale { language.hasPrefix("ar") ? Locale(identifier: "ar@numbers=latn") : Locale(identifier: language) }
     static var direction: LayoutDirection { isRTL ? .rightToLeft : .leftToRight }
 }
+
+/// 2.12: lets an optional name sit inside a localized string without a nested "" literal.
+extension Optional where Wrapped == String {
+    var orEmpty: String { self ?? "" }
+}

@@ -61,7 +61,7 @@ private val stageBg = Brush.verticalGradient(listOf(Color(0xFF2A1F4A), Color(0xF
 
 /** Who is in a bigger call, as one line: «سارة، أحمد و٢ آخرين» style (names only, joined). */
 private fun names(core: Core, s: CallState): String =
-    s.participants.joinToString("، ") { core.displayName(it.user) }.ifEmpty { L.s(R.string.ac_waiting) }
+    s.participants.joinToString(if (L.rtl) "، " else ", ") { core.displayName(it.user) }.ifEmpty { L.s(R.string.ac_waiting) }
 
 /** Call with more people (or a group voice chat): a grid of everyone, with the same glass controls as a call. */
 @Composable

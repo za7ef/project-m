@@ -159,7 +159,8 @@ struct LocationPickerSheet: View {
 
     var accuracy: String {
         guard let a = live.location?.horizontalAccuracy, a >= 0 else { return String(localized: "جارٍ تحديد الموقع…") }
-        return String(localized: "دقة ±\(String(describing: Int(a.rounded()))) م")
+        let m = Int(a.rounded())
+        return String(localized: "دقة ±\(m) م")
     }
 
     var list: some View {

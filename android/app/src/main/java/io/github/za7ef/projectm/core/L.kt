@@ -16,7 +16,7 @@ import java.util.Locale
 object L {
     /** Supported languages, Arabic first (base). Tags follow Android resource folders ("in" = Indonesian). */
     val languages = listOf("ar" to "العربية", "en" to "English", "ur" to "اردو", "bn" to "বাংলা", "hi" to "हिन्दी",
-        "in" to "Bahasa Indonesia", "fil" to "Filipino", "tr" to "Türkçe", "fr" to "Français")
+        "in" to "Bahasa Indonesia", "fil" to "Filipino", "tr" to "Türkçe", "fr" to "Français", "zh" to "简体中文")
     private val tags = languages.map { it.first }
     private const val PREFS = "pm_lang"
 
@@ -50,7 +50,7 @@ object L {
     fun fmtLocale(): Locale = if (current == "ar") Locale.forLanguageTag("ar-u-nu-latn") else locale()
     /** Where Arabic used its own digits before: same as before in Arabic, the chosen language otherwise. */
     fun arLocale(): Locale = if (current == "ar") Locale("ar") else locale()
-    fun locale(): Locale = Locale.forLanguageTag(if (current == "in") "id" else current)
+    fun locale(): Locale = Locale.forLanguageTag(when (current) { "in" -> "id"; "zh" -> "zh-Hans-CN"; else -> current })
 
     /** Wraps an Activity/Service base context so system UI pieces (dialogs, notifications) use the same language. */
     fun wrap(base: Context): Context {
@@ -64,7 +64,7 @@ object L {
         activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply { if (t == null) remove("lang") else putString("lang", t) }.commit()
         if (Build.VERSION.SDK_INT >= 33) {
             activity.getSystemService(LocaleManager::class.java)?.applicationLocales =
-                if (t == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(if (t == "in") "id" else t)
+                if (t == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(when (t) { "in" -> "id"; "zh" -> "zh-Hans"; else -> t })
         }
         load(activity.applicationContext)
         activity.recreate()

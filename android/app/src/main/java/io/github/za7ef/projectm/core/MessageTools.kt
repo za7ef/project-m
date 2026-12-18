@@ -3,6 +3,8 @@
 // «ترجمة تلقائية» (per chat, this phone only). Message text and audio never leave the phone.
 package io.github.za7ef.projectm.core
 
+import io.github.za7ef.projectm.R
+
 import android.content.Intent
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -113,7 +115,7 @@ class MessageTools(private val core: Core) {
                 Log.i(TAG, "translate ${m.id} $src→$tgt manual=$manual")
                 if (src == "und" || src.substringBefore('-') == tgt || sl == null || tl == null) {
                     skip.add(m.id); if (src.substringBefore('-') == tgt) sameLanguage.add(m.id)
-                    if (manual) note(if (src.substringBefore('-') == tgt) "الرسالة بلغة التطبيق نفسها." else "الترجمة غير متاحة لهذه اللغة على الجهاز.")
+                    if (manual) note(if (src.substringBefore('-') == tgt) L.s(R.string.x006) else L.s(R.string.x007))
                     return@launch
                 }
                 val mm = RemoteModelManager.getInstance()
@@ -128,11 +130,11 @@ class MessageTools(private val core: Core) {
                     val ok = suspendCancellableCoroutine<Boolean> { c ->
                         tr.downloadModelIfNeeded(DownloadConditions.Builder().build()).addOnSuccessListener { c.resume(true) }.addOnFailureListener { c.resume(false) }
                     }
-                    if (!ok) { if (manual) note("تعذّر تنزيل لغة الترجمة."); return@launch }
+                    if (!ok) { if (manual) note(L.s(R.string.x008)); return@launch }
                     val out = suspendCancellableCoroutine<String?> { c ->
                         tr.translate(m.text).addOnSuccessListener { c.resume(it) }.addOnFailureListener { Log.w(TAG, "translate failed", it); c.resume(null) }
                     }
-                    if (out.isNullOrBlank()) { skip.add(m.id); if (manual) note("تعذّرت الترجمة على الجهاز."); return@launch }
+                    if (out.isNullOrBlank()) { skip.add(m.id); if (manual) note(L.s(R.string.x009)); return@launch }
                     withContext(Dispatchers.Main) { core.editMessage(chat, m.id) { it.withExtra("translation", JsonPrimitive(out)).withExtra("showOriginal", null) } }
                     Log.i(TAG, "translated ${m.id} (${out.length} chars)")
                 } finally { tr.close() }
@@ -152,16 +154,16 @@ class MessageTools(private val core: Core) {
 
     @android.annotation.SuppressLint("NewApi")
     fun transcribe(m: ChatMessage, chat: String) {
-        val f = core.localFile(m) ?: run { note("نزّل الرسالة الصوتية أولًا."); return }
-        if (Build.VERSION.SDK_INT < 33) { note("تحويل الصوت إلى نص على الجهاز يحتاج أندرويد 13 أو أحدث."); Log.i(TAG, "transcribe: API ${Build.VERSION.SDK_INT}"); return }
+        val f = core.localFile(m) ?: run { note(L.s(R.string.x010)); return }
+        if (Build.VERSION.SDK_INT < 33) { note(L.s(R.string.x011)); Log.i(TAG, "transcribe: API ${Build.VERSION.SDK_INT}"); return }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(core.appContext)) {
-            note("لا يوجد تعرّف على الكلام على هذا الجهاز."); Log.i(TAG, "transcribe: no on-device recognizer"); return
+            note(L.s(R.string.x012)); Log.i(TAG, "transcribe: no on-device recognizer"); return
         }
         if (m.id in transcribing.value) return
         transcribing.value = transcribing.value + m.id
         io.launch {
             try {
-                val pcm = withContext(Dispatchers.IO) { decodePcm(f) } ?: run { note("تعذّرت قراءة الرسالة الصوتية."); return@launch }
+                val pcm = withContext(Dispatchers.IO) { decodePcm(f) } ?: run { note(L.s(R.string.x013)); return@launch }
                 val langs = listOf(if (L.current == "ar") "ar-SA" else L.current, "ar-SA", "en-US").distinct()
                 for (lang in langs) {
                     val text = withContext(Dispatchers.Main) { recognize(pcm, lang) }
@@ -171,7 +173,7 @@ class MessageTools(private val core: Core) {
                         return@launch
                     }
                 }
-                note("تعذّر تحويل الرسالة إلى نص على الجهاز (قد تحتاج تنزيل لغة التعرّف على الكلام من إعدادات Google).")
+                note(L.s(R.string.x014))
             } finally { transcribing.value = transcribing.value - m.id; pcmCleanup() }
         }
     }

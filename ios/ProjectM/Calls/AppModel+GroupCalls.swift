@@ -272,7 +272,8 @@ extension AppModel {
         guard chats[chat]?.isMuted != true, peer != me, UIApplication.shared.applicationState != .active else { return }
         let c = UNMutableNotificationContent()
         c.title = groups[gid]?.name ?? String(localized: "مجموعة صوتية مباشرة")
-        c.body = String(localized: "بدأ \(displayName(peer)) مجموعة صوتية مباشرة في \(groups[gid]?.name ?? "")")
+        let gname = groups[gid]?.name ?? ""
+        c.body = String(localized: "بدأ \(displayName(peer)) مجموعة صوتية مباشرة في \(gname)")
         c.sound = .default
         c.threadIdentifier = chat
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "space-" + gid, content: c, trigger: nil))

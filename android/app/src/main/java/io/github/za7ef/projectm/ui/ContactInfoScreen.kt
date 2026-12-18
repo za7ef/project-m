@@ -118,7 +118,7 @@ fun ContactInfoScreen(core: Core, peer: String, onDismiss: () -> Unit, onCall: (
                     }
                     // 1.9.14 «ترجمة تلقائية»: this phone only, into this phone's language; nothing is sent to the other side
                     var autoTr by remember(peer) { mutableStateOf(core.tools.isAuto(peer)) }
-                    IOSRow("ترجمة تلقائية", PMIcon.textFormat, toggle = autoTr, onToggle = { autoTr = it; core.tools.setAuto(peer, it) })
+                    IOSRow(L.s(R.string.x037), PMIcon.textFormat, toggle = autoTr, onToggle = { autoTr = it; core.tools.setAuto(peer, it) })
                     Column(Modifier.fillMaxWidth().clickable { sub = "enc" }.padding(horizontal = 20.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) { Glyph(PMIcon.lock, PM.accent, Modifier.size(24.dp)) }

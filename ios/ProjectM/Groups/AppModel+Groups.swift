@@ -165,11 +165,11 @@ extension AppModel {
                 secrets?.groupKeys?.removeValue(forKey: gid)
                 appendEvent(chat, event == "left" ? String(localized: "غادرت المجموعة") : String(localized: "\(String(describing: who(by))) أزالك من المجموعة"))
             } else {
-                appendEvent(chat, event == "left" ? String(localized: "\(String(describing: who(users.first ?? ""))) غادر المجموعة") : String(localized: "\(String(describing: who(by))) أزال ") + users.map(who).joined(separator: String(localized: "، ")))
+                appendEvent(chat, event == "left" ? String(localized: "\(who(users.first.orEmpty)) غادر المجموعة") : String(localized: "\(String(describing: who(by))) أزال ") + users.map(who).joined(separator: String(localized: "، ")))
                 await rotateAfterRemoval(gid, removed: users)
             }
-        case "promoted": appendEvent(chat, String(localized: "\(String(describing: who(users.first ?? ""))) أصبح مشرفًا"))
-        case "demoted": appendEvent(chat, String(localized: "\(String(describing: who(users.first ?? ""))) لم يعد مشرفًا"))
+        case "promoted": appendEvent(chat, String(localized: "\(who(users.first.orEmpty)) أصبح مشرفًا"))
+        case "demoted": appendEvent(chat, String(localized: "\(who(users.first.orEmpty)) لم يعد مشرفًا"))
         case "settings" where obj["what"] as? String == "voice":
             let off = obj["voiceOff"] as? Bool ?? false
             groups[gid]?.voiceOff = off

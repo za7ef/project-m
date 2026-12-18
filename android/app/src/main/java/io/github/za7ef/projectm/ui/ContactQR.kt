@@ -3,6 +3,9 @@
 // The contact code holds only the public @handle and a fingerprint of the PUBLIC identity key. No secrets.
 package io.github.za7ef.projectm.ui
 
+import io.github.za7ef.projectm.R
+import io.github.za7ef.projectm.core.L
+
 import android.Manifest
 import android.content.ContentValues
 import android.content.Intent
@@ -97,7 +100,7 @@ private fun saveBitmap(ctx: android.content.Context, b: Bitmap): Boolean = runCa
     val cv = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, "ProjectM-QR-${System.currentTimeMillis()}.png")
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Project M")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Wasm Chat")
     }
     val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return false
     ctx.contentResolver.openOutputStream(uri)?.use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -117,7 +120,7 @@ private fun BigButton(label: String, icon: PMIcon, prominent: Boolean = true, on
 private fun SheetTop(title: String, close: () -> Unit) {
     Box(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp)) {
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.align(Alignment.Center))
-        Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.close, "إغلاق", onClick = close) }
+        Box(Modifier.align(Alignment.CenterStart)) { GlassCircleButton(PMIcon.close, L.s(R.string.x038), onClick = close) }
     }
 }
 
@@ -140,26 +143,26 @@ fun MyQRScreen(core: Core, close: () -> Unit) {
     var scanning by remember { mutableStateOf(false) }
     fun handle(code: String?) {
         val p = code?.let(ContactQRCodec::parse)
-        if (p == null) note = if (code == null) "لم يُعثر على رمز في الصورة." else "هذا الرمز ليس رمز Project M."
+        if (p == null) note = if (code == null) L.s(R.string.x039) else L.s(R.string.x040)
         else core.qrAdd.value = p
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) handle(readQR(ctx, uri)) }
-    val scan = rememberScanLauncher({ note = "اسمح للتطبيق باستخدام الكاميرا من الإعدادات." }) { scanning = true }
+    val scan = rememberScanLauncher({ note = L.s(R.string.x041) }) { scanning = true }
     Column(Modifier.fillMaxSize()) {
-        SheetTop("رمز QR الخاص بي", close)
+        SheetTop(L.s(R.string.x042), close)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             card?.let { Image(it.asImageBitmap(), "QR", filterQuality = FilterQuality.None, modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth()) }
-            Text("يستطيع من يمسح هذا الرمز إضافتك إلى جهات اتصاله. لا يحتوي الرمز إلا على معرّفك وبصمة مفتاحك العام.",
+            Text(L.s(R.string.x043),
                 color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
             if (card != null && link != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) { BigButton("مشاركة", PMIcon.share, prominent = false) { shareBitmap(ctx, card) } }
-                Box(Modifier.weight(1f)) { BigButton("حفظ", PMIcon.save, prominent = false) { note = if (saveBitmap(ctx, card)) "تم الحفظ في الصور." else "تعذّر الحفظ." } }
+                Box(Modifier.weight(1f)) { BigButton(L.s(R.string.x044), PMIcon.share, prominent = false) { shareBitmap(ctx, card) } }
+                Box(Modifier.weight(1f)) { BigButton(L.s(R.string.x045), PMIcon.save, prominent = false) { note = if (saveBitmap(ctx, card)) L.s(R.string.x046) else L.s(R.string.x047) } }
             }
-            if (link != null) Text("مشاركة الرابط", color = PM.accent, fontSize = 15.sp, modifier = Modifier.clickable { shareText(ctx, link) }.padding(6.dp))
+            if (link != null) Text(L.s(R.string.x048), color = PM.accent, fontSize = 15.sp, modifier = Modifier.clickable { shareText(ctx, link) }.padding(6.dp))
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(PM.separator))
-            BigButton("مسح رمز", PMIcon.qr) { scan() }
-            Text("مسح رمز من الصور", color = PM.accent, fontSize = 15.sp,
+            BigButton(L.s(R.string.x049), PMIcon.qr) { scan() }
+            Text(L.s(R.string.x050), color = PM.accent, fontSize = 15.sp,
                 modifier = Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }.padding(6.dp))
             note?.let { Text(it, color = PM.secondary, fontSize = 13.sp) }
         }
@@ -175,9 +178,9 @@ fun QRAddDialog(core: Core, user: String, fp: String?, close: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(user) { if (fp != null) core.noteQRPin(user, fp) }
     val state = when {
-        core.isSelf(user) -> "هذا رمزك أنت."
-        user in contacts.contacts -> "ضمن جهات الاتصال ✓"
-        user in contacts.outgoing || sent -> "تم إرسال الطلب"
+        core.isSelf(user) -> L.s(R.string.x051)
+        user in contacts.contacts -> L.s(R.string.x052)
+        user in contacts.outgoing || sent -> L.s(R.string.x053)
         else -> null
     }
     AlertDialog(onDismissRequest = close,
@@ -186,7 +189,7 @@ fun QRAddDialog(core: Core, user: String, fp: String?, close: () -> Unit) {
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text("@$user", color = PM.secondary, style = TextStyle(textDirection = TextDirection.Ltr))
-                if (fp != null) Text("يحتوي الرمز على بصمة المفتاح، وسيتم التحقق من التشفير تلقائيًا عند التطابق.",
+                if (fp != null) Text(L.s(R.string.x054),
                     color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
                 state?.let { Text(it, modifier = Modifier.padding(top = 12.dp)) }
                 error?.let { Text(it, color = WarnRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
@@ -196,9 +199,9 @@ fun QRAddDialog(core: Core, user: String, fp: String?, close: () -> Unit) {
             if (state == null) TextButton({
                 val action = if (user in contacts.incoming) Core.ContactAction.accept else Core.ContactAction.request
                 core.contact(action, user) { e -> if (e != null) error = e else sent = true }
-            }) { Text("إضافة", fontWeight = FontWeight.SemiBold) }
+            }) { Text(L.s(R.string.x055), fontWeight = FontWeight.SemiBold) }
         },
-        dismissButton = { TextButton(close) { Text("إغلاق") } })
+        dismissButton = { TextButton(close) { Text(L.s(R.string.x038)) } })
 }
 
 // MARK: «التحقق من التشفير»
@@ -209,34 +212,34 @@ fun EncryptionPage(core: Core, peer: String, back: () -> Unit, onReset: () -> Un
     var verified by remember { mutableStateOf(core.isVerified(peer)) }
     var sheet by remember { mutableStateOf<String?>(null) }   // "qr" | "num"
     var advanced by remember { mutableStateOf(false) }
-    ListPage("التحقق من التشفير", back) {
+    ListPage(L.s(R.string.x056), back) {
         item {
             Column(Modifier.fillMaxWidth().padding(top = 24.dp, start = 28.dp, end = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(120.dp).clip(CircleShape).background((if (verified) VerifyGreen else PM.accent).copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
                     Glyph(if (verified) PMIcon.check else PMIcon.lock, if (verified) VerifyGreen else PM.accent, Modifier.size(56.dp))
                 }
-                Text(if (verified) "تم التحقق من التشفير" else "الرسائل والمكالمات مشفّرة تمامًا بين الطرفين",
+                Text(if (verified) L.s(R.string.x057) else L.s(R.string.x058),
                     fontWeight = FontWeight.SemiBold, fontSize = 17.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
-                Text("لا يستطيع أحد خارج هذه المحادثة، ولا حتى Project M، قراءة الرسائل أو الاستماع إلى المكالمات. للتحقق امسح رمز QR الخاص بـ${core.displayName(peer)} أو قارنا العدد المكون من 60 رقمًا.",
+                Text(L.s(R.string.x059, core.displayName(peer)),
                     color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
             }
         }
         if (n != null) {
             item {
                 IOSCard {
-                    IOSRow("مسح رمز QR", PMIcon.qr, color = PM.accent) { sheet = "qr" }
-                    IOSRow("مقارنة العدد المكون من 60 رقمًا", PMIcon.key, color = PM.accent) { sheet = "num" }
+                    IOSRow(L.s(R.string.x060), PMIcon.qr, color = PM.accent) { sheet = "qr" }
+                    IOSRow(L.s(R.string.x061), PMIcon.key, color = PM.accent) { sheet = "num" }
                 }
             }
-            if (verified) item { IOSCard { IOSRow("إلغاء التحقق", color = WarnRed) { verified = false; core.setVerified(peer, false) } } }
-        } else item { IOSCard { Text("يظهر رمز الأمان بعد أول رسالة متبادلة.", color = PM.secondary, modifier = Modifier.padding(20.dp)) } }
+            if (verified) item { IOSCard { IOSRow(L.s(R.string.x062), color = WarnRed) { verified = false; core.setVerified(peer, false) } } }
+        } else item { IOSCard { Text(L.s(R.string.x063), color = PM.secondary, modifier = Modifier.padding(20.dp)) } }
         // fallback only: repair is automatic since 1.9.17
         item {
             IOSCard(top = 30) {
-                IOSRow("خيارات متقدمة", value = if (advanced) "▲" else "▼") { advanced = !advanced }
-                if (advanced) IOSRow("إعادة ضبط التشفير", PMIcon.refresh, color = PM.accent) { onReset() }
+                IOSRow(L.s(R.string.x064), value = if (advanced) "▲" else "▼") { advanced = !advanced }
+                if (advanced) IOSRow(L.s(R.string.x065), PMIcon.refresh, color = PM.accent) { onReset() }
             }
-            if (advanced) IOSFooter("لا تحتاجه عادةً: يُصلح التطبيق الجلسات تلقائيًا.")
+            if (advanced) IOSFooter(L.s(R.string.x066))
         }
     }
     if (sheet == "qr" && n != null) FullScreen({ sheet = null }) { SafetyQRSheet(core, peer, n, { sheet = null }) { verified = true } }
@@ -250,7 +253,7 @@ private fun VerifyBanner(ok: Boolean, name: String) {
     val c = if (ok) VerifyGreen else WarnRed
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.copy(alpha = 0.12f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (ok) "✓" else "⚠︎", color = c, fontSize = 20.sp)
-        Text("  " + if (ok) "تم التحقق. الرمز يطابق رمز $name." else "الرمز لا يطابق. قد لا تكون المحادثة مع $name آمنة، أو أن أحدكما أعاد تثبيت التطبيق؛ تحقّقا مرة أخرى.",
+        Text("  " + if (ok) L.s(R.string.x067, name) else L.s(R.string.x068, name),
             color = c, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
@@ -264,15 +267,15 @@ private fun SafetyQRSheet(core: Core, peer: String, n: String, close: () -> Unit
     var denied by remember { mutableStateOf(false) }
     val scan = rememberScanLauncher({ denied = true }) { scanning = true }
     Column(Modifier.fillMaxSize()) {
-        SheetTop("مسح رمز QR", close)
+        SheetTop(L.s(R.string.x060), close)
         Column(Modifier.fillMaxSize().padding(24.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
             qr?.let { Image(it, "QR", filterQuality = FilterQuality.None, modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White).padding(16.dp).size(230.dp)) }
-            Text("اطلب من ${core.displayName(peer)} مسح هذا الرمز من جهازه، أو امسح رمزه أنت.", color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(L.s(R.string.x069, core.displayName(peer)), color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
             result?.let { VerifyBanner(it, core.displayName(peer)) }
-            if (denied) Text("اسمح للتطبيق باستخدام الكاميرا من الإعدادات.", color = WarnRed, fontSize = 13.sp)
+            if (denied) Text(L.s(R.string.x041), color = WarnRed, fontSize = 13.sp)
             Spacer(Modifier.weight(1f))
-            BigButton("مسح رمز QR", PMIcon.qr) { scan() }
+            BigButton(L.s(R.string.x060), PMIcon.qr) { scan() }
         }
     }
     if (scanning) FullScreen({ scanning = false }) {
@@ -291,7 +294,7 @@ private fun SafetyNumberSheet(core: Core, peer: String, n: String, verified: Boo
     val ctx = LocalContext.current
     val groups = remember(n) { n.filter { it.isDigit() }.chunked(5) }
     Column(Modifier.fillMaxSize()) {
-        SheetTop("العدد المكون من 60 رقمًا", close)
+        SheetTop(L.s(R.string.x070), close)
         Column(Modifier.fillMaxSize().padding(24.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PM.surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -301,13 +304,13 @@ private fun SafetyNumberSheet(core: Core, peer: String, n: String, verified: Boo
                     }
                 }
             }
-            Text("قارن هذا العدد مع العدد الظاهر على جهاز ${core.displayName(peer)}. إذا تطابق فلا يوجد طرف وسيط في المحادثة.",
+            Text(L.s(R.string.x071, core.displayName(peer)),
                 color = PM.secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
-            Text("مشاركة", color = PM.accent, fontSize = 15.sp, modifier = Modifier.clickable { shareText(ctx, groups.joinToString(" ")) }.padding(6.dp))
+            Text(L.s(R.string.x044), color = PM.accent, fontSize = 15.sp, modifier = Modifier.clickable { shareText(ctx, groups.joinToString(" ")) }.padding(6.dp))
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (verified) WarnRed else VerifyGreen)
                 .clickable { setVerified(!verified) }.padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center) {
-                Text(if (verified) "إلغاء التحقق" else "وضع علامة كمتحقَّق منه", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (verified) L.s(R.string.x062) else L.s(R.string.x072), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

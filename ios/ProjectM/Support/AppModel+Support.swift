@@ -219,7 +219,7 @@ extension AppModel {
 
     nonisolated static func blockedMessage(_ code: String, until: Date?, reason: String? = nil) -> String? {
         let why = reason.map { String(localized: "\nالسبب: \(String(describing: $0))") } ?? ""
-        let left = until.map { String(localized: "\nينتهي \(String(describing: $0.formatted(.relative(presentation: .named)))) (\(String(describing: $0.formatted(date: .abbreviated, time: .shortened)))).") } ?? ""
+        let left = until.map { { (d: Date) -> String in let rel = d.formatted(.relative(presentation: .named)), abs = d.formatted(date: .abbreviated, time: .shortened); return String(localized: "\nينتهي \(rel) (\(abs)).") }($0) } ?? ""
         switch code {
         case "suspended": return String(localized: "حسابك موقوف مؤقتًا.") + left + why
         case "banned": return (until == nil ? String(localized: "تم حظر هذا الحساب نهائيًا لمخالفة سياسة الاستخدام.") + why : String(localized: "تم حظر هذا الحساب مؤقتًا.") + left + why)

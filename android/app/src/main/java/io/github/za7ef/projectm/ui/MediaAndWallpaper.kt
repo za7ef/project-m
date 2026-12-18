@@ -271,10 +271,10 @@ fun WallpaperPage(core: Core, chat: String?, back: () -> Unit) {
             Swatch(GRADIENTS.map { wp("gradient", it) }, ::same) { core.setWallpaper(chat, it) }
         }
         item {
-            IOSHeader("متحركة")
+            IOSHeader(L.s(R.string.x075))
             Swatch(ANIMATED.map { (k, c) -> wp(k, c) }, ::same) { core.setWallpaper(chat, it) }
-            IOSFooter("تتحرك عند فتح المحادثة وعند ظهور لوحة المفاتيح أو اختفائها، ثم تهدأ وتتوقف.")
-            BgMotion.lastError.value?.let { Text("تشخيص: $it", color = PM.danger, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 36.dp)) }
+            IOSFooter(L.s(R.string.x076))
+            BgMotion.lastError.value?.let { Text(L.s(R.string.x077, it), color = PM.danger, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 36.dp)) }
         }
         item {
             IOSCard {

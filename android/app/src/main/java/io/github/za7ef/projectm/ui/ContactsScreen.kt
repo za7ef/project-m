@@ -55,7 +55,7 @@ fun ContactsScreen(core: Core, openChat: (String) -> Unit) {
                 // 1.9.17: add by QR
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { LargeTitle(Tab.contacts.title) }
-                    Box(Modifier.padding(end = 16.dp, bottom = 10.dp)) { GlassCircleButton(PMIcon.qr, "رمز QR") { core.showMyQR.value = true } }
+                    Box(Modifier.padding(end = 16.dp, bottom = 10.dp)) { GlassCircleButton(PMIcon.qr, L.s(R.string.x073)) { core.showMyQR.value = true } }
                 }
             }
             item {

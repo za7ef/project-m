@@ -62,7 +62,7 @@ struct ScreenShareButton: View {
                 .confirmationDialog("مشاركة شاشة التطبيق فقط؟", isPresented: $askInApp, titleVisibility: .visible) {
                     Button("مشاركة") { model.startInAppScreenShare() }
                 } message: {
-                    Text("ملحق مشاركة الشاشة غير متاح في هذا التثبيت، فتُشارَك شاشة Project M وحدها.")
+                    Text("ملحق مشاركة الشاشة غير متاح في هذا التثبيت، فتُشارَك شاشة Wasm Chat وحدها.")
                 }
         }
     }

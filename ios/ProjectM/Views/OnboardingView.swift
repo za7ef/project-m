@@ -31,6 +31,7 @@ struct OnboardingView: View {
         if username.count > 32 { return String(localized: "اسم الدخول 32 حرفًا كحد أقصى.") }
         return nil
     }
+    var shownHandle: String { handle.isEmpty ? String(localized: "المعرّف") : handle }
     var handleOK: Bool { handle.range(of: AppModel.handleRegex, options: .regularExpression) != nil }
     var handleHint: (String, Bool) {
         if handle.isEmpty { return (String(localized: "من 3 إلى 24: حروف إنجليزية صغيرة وأرقام و _"), false) }
@@ -68,7 +69,7 @@ struct OnboardingView: View {
                         .font(.system(size: 64)).foregroundStyle(Theme.accent.gradient)
                         .padding(28).glassEffect(.regular, in: .circle)
                         .padding(.top, 30)
-                    Text("Project M").font(Theme.plex("Bold", 34))
+                    Text("Wasm Chat").font(Theme.plex("Bold", 34))
                     Text("رسائل مشفّرة من طرف لطرف على خادم خاص. لا يستطيع الخادم قراءة أي رسالة.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary)
 
@@ -96,7 +97,7 @@ struct OnboardingView: View {
                                     }
                                 }
                             hint(handleHint.0, error: handleHint.1)
-                            Text("المعرّف هو ما يبحث به الآخرون لإضافتك، ويظهر بصيغة @\(handle.isEmpty ? "المعرّف" : handle). يمكن تغييره لاحقًا مرة كل 14 يومًا. اسم الدخول لا يظهر لأحد.")
+                            Text("المعرّف هو ما يبحث به الآخرون لإضافتك، ويظهر بصيغة @\(shownHandle). يمكن تغييره لاحقًا مرة كل 14 يومًا. اسم الدخول لا يظهر لأحد.")
                                 .font(Theme.plex("Regular", 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("اللقب (اختياري)").font(Theme.plex("Medium", 13)).foregroundStyle(.secondary)
@@ -196,7 +197,7 @@ struct OnboardingView: View {
                 if let d = try? Data(contentsOf: url), BackupFile.unwrap(d) != nil {
                     restoreFile = d; restoreName = url.lastPathComponent; model.lastError = nil
                 } else {
-                    model.lastError = String(localized: "الملف ليس نسخة احتياطية من Project M.")
+                    model.lastError = String(localized: "الملف ليس نسخة احتياطية من Wasm Chat.")
                 }
             }
         }

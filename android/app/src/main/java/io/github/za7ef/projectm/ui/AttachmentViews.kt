@@ -147,7 +147,7 @@ fun AttachmentContent(core: Core, peer: String, m: ChatMessage, flush: Boolean =
             Column(Modifier.size(width = 130.dp, height = 110.dp).glass(RoundedCornerShape(18.dp)).clickable { core.download(m.id, peer) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Glyph(PMIcon.refresh, PM.secondary, Modifier.size(26.dp))
-                Text("تعذّر تحميل الملصق", color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Text(L.s(R.string.x015), color = PM.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         } else StickerTile(local) { if (local == null && !busy && a.failed != true) core.download(m.id, peer) }
         AttachmentKind.gif -> GifTile(a, local, busy) { if (local == null) core.download(m.id, peer) }
@@ -339,7 +339,7 @@ fun saveToGallery(ctx: Context, f: File, mime: String, video: Boolean): Boolean 
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
         put(MediaStore.MediaColumns.MIME_TYPE, mime)
-        put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) "Movies" else "Pictures") + "/Project M")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) "Movies" else "Pictures") + "/Wasm Chat")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val coll = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -353,13 +353,22 @@ fun saveToGallery(ctx: Context, f: File, mime: String, video: Boolean): Boolean 
 /** Full-screen viewer: pinch to zoom and double-tap for photos, the system video view for videos. */
 @Composable
 fun MediaViewer(file: File, video: Boolean, mime: String, allowExport: Boolean = true, onClose: () -> Unit) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        MediaPage(file, video, mime, allowExport, paged = false, onClose = onClose)
+    }
+}
+
+/** 1.11: the viewer's content without its own window, so the album gallery shows it directly on each page (one layer, like iOS).
+ *  paged = inside a pager: one-finger drags at normal zoom belong to the pages / swipe-down. */
+@Composable
+fun MediaPage(file: File, video: Boolean, mime: String, allowExport: Boolean = true, paged: Boolean = false, onClose: () -> Unit) {
     val ctx = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val img: ImageBitmap? by produceState<ImageBitmap?>(null, file) {
         value = if (!video) withContext(Dispatchers.IO) { runCatching { io.github.za7ef.projectm.core.MediaPrep.decode(file.readBytes(), 4096)?.asImageBitmap() }.getOrNull() } else null
     }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    run {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (video) {
                 AndroidView({ c -> VideoView(c).apply {
@@ -374,7 +383,7 @@ fun MediaViewer(file: File, video: Boolean, mime: String, allowExport: Boolean =
                 }
                 Image(b, null, Modifier.fillMaxSize()
                     .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
-                    .transformable(st)
+                    .transformable(st, canPan = { !paged || scale > 1f })
                     .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f }) },
                     contentScale = ContentScale.Fit)
             }

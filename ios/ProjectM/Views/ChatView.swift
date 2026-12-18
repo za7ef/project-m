@@ -1915,7 +1915,29 @@ struct PhotoStackRow: View {
     @Environment(AppModel.self) private var model
     @State private var top = 0               // 4+: which photo is on top
     @State private var drag: CGFloat = 0
+    @State private var fly: (index: Int, x: CGFloat)?   // 2.12: the card being tucked behind / pulled out from behind
     @State private var gallery: Int?
+
+    /// position in the deck: 0 = top, n-1 = very back
+    func slot(_ i: Int) -> Int { (i - top + n) % n }
+    /// the cards drawn: top 4 plus whichever card is flying
+    var deckIndices: [Int] { (0..<n).filter { slot($0) < 4 || $0 == fly?.index } }
+
+    /// forward: the top card is thrown to the side, then tucks in behind the deck.
+    /// back: the last card slides out from behind on the swipe side, then lands on top.
+    func throwCard(forward: Bool, from x: CGFloat, side: CGFloat) {
+        let i = forward ? top : (top - 1 + n) % n
+        let out = side * 185
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { fly = (i, forward ? x : 0); drag = 0 }
+        withAnimation(.interpolatingSpring(stiffness: 320, damping: 26)) { fly = (i, out) } completion: {
+            // midpoint: the z-order swaps here (the card's slot changes), then everything springs into place
+            withAnimation(.interpolatingSpring(stiffness: 170, damping: 21)) {
+                top = forward ? (top + 1) % n : i
+                fly = (i, 0)
+            } completion: { fly = nil }
+        }
+    }
 
     var outgoing: Bool { items.first?.outgoing ?? false }
     var n: Int { items.count }
@@ -1968,16 +1990,20 @@ struct PhotoStackRow: View {
             .frame(width: 270, height: 215)
             .onTapGesture { gallery = 1 }
         default:
+            // 2.12: iMessage-style physical deck. The top card follows the finger (rotation tied to offset);
+            // on release it is thrown out, swaps z-order at the midpoint and springs back tucked behind the deck
+            // with the deck's tilt, while the remaining cards step forward. Swiping the other way reverses it.
             ZStack {
-                // up to 3 cards peek out behind the top one
-                ForEach((1..<min(4, n)).reversed(), id: \.self) { d in
-                    card(items[(top + d) % n], w: 200, h: 250)
-                        .rotationEffect(.degrees(Double(d) * 4 * (d % 2 == 0 ? -1 : 1)))
-                        .offset(x: CGFloat(d) * 6 * dir, y: CGFloat(d) * -4)
+                ForEach(deckIndices, id: \.self) { i in
+                    let s = slot(i)
+                    let extra = (i == top ? drag : 0) + (fly?.index == i ? fly!.x : 0)
+                    let d = CGFloat(min(s, 3))
+                    card(items[i], w: 200, h: 250)
+                        .scaleEffect(1 - d * 0.035)
+                        .rotationEffect(.degrees(Double(d) * 4 * (s % 2 == 0 ? -1 : 1) * (s == 0 ? 0 : 1) + Double(extra / 14)))
+                        .offset(x: d * 6 * dir + extra, y: d * -4 - abs(extra) * 0.06)
+                        .zIndex(Double(n - s))
                 }
-                card(items[top], w: 200, h: 250)
-                    .offset(x: drag)
-                    .rotationEffect(.degrees(Double(drag / 20)))
             }
             .frame(width: 240, height: 280)
             .overlay(alignment: .topTrailing) {
@@ -1987,13 +2013,13 @@ struct PhotoStackRow: View {
             }
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 12)
-                .onChanged { drag = $0.translation.width }
+                .onChanged { if fly == nil { drag = $0.translation.width } }
                 .onEnded { v in
-                    let flick = abs(v.translation.width) > 60 || abs(v.predictedEndTranslation.width) > 160
-                    withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
-                        if flick { top = v.translation.width < 0 ? (top + 1) % n : (top - 1 + n) % n }
-                        drag = 0
-                    }
+                    guard fly == nil else { return }
+                    // velocity-based throw: distance or the predicted end (fast flick) decides
+                    let flick = abs(v.translation.width) > 70 || abs(v.predictedEndTranslation.width) > 180
+                    guard flick else { withAnimation(.interpolatingSpring(stiffness: 260, damping: 22)) { drag = 0 }; return }
+                    throwCard(forward: v.translation.width < 0, from: drag, side: v.translation.width < 0 ? -1 : 1)
                 })
             .onTapGesture { gallery = top }
         }
@@ -2052,17 +2078,15 @@ struct PhotoGallery: View {
 
     var body: some View {
         TabView(selection: $start) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, old in
+                // 2.12: the items were copied when the gallery opened; read the live message so a finished
+                // download (new localFile) shows up instead of spinning forever
+                let m = model.chats[peer]?.messages.first(where: { $0.id == old.id }) ?? old
                 Group {
                     if let u = model.localURL(m.attachment) {
                         MediaViewer(url: u, isVideo: m.attachment?.kind == .video, allowExport: model.canExport(peer), paged: items.count > 1)
                     } else {
-                        ZStack {
-                            Color.black.ignoresSafeArea()
-                            if let t = m.attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: t).resizable().scaledToFit().blur(radius: 8) }
-                            ProgressView().controlSize(.large).tint(.white)
-                        }
-                        .task { await model.downloadAttachment(cid: m.id, peer: peer) }
+                        GalleryLoadingPage(m: m, peer: peer)
                     }
                 }
                 .tag(i)
@@ -2070,6 +2094,71 @@ struct PhotoGallery: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .always))
         .background(Color.black.ignoresSafeArea())
+        // 2.12: swipe-down closes on every page (also while loading); loaded pages carry the viewer's own Close/Save/Share
+        .offset(y: pull)
+        .simultaneousGesture(DragGesture(minimumDistance: 20)
+            .onChanged { v in if v.translation.height > abs(v.translation.width) { pull = max(0, v.translation.height) } }
+            .onEnded { v in
+                if v.translation.height > 120 || v.predictedEndTranslation.height > 300 { dismiss() }
+                else { withAnimation(.interpolatingSpring(stiffness: 300, damping: 26)) { pull = 0 } }
+            })
+    }
+    @State private var pull: CGFloat = 0
+}
+
+/// 2.12: a gallery page whose file is not on the device yet. The download is started here (not only by the stack card),
+/// restarted if paging cancelled it, gives up after 45 s with a retry button, and never blocks touches.
+struct GalleryLoadingPage: View {
+    let m: ChatMessage          // live copy from the model (re-passed on every update)
+    let peer: String
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var timedOut = false
+    @State private var attempt = 0
+
+    var failed: Bool { timedOut || m.attachment?.failed == true }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let t = m.attachment?.thumb.flatMap(UIImage.init(data:)) { Image(uiImage: t).resizable().scaledToFit().blur(radius: 8) }
+            if failed {
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(.white)
+                    Text("تعذّر تحميل الصورة.").foregroundStyle(.white)
+                    Button("إعادة المحاولة") {
+                        timedOut = false
+                        model.updateMessage(m.id, peer) { $0.attachment?.failed = nil }
+                        attempt += 1
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else {
+                ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
+            }
+        }
+        // same place as the viewer's Close button, so a loading page can always be left
+        .overlay(alignment: .topLeading) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).glassEffect(.regular.interactive(), in: Circle())
+            }
+            .buttonStyle(.plain).padding(.leading, 12).padding(.top, 8)
+            .accessibilityLabel(String(localized: "إغلاق"))
+        }
+
+        .task(id: attempt) {
+            timedOut = false
+            let load = Task { await model.downloadAttachment(cid: m.id, peer: peer) }
+            // re-kick every few seconds in case another download of the same file was cancelled while paging
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { load.cancel(); return }
+                if model.localURL(m.attachment) != nil || m.attachment?.failed == true { return }
+                if !model.downloading.contains(m.id) { await model.downloadAttachment(cid: m.id, peer: peer) }
+            }
+            if model.localURL(m.attachment) == nil { timedOut = true }
+        }
     }
 }
 

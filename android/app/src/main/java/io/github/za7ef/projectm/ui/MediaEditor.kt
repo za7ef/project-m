@@ -146,7 +146,8 @@ data class EditOverlay(val id: String = UUID.randomUUID().toString(), val emoji:
 
 class InkStroke(val color: Int, val points: List<Offset>)   // normalized 0…1
 
-enum class CropAspect(val title: String, val ratio: Float?) { original(L.s(R.string.s0239), null), square(L.s(R.string.s0926), 1f), p45("4:5", 0.8f), story("9:16", 9f / 16f), wide("16:9", 16f / 9f) }
+enum class CropAspect(private val titleId: Int, private val fixed: String?, val ratio: Float?) { original(R.string.s0239, null, null), square(R.string.s0926, null, 1f), p45(0, "4:5", 0.8f), story(0, "9:16", 9f / 16f), wide(0, "16:9", 16f / 9f);
+    val title: String get() = fixed ?: L.s(titleId) }
 
 private val EMOJIS = listOf("😀","😂","🥹","😍","🥰","😎","🤩","🥳","😜","🤔","😴","😭","😡","🤯","🥶","😱","🤝","👍","👎","👏","🙌","🙏","💪","👀","🫶",
     "❤️","🧡","💛","💚","💙","💜","🖤","🤍","💔","🔥","✨","⭐️","🌙","☀️","🌈","⚡️","❄️","🎉","🎂","🎁","🎈","🏆","⚽️","🎮","🎧","📸","🚗","✈️","🏠",

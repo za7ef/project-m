@@ -170,7 +170,7 @@ fun Composer(
                             .padding(end = if (editing) 0.dp else 22.dp)   // room for the sticker button (physical left = the field's trailing end in Arabic)
                             .onFocusChanged { if (it.isFocused && stickersOpen) onStickers() },
                         decorationBox = { inner ->
-                            Box { if (text.isEmpty()) Text(if (hasStaged) "إضافة تعليق أو إرسال" else L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
+                            Box { if (text.isEmpty()) Text(if (hasStaged) L.s(R.string.x036) else L.s(R.string.s0712), color = PM.secondary, fontSize = 17.sp); inner() }
                         },
                     )
                   }

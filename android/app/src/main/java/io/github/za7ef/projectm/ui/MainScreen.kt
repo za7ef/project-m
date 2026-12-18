@@ -54,7 +54,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-enum class Tab(val title: String) { chats(L.s(R.string.s0321)), contacts(L.s(R.string.s0646)), calls(L.s(R.string.s0402)), updates(L.s(R.string.s0282)), settings(L.s(R.string.s0261)) }
+enum class Tab(private val titleId: Int) { chats(R.string.s0321), contacts(R.string.s0646), calls(R.string.s0402), updates(R.string.s0282), settings(R.string.s0261);
+    // 1.11: read on every use (not once at class load), so a language change shows up everywhere
+    val title: String get() = L.s(titleId) }
 
 @Composable
 fun MainScreen(core: Core, pendingChat: MutableState<String?>) {

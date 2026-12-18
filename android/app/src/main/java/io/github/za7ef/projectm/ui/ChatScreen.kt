@@ -384,7 +384,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
                     Box {
                         Box(Modifier.size(40.dp).clip(CircleShape).glass(CircleShape)
                             .clickable { newWhileUp = 0; scope.launch { listState.animateScrollToItem(0) } }
-                            .semantics { contentDescription = "الانتقال إلى آخر رسالة" },
+                            .semantics { contentDescription = L.s(R.string.x016) },
                             contentAlignment = Alignment.Center) { Glyph(PMIcon.chevronDown, PM.text, Modifier.size(18.dp)) }
                         if (newWhileUp > 0) Text(if (newWhileUp > 99) "99+" else "$newWhileUp", color = Color.White, fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
@@ -477,7 +477,7 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     editingStaged?.let { s ->
         androidx.compose.ui.window.Dialog({ editingStaged = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                MediaEditor(s.media, "تم", onRetake = { editingStaged = null }) { m, cap ->
+                MediaEditor(s.media, L.s(R.string.x017), onRetake = { editingStaged = null }) { m, cap ->
                     val i = staged.indexOfFirst { it.id == s.id }
                     if (i >= 0) scope.launch { withContext(Dispatchers.IO) { StagedMedia.from(ctx, s.id, m) }?.let { staged[i] = it } }
                     if (cap.isNotBlank()) draft = cap
@@ -512,9 +512,9 @@ fun ChatScreen(core: Core, peer: String, back: () -> Unit) {
     forwarding?.let { fm -> ForwardDialog(core, fm) { forwarding = null } }
     val askDl by core.tools.askDownload.collectAsStateWithLifecycle()
     if (askDl != null) GlassAlertDialog(onDismissRequest = { core.tools.confirmDownload(false) },
-        title = { Text("تنزيل لغة الترجمة") },
-        text = { Text("تتم الترجمة على جهازك فقط. يلزم تنزيل حزمة اللغة مرة واحدة (حوالي ٣٠ ميجابايت).", color = PM.secondary) },
-        confirmButton = { TextButton({ core.tools.confirmDownload(true) }) { Text("تنزيل") } },
+        title = { Text(L.s(R.string.x018)) },
+        text = { Text(L.s(R.string.x019), color = PM.secondary) },
+        confirmButton = { TextButton({ core.tools.confirmDownload(true) }) { Text(L.s(R.string.x020)) } },
         dismissButton = { TextButton({ core.tools.confirmDownload(false) }) { Text(L.s(R.string.s0152)) } })
     val msgCount = conv?.messages?.size ?: 0
     LaunchedEffect(peer, msgCount) { core.tools.autoScan(peer) }
@@ -693,7 +693,7 @@ private fun buildRows(messages: List<ChatMessage>, isList: Boolean = false, call
 /** 1.9.5: «N رسالة غير مقروءة» above the first unread message, like WhatsApp. */
 @Composable
 private fun UnreadBar(count: Int) {
-    Text(if (count == 1) "رسالة واحدة غير مقروءة" else "$count رسالة غير مقروءة", color = PM.secondary, fontSize = 12.sp,
+    Text(if (count == 1) L.s(R.string.x021) else L.s(R.string.x022, count), color = PM.secondary, fontSize = 12.sp,
         fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Color.White.copy(alpha = 0.08f)).padding(vertical = 5.dp))
 }
@@ -704,17 +704,17 @@ private fun CallBubble(c: CallRecord, onCall: () -> Unit) {
     val missed = c.outcome == CallOutcome.failed || (!c.outgoing && c.outcome != CallOutcome.completed)
     val sub = when {
         c.outcome == CallOutcome.completed -> { val s = c.duration.toInt(); if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
-        c.outcome == CallOutcome.failed -> "فشل الاتصال"
-        c.outcome == CallOutcome.busy && c.outgoing -> "مشغول"
-        c.outgoing -> "لم يتم الرد عليها"
-        else -> "لم يتم الرد"
+        c.outcome == CallOutcome.failed -> L.s(R.string.x023)
+        c.outcome == CallOutcome.busy && c.outgoing -> L.s(R.string.x024)
+        c.outgoing -> L.s(R.string.x025)
+        else -> L.s(R.string.x026)
     }
     val tint = if (missed) PM.danger else PM.accent
     val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(c.date))
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
             if (!c.outgoing) Spacer(Modifier.weight(1f))
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(LocalLayoutDirection provides io.github.za7ef.projectm.core.L.dir) {
                 Row(Modifier.width(240.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.1f)).clickable(onClick = onCall)
                     .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
@@ -723,7 +723,7 @@ private fun CallBubble(c: CallRecord, onCall: () -> Unit) {
                             Modifier.size(10.dp).align(Alignment.BottomEnd))
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(if (c.video) "مكالمة فيديو" else "مكالمة صوتية", color = PM.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (c.video) L.s(R.string.x027) else L.s(R.string.x028), color = PM.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(sub, color = if (missed) PM.danger else PM.secondary, fontSize = 12.sp)
                     }
                     Text(time, color = PM.secondary, fontSize = 11.sp)
@@ -905,15 +905,15 @@ private fun Bubble(core: Core, peer: String, m: ChatMessage, tail: Boolean, gapA
             GlassMenu(menu, { menu = false }, alignLeft = m.outgoing, preferAbove = false, items = buildList {
                 // 1.9.14 (WhatsApp order): رد، إعادة توجيه، نسخ، ترجمة، تحويل إلى نص
                 val plain = m.system != true && m.deleted != true && !m.hasGame && m.extra["call"] == null
-                if (plain && core.canSend(peer)) add(GlassMenuItem("رد", PMIcon.undo) { onReply() })
-                if (plain && (m.text.isNotEmpty() || file != null || m.attachment?.kind == AttachmentKind.location)) add(GlassMenuItem("إعادة توجيه", PMIcon.arrowOut) { onForward() })
+                if (plain && core.canSend(peer)) add(GlassMenuItem(L.s(R.string.x029), PMIcon.undo) { onReply() })
+                if (plain && (m.text.isNotEmpty() || file != null || m.attachment?.kind == AttachmentKind.location)) add(GlassMenuItem(L.s(R.string.x030), PMIcon.arrowOut) { onForward() })
                 add(GlassMenuItem(if (core.isStarred(m)) L.s(R.string.s0155) else L.s(R.string.s0610), PMIcon.star) { core.toggleStar(peer, m.id) })
                 if (m.text.isNotEmpty()) add(GlassMenuItem(L.s(R.string.s1009), PMIcon.doc) { onCopy() })
                 if (plain && m.text.isNotEmpty()) {
-                    if (m.translation == null && m.id !in core.tools.sameLanguage) add(GlassMenuItem("ترجمة", PMIcon.textFormat) { core.tools.translate(m, peer, manual = true) })
-                    else add(GlassMenuItem(if (m.showOriginal) "عرض الترجمة" else "عرض الأصل", PMIcon.textFormat) { core.tools.toggleOriginal(peer, m.id) })
+                    if (m.translation == null && m.id !in core.tools.sameLanguage) add(GlassMenuItem(L.s(R.string.x031), PMIcon.textFormat) { core.tools.translate(m, peer, manual = true) })
+                    else add(GlassMenuItem(if (m.showOriginal) L.s(R.string.x032) else L.s(R.string.x033), PMIcon.textFormat) { core.tools.toggleOriginal(peer, m.id) })
                 }
-                if (plain && m.attachment?.kind == AttachmentKind.voice && m.transcript == null) add(GlassMenuItem("تحويل إلى نص", PMIcon.bubbles) { core.tools.transcribe(m, peer) })
+                if (plain && m.attachment?.kind == AttachmentKind.voice && m.transcript == null) add(GlassMenuItem(L.s(R.string.x034), PMIcon.bubbles) { core.tools.transcribe(m, peer) })
                 val export = core.canExport(peer)   // 1.8: restricted chat: no share / save on either side
                 if (file != null && export) add(GlassMenuItem(L.s(R.string.s0942), PMIcon.share) { shareFile(ctx, file, m.attachment?.mime ?: "*/*") })
                 if (file != null && export && m.attachment?.kind == AttachmentKind.sticker) add(GlassMenuItem(L.s(R.string.s0137), PMIcon.sticker) { core.stickers.addMine(file.readBytes()) })
@@ -1049,7 +1049,7 @@ private fun StagedStrip(items: List<StagedMedia>, onEdit: (StagedMedia) -> Unit,
                     }
                 }
                 Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
-                    .clickable { onRemove(s) }.semantics { contentDescription = "إزالة" }, contentAlignment = Alignment.Center) {
+                    .clickable { onRemove(s) }.semantics { contentDescription = L.s(R.string.x035) }, contentAlignment = Alignment.Center) {
                     Glyph(PMIcon.close, Color.White, Modifier.size(11.dp))
                 }
             }
