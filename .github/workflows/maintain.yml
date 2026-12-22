@@ -1,0 +1,21 @@
+name: Server updates and reboot
+permissions: {}
+on:
+  workflow_dispatch:
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update, reboot, verify
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          S="ssh -i $HOME/.ssh/id -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
+          $S "$HOST" 'set -e; uname -r; sudo DEBIAN_FRONTEND=noninteractive apt-get update -q; sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold full-upgrade; sudo apt-get -y autoremove; echo "--- rebooting"; (sleep 2; sudo reboot) >/dev/null 2>&1 &' || true
+          sleep 60
+          for i in $(seq 1 30); do $S "$HOST" true 2>/dev/null && break; sleep 10; done
+          $S "$HOST" 'echo "kernel: $(uname -r)"; test -f /var/run/reboot-required && echo "still needs reboot" || echo "no reboot needed"; echo "pending: $(apt list --upgradable 2>/dev/null | grep -c upgradable)"; sleep 20; sudo docker ps --format "{{.Names}} {{.Status}}"'
+          for i in $(seq 1 12); do curl -fsS https://193-122-65-216.sslip.io/v1/health && exit 0; sleep 10; done
+          echo "health check failed"; exit 1
