@@ -1,0 +1,26 @@
+name: اختبار اتصال الإدارة (قراءة فقط)
+on:
+  push:
+    branches: [dot-security-audit-20270102]
+    paths: ['.github/workflows/dot-ci-health.yml']
+permissions: {}
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: تنفيذ أمر الصحة المحدود
+        env:
+          KEY: ${{ secrets.SERVER_CI_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          test -n "$KEY" && test -n "$HOST"
+          printf '%s\n' "$KEY" | sed -e 's/\xc2\xa0/ /g' -e 's/\r$//' -e 's/^[[:space:]]*//' > "$W/ci"
+          unset KEY
+          H="${HOST#*@}"
+          ssh -i "$W/ci" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$W/known_hosts" ci@"$H" health >/dev/null 2>&1
+          echo "Read-only health command succeeded"
