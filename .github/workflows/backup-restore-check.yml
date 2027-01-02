@@ -1,0 +1,174 @@
+name: Verify backup restore
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  inspect:
+    environment: server-maintenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Isolated restore validation
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$KEY" > "$key_file"
+          unset KEY
+          if ! result="$(ssh -T -i "$key_file" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$HOST" 'bash -s' 2>/dev/null <<'REMOTE'
+          set -eu
+          umask 077
+          scratch="$(mktemp -d /dev/shm/wasm-verify.XXXXXXXX)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          export WASM_VERIFY_SCRATCH="$scratch"
+          timeout -k 5s 60s nice -n 19 python3 - <<'PYCODE'
+          import contextlib, os, pathlib, re, shutil, signal, sqlite3, stat, subprocess, tarfile, tempfile, time
+          from pathlib import Path
+
+          MAX_ENCRYPTED = 24 * 1024 * 1024
+          MAX_RESTORE = 48 * 1024 * 1024
+          home = Path.home()
+          key = home / ".pm_backup_key"
+          script = home / "pm-backup.sh"
+          if not script.is_file():
+              script = Path("/usr/local/bin/pm-backup.sh")
+
+          def out(label, status):
+              print(f"{label}: {status}", flush=True)
+
+          def inspect():
+              # Read only the script configuration; never execute it.
+              if not script.is_file() or not key.is_file() or key.is_symlink():
+                  out("Restore", "NOT_VERIFIED")
+                  return
+              text = script.read_text(encoding="utf-8", errors="replace")
+              if not re.search(r"openssl\s+enc\b[\s\\\S]*?-aes-256-cbc\b", text) or "-pbkdf2" not in text or not re.search(r"-pass\s+file:", text):
+                  out("Format", "UNSUPPORTED")
+                  return
+              if re.search(r"(?<!\w)-K\b|(?<!\w)-iv\b|(?<!\w)-S\b|(?<!\w)-base64\b|(?<!\w)-a\b", text):
+                  out("Format", "UNSUPPORTED")
+                  return
+              # Accept only literal known KDF flags, never eval or source the backup script.
+              opts = ["-pbkdf2"]
+              for option, allowed in [("iter", r"[0-9]{1,7}"), ("md", r"sha(?:256|512|384)")]:
+                  flags = re.findall(r"(?<!\w)-"+option+r"\s+(\S+)", text)
+                  if flags:
+                      if len(set(flags)) != 1 or not re.fullmatch(allowed, flags[0]):
+                          out("Format", "UNSUPPORTED")
+                          return
+                      if option == "iter" and not 1000 <= int(flags[0]) <= 600000:
+                          out("Format", "UNSUPPORTED")
+                          return
+                      opts += ["-"+option, flags[0]]
+              out("Format", "RECOGNIZED")
+              candidates = []
+              # Search only local user backup files, no mounted cloud storage.
+              home_device = home.stat().st_dev
+              for root, dirs, files in os.walk(home, topdown=True, followlinks=False):
+                  if Path(root).stat().st_dev != home_device:
+                      dirs[:] = []
+                      continue
+                  rel = Path(root).relative_to(home)
+                  dirs[:] = [d for d in dirs if len(rel.parts) < 3 and not d.startswith(".") and d != "project-m"]
+                  for name in files:
+                      if not re.search(r"(?:projectm|wasm|pm[-_])", str(rel / name), re.I):
+                          continue
+                      p = Path(root) / name
+                      try:
+                          st = p.lstat()
+                          if not stat.S_ISREG(st.st_mode) or st.st_size < 16 or st.st_size > MAX_ENCRYPTED:
+                              continue
+                          with p.open("rb") as f:
+                              if f.read(8) != b"Salted__":
+                                  continue
+                          candidates.append((st.st_mtime, p, st.st_mode))
+                      except OSError:
+                          continue
+              if not candidates:
+                  out("Encrypted archive", "NOT_VERIFIED")
+                  return
+              newest, archive, mode = max(candidates, key=lambda v: v[0])
+              out("Encrypted archive", "PASS")
+              out("Archive age", "PASS" if 0 <= time.time()-newest < 26*3600 else "NOT_VERIFIED")
+              out("Archive file permissions", "PASS" if stat.S_IMODE(mode) & 0o077 == 0 else "NOT_VERIFIED")
+              # Never spill decrypted data to persistent storage. Stop if scratch limits are unsafe.
+              try:
+                  mem_available = next(int(line.split()[1]) * 1024 for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:"))
+              except (StopIteration, ValueError, OSError):
+                  out("Restore", "RESOURCE_LIMIT")
+                  return
+              if mem_available < 256*1024*1024 or shutil.disk_usage("/dev/shm").free < MAX_RESTORE + 8*1024*1024:
+                  out("Restore", "RESOURCE_LIMIT")
+                  return
+              with tempfile.TemporaryDirectory(prefix="wasm-restore-", dir=os.environ.get("WASM_VERIFY_SCRATCH", "/dev/shm")) as tmp:
+                  dest = Path(tmp)
+                  seen = set()
+                  total = 0
+                  inspected = 0
+                  proc = subprocess.Popen(["openssl", "enc", "-d", "-aes-256-cbc", *opts, "-pass", "file:"+str(key), "-in", str(archive)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                  try:
+                      # Stream only the database and its WAL; never extract archive paths or attachments.
+                      with tarfile.open(fileobj=proc.stdout, mode="r|*") as tf:
+                          for member in tf:
+                              inspected += max(member.size, 0)
+                              if inspected > 96*1024*1024:
+                                  raise ValueError("too_large")
+                              name = pathlib.PurePosixPath(member.name).name
+                              if name not in ("projectm.db", "projectm.db-wal"):
+                                  continue
+                              if not member.isfile() or name in seen or member.size <= 0:
+                                  raise ValueError("invalid_archive")
+                              total += member.size
+                              if total > MAX_RESTORE:
+                                  raise ValueError("too_large")
+                              source = tf.extractfile(member)
+                              if source is None:
+                                  raise ValueError("missing")
+                              with source, (dest/name).open("xb") as target:
+                                  shutil.copyfileobj(source, target, 1024*1024)
+                              seen.add(name)
+                      # Drain residual padding to validate the OpenSSL exit status.
+                      while proc.stdout.read(128*1024):
+                          pass
+                      if proc.wait(timeout=10) != 0 or "projectm.db" not in seen:
+                          raise ValueError("invalid_archive")
+                  finally:
+                      if proc.poll() is None:
+                          proc.kill()
+                          proc.wait()
+                      proc.stdout.close()
+                  out("Database extracted", "PASS")
+                  with contextlib.closing(sqlite3.connect(str(dest/"projectm.db"), timeout=1)) as db:
+                      db.execute("PRAGMA query_only=ON")
+                      integrity = db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                      tables = {x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                      accounts_ok = {"users", "contacts", "sessions", "backups"}.issubset(tables)
+                      # No records, identifiers or counts are read or sent.
+                      cols = {x[1] for x in db.execute("PRAGMA table_info(users)")}
+                      accounts_ok = accounts_ok and {"username", "token_hash", "identity_key"}.issubset(cols)
+                      out("SQLite integrity", "PASS" if integrity else "NOT_VERIFIED")
+                      out("Account schema", "PASS" if accounts_ok else "NOT_VERIFIED")
+                      out("Restore", "PASS" if integrity and accounts_ok else "NOT_VERIFIED")
+
+          def terminate(signum, frame):
+              raise TimeoutError()
+
+          signal.signal(signal.SIGTERM, terminate)
+          try:
+              inspect()
+          except Exception:
+              out("Restore", "NOT_VERIFIED")
+          PYCODE
+          REMOTE
+          )"
+          then
+            echo "Restore: NOT_VERIFIED"
+            exit 1
+          fi
+          printf '%s\n' "$result" | grep -Ex '(Format|Encrypted archive|Archive age|Archive file permissions|Database extracted|SQLite integrity|Account schema|Restore): (RECOGNIZED|UNSUPPORTED|PASS|NOT_VERIFIED|RESOURCE_LIMIT)'
+          printf '%s\n' "$result" | grep -qx 'Restore: PASS'
