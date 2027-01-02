@@ -1,0 +1,63 @@
+name: اختبار تحديث مكوّنات الخادم
+on:
+  push:
+    branches: [wasm-runtime-review-20270102]
+    paths: ['.github/workflows/runtime-review.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: التحقق من الصور الرسمية ومعماريتها
+        shell: bash
+        run: |
+          set -euo pipefail
+          get_digest() {
+            local ref="$1" d
+            docker buildx imagetools inspect "$ref" --raw | jq -e 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == "arm64")' >/dev/null
+            docker buildx imagetools inspect "$ref" --raw | jq -e 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == "amd64")' >/dev/null
+            d=$(docker buildx imagetools inspect "$ref" | awk '$1 == "Digest:" {print $2; exit}')
+            [[ "$d" =~ ^sha256:[a-f0-9]{64}$ ]]
+            printf '%s' "$d"
+          }
+          BUN_REF=oven/bun:1.5.0-alpine
+          CADDY_REF=caddy:2.11.9-alpine
+          BUN_D=$(get_digest "$BUN_REF")
+          CADDY_D=$(get_digest "$CADDY_REF")
+          printf 'BUN_IMAGE=%s@%s\nCADDY_IMAGE=%s@%s\n' "$BUN_REF" "$BUN_D" "$CADDY_REF" "$CADDY_D" >> "$GITHUB_ENV"
+          echo "BUN_IMAGE=$BUN_REF@$BUN_D"
+          echo "CADDY_IMAGE=$CADDY_REF@$CADDY_D"
+      - name: اختبارات الخادم بالإصدار المرشح
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint bun "$BUN_IMAGE" --version
+          docker run --rm -v "$GITHUB_WORKSPACE/server:/test:ro" -w /test --entrypoint bun "$BUN_IMAGE" test
+      - name: بناء محلي معزول وفحص الصحة
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i "s|^FROM oven/bun:.*|FROM $BUN_IMAGE|" server/Dockerfile
+          docker build -t wasm-runtime-check server
+          docker run --rm -d --name wasm-runtime-check -p 127.0.0.1:18080:8080 --read-only --tmpfs /tmp:size=16m --cap-drop ALL --security-opt=no-new-privileges wasm-runtime-check
+          trap 'docker rm -f -v wasm-runtime-check >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS --max-time 3 http://127.0.0.1:18080/v1/health | jq -e '.ok == true' >/dev/null; then
+              echo "Local runtime health succeeded"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs wasm-runtime-check
+          exit 1
+      - name: التحقق من إعدادات الوكيل العكسي
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm "$CADDY_IMAGE" caddy version
+          docker run --rm -e DOMAIN=localhost -v "$GITHUB_WORKSPACE/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY_IMAGE" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
