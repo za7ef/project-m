@@ -1,0 +1,27 @@
+name: تحقق من جاهزية الصيانة
+on:
+  push:
+    branches: [dot-security-audit-20270102]
+    paths: ['.github/workflows/dot-maintenance-preflight.yml']
+permissions: {}
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: التحقق من الصحة والنسخ الاحتياطي
+        env:
+          KEY: ${{ secrets.SERVER_CI_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          test -n "$KEY" && test -n "$HOST"
+          printf '%s\n' "$KEY" | sed -e 's/\xc2\xa0/ /g' -e 's/\r$//' -e 's/^[[:space:]]*//' > "$W/ci"
+          H="${HOST#*@}"
+          unset KEY
+          ssh -i "$W/ci" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$W/known_hosts" ci@"$H" health > "$W/health" 2>/dev/null
+          jq -e '.ok == true and (.backupAgeH | type == "number") and .backupAgeH >= 0 and .backupAgeH <= 26' "$W/health" >/dev/null
+          echo "Health and backup freshness check succeeded"
