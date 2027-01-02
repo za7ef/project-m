@@ -26,8 +26,7 @@ jobs:
           scratch="$(mktemp -d /dev/shm/wasm-verify.XXXXXXXX)"
           trap 'rm -rf -- "$scratch"' EXIT
           export WASM_VERIFY_SCRATCH="$scratch"
-          timeout -k 5s 60s nice -n 19 python3 - <<'PYCODE'
-          import contextlib, os, pathlib, re, shutil, signal, sqlite3, stat, subprocess, tarfile, tempfile, time
+          timeout -k 5s 60s nice -n 19 python3 - import contextlib, os, pathlib, re, shutil, signal, sqlite3, stat, subprocess, tarfile, tempfile, time
           from pathlib import Path
 
           MAX_ENCRYPTED = 24 * 1024 * 1024
@@ -47,6 +46,18 @@ jobs:
                   out("Restore", "NOT_VERIFIED")
                   return
               text = script.read_text(encoding="utf-8", errors="replace")
+              # Classify the existing configuration locally. Never print a URL, path, command, or credential.
+              if re.search(r"objectstorage[.-][a-z0-9.-]*oraclecloud\.com|oci\s+os\s+object", text, re.I):
+                  out("Backup destination", "ORACLE_OBJECT_STORAGE")
+              elif re.search(r"drive\.google\.com|googleapis\.com/drive|gdrive:", text, re.I):
+                  out("Backup destination", "GOOGLE_DRIVE")
+              elif re.search(r"amazonaws\.com|aws\s+s3\s+cp|s3://", text, re.I):
+                  out("Backup destination", "S3")
+              elif re.search(r"rclone\s+(?:copy|copyto|sync)|rsync\s|scp\s|curl[^\n]*(?:--upload-file|\s-T\s|\s-X\s+PUT|--request\s+PUT)|restic\s+backup", text, re.I):
+                  out("Backup destination", "REMOTE_UPLOAD_REFERENCE")
+              else:
+                  out("Backup destination", "NOT_VERIFIED")
+              out("Cleanup command referenced", "PRESENT" if re.search(r"(^|[;\s])rm\s+(?:-[a-z]+\s+)?", text, re.M) else "NOT_VERIFIED")
               if not re.search(r"openssl\s+enc\b[\s\\\S]*?-aes-256-cbc\b", text) or "-pbkdf2" not in text or not re.search(r"-pass\s+file:", text):
                   out("Format", "UNSUPPORTED")
                   return
@@ -67,35 +78,45 @@ jobs:
                       opts += ["-"+option, flags[0]]
               out("Format", "RECOGNIZED")
               candidates = []
-              # Search only local user backup files, no mounted cloud storage.
-              home_device = home.stat().st_dev
-              for root, dirs, files in os.walk(home, topdown=True, followlinks=False):
-                  if Path(root).stat().st_dev != home_device:
-                      dirs[:] = []
-                      continue
-                  rel = Path(root).relative_to(home)
-                  dirs[:] = [d for d in dirs if len(rel.parts) < 3 and not d.startswith(".") and d != "project-m"]
-                  for name in files:
-                      if not re.search(r"(?:projectm|wasm|pm[-_])", str(rel / name), re.I):
+              app_name = re.compile(r"(?:projectm|wasm|pm[-_])", re.I)
+              roots = [home]
+              # Only known backup directories named in the original script, if locally accessible.
+              for extra in (Path("/var/backups"), Path("/opt/backups"), Path("/srv/backups")):
+                  if str(extra) in text and extra.is_dir() and not extra.is_symlink():
+                      roots.append(extra)
+              for base in roots:
+                  device = base.stat().st_dev
+                  for root, dirs, files in os.walk(base, topdown=True, followlinks=False):
+                      path = Path(root)
+                      if path.stat().st_dev != device:
+                          dirs[:] = []
                           continue
-                      p = Path(root) / name
-                      try:
-                          st = p.lstat()
-                          if not stat.S_ISREG(st.st_mode) or st.st_size < 16 or st.st_size > MAX_ENCRYPTED:
+                      rel = path.relative_to(base)
+                      dirs[:] = [d for d in dirs if len(rel.parts) < 4 and d != "project-m" and (not d.startswith(".") or re.search(r"backup|projectm|wasm|pm[-_]", d, re.I))]
+                      for name in files:
+                          if not app_name.search(str(rel / name)):
                               continue
-                          with p.open("rb") as f:
-                              if f.read(8) != b"Salted__":
+                          file = path / name
+                          try:
+                              st = file.lstat()
+                              if not stat.S_ISREG(st.st_mode) or st.st_size < 16:
                                   continue
-                          candidates.append((st.st_mtime, p, st.st_mode))
-                      except OSError:
-                          continue
+                              with file.open("rb") as f:
+                                  if f.read(8) != b"Salted__":
+                                      continue
+                              candidates.append((st.st_mtime, file, st.st_mode, st.st_size))
+                          except OSError:
+                              continue
               if not candidates:
                   out("Encrypted archive", "NOT_VERIFIED")
                   return
-              newest, archive, mode = max(candidates, key=lambda v: v[0])
+              newest, archive, mode, archive_size = max(candidates, key=lambda v: v[0])
               out("Encrypted archive", "PASS")
               out("Archive age", "PASS" if 0 <= time.time()-newest < 26*3600 else "NOT_VERIFIED")
               out("Archive file permissions", "PASS" if stat.S_IMODE(mode) & 0o077 == 0 else "NOT_VERIFIED")
+              if archive_size > MAX_ENCRYPTED:
+                  out("Restore", "RESOURCE_LIMIT")
+                  return
               # Never spill decrypted data to persistent storage. Stop if scratch limits are unsafe.
               try:
                   mem_available = next(int(line.split()[1]) * 1024 for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:"))
@@ -170,5 +191,5 @@ jobs:
             echo "Restore: NOT_VERIFIED"
             exit 1
           fi
-          printf '%s\n' "$result" | grep -Ex '(Format|Encrypted archive|Archive age|Archive file permissions|Database extracted|SQLite integrity|Account schema|Restore): (RECOGNIZED|UNSUPPORTED|PASS|NOT_VERIFIED|RESOURCE_LIMIT)'
+          printf '%s\n' "$result" | grep -Ex '(Backup destination|Cleanup command referenced|Format|Encrypted archive|Archive age|Archive file permissions|Database extracted|SQLite integrity|Account schema|Restore): (RECOGNIZED|UNSUPPORTED|PASS|NOT_VERIFIED|RESOURCE_LIMIT|ORACLE_OBJECT_STORAGE|GOOGLE_DRIVE|S3|REMOTE_UPLOAD_REFERENCE|PRESENT)'
           printf '%s\n' "$result" | grep -qx 'Restore: PASS'
