@@ -1,0 +1,52 @@
+name: Verify backup safeguards
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  inspect:
+    environment: server-maintenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check backup prerequisites (read-only)
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+        shell: bash
+        run: |
+          set -eu
+          umask 077
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$KEY" > "$key_file"
+          unset KEY
+          if ! result="$(ssh -T -i "$key_file" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$HOST" 'bash -s' 2>/dev/null <<'REMOTE'
+          set -u
+          script="$HOME/pm-backup.sh"
+          key="$HOME/.pm_backup_key"
+          [ -f "$script" ] || script=/usr/local/bin/pm-backup.sh
+          report() { if "$@" >/dev/null 2>&1; then echo PASS; else echo NOT_VERIFIED; fi; }
+          private_key() { [ -f "$key" ] && [ ! -L "$key" ] && [ "$(stat -c %a -- "$key")" = 600 ]; }
+          script_valid() { [ -f "$script" ] && bash -n "$script"; }
+          check_database_reference() { grep -Eq 'projectm\.db|pmdata|sqlite3' "$script"; }
+          check_encryption_reference() { grep -Eq 'openssl|(^|[^[:alnum:]_])(age|gpg)([^[:alnum:]_]|$)' "$script"; }
+          check_external_reference() { grep -Eq 'oci[[:space:]]+os[[:space:]]+object|rclone|s3[[:space:]]+cp' "$script"; }
+          inaccessible_to_nobody() {
+            p="$(sudo -n docker volume inspect --format '{{.Mountpoint}}' deploy_pmdata 2>/dev/null)" || return 1
+            [ -n "$p" ] && sudo -n test -f "$p/projectm.db" || return 1
+            sudo -n -u nobody sh -c 'if test -r "$1"; then exit 10; else exit 0; fi' sh "$p/projectm.db"
+          }
+          printf 'Backup script syntax: '; report script_valid
+          printf 'Backup key permission: '; report private_key
+          printf 'Database referenced in backup script: '; report check_database_reference
+          printf 'Encryption referenced in backup script: '; report check_encryption_reference
+          printf 'Off-host storage referenced in backup script: '; report check_external_reference
+          printf 'Database inaccessible to unprivileged test account: '; report inaccessible_to_nobody
+          echo 'Restore test: NOT_RUN'
+          REMOTE
+          )"
+          then
+            echo "Read-only connection failed"
+            exit 1
+          fi
+          printf '%s\n' "$result" | grep -Ex '(Backup script syntax|Backup key permission|Database referenced in backup script|Encryption referenced in backup script|Off-host storage referenced in backup script|Database inaccessible to unprivileged test account): (PASS|NOT_VERIFIED)|Restore test: NOT_RUN'
